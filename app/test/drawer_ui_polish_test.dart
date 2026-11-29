@@ -1189,18 +1189,21 @@ void main() {
         if (!mobile) {
           expect(find.text('Language'), findsWidgets);
         }
-        // Scroll through the whole preferences list to verify Account & Security
-        // and Windows integration render cleanly without overflow.
-        for (var i = 0; i < 4; i++) {
-          await tester.drag(find.byType(ListView), const Offset(0, -450));
+        // Row heights vary by platform. Check for each section as it passes
+        // through the viewport instead of assuming it remains built at the end.
+        final account = find.text('Account & Security');
+        final relay = find.text('P2P relay');
+        var sawAccount = account.evaluate().isNotEmpty;
+        var sawRelay = relay.evaluate().isNotEmpty;
+        for (var i = 0; i < 8; i++) {
+          await tester.drag(find.byType(ListView), const Offset(0, -340));
           await tester.pump();
           expect(tester.takeException(), isNull, reason: 'mobile=$mobile step=$i');
+          sawAccount |= account.evaluate().isNotEmpty;
+          sawRelay |= relay.evaluate().isNotEmpty;
         }
-        if (mobile) {
-          await tester.drag(find.byType(ListView), const Offset(0, 1800));
-          await tester.pump();
-        }
-        expect(find.text('Account & Security'), findsWidgets);
+        expect(sawAccount, isTrue, reason: 'account settings, mobile=$mobile');
+        expect(sawRelay, isTrue, reason: 'relay settings, mobile=$mobile');
       }
     });
   });
