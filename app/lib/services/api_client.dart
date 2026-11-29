@@ -11,9 +11,83 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 import '../models/models.dart';
 import '../l10n/l10n.dart';
 
-Future<String> _computeFileSha256(String path) async {
+/// Files larger than this skip pure-Dart client-side pre-hashing before
+/// `/upload-plan` so multi-GB uploads start immediately without stalling at 0%
+/// for a full disk read; the Rust server still computes SHA-256 while streaming.
+const int maxClientPrehashBytes = 128 * 1024 * 1024;
+
+Future<void> _sha256IsolateEntry((SendPort, String) args) async {
+  final (replyPort, path) = args;
   final digest = await sha256.bind(File(path).openRead()).first;
-  return digest.toString();
+  replyPort.send(digest.toString());
+}
+
+Future<String> _computeFileSha256Cancellable(
+  String path,
+  TransferCancelToken? cancelToken,
+) {
+  if (cancelToken?.isCancelled ?? false) {
+    return Future.error(TransferCancelledException());
+  }
+  final receivePort = ReceivePort();
+  final errorPort = ReceivePort();
+  final completer = Completer<String>();
+  Isolate? isolate;
+  var disposed = false;
+
+  void cleanup() {
+    if (disposed) return;
+    disposed = true;
+    receivePort.close();
+    errorPort.close();
+    isolate?.kill(priority: Isolate.immediate);
+    isolate = null;
+  }
+
+  cancelToken?.attach(() {
+    cleanup();
+    if (!completer.isCompleted) {
+      completer.completeError(TransferCancelledException());
+    }
+  });
+
+  receivePort.listen((message) {
+    cleanup();
+    if (!completer.isCompleted) {
+      completer.complete(message as String);
+    }
+  });
+  errorPort.listen((message) {
+    cleanup();
+    if (!completer.isCompleted) {
+      final err = message is List && message.isNotEmpty ? message[0] : message;
+      completer.completeError(Exception('$err'));
+    }
+  });
+
+  Future<void> startWorker() async {
+    try {
+      final worker = await Isolate.spawn(_sha256IsolateEntry, (
+        receivePort.sendPort,
+        path,
+      ), onError: errorPort.sendPort);
+      if (disposed) {
+        worker.kill(priority: Isolate.immediate);
+      } else {
+        isolate = worker;
+      }
+    } catch (e, stack) {
+      cleanup();
+      if (!completer.isCompleted) {
+        completer.completeError(e, stack);
+      }
+    }
+  }
+
+  // Return the result immediately so callers can listen before cancellation,
+  // even while the worker has yet to be assigned.
+  unawaited(startWorker());
+  return completer.future;
 }
 
 class TransferCancelledException implements Exception {
@@ -461,27 +535,28 @@ class ApiClient {
     void Function(int sent, int total)? onProgress,
     void Function()? onAwaitingConfirmation,
     TransferCancelToken? cancelToken,
+    int maxPrehashBytes = maxClientPrehashBytes,
   }) async {
     if (cancelToken?.isCancelled ?? false) {
       throw TransferCancelledException();
     }
     final total = await file.length();
-    final contentSha256 = await Isolate.run(() => _computeFileSha256(file.path));
+    final contentSha256 = total <= maxPrehashBytes
+        ? await _computeFileSha256Cancellable(file.path, cancelToken)
+        : null;
     if (cancelToken?.isCancelled ?? false) {
       throw TransferCancelledException();
     }
 
-    final planResp = await http.post(
+    final plan = await _postJsonCancellable(
       Uri.parse('$_cleanBase/api/drawer/items/$itemId/upload-plan'),
-      headers: _headers(),
-      body: jsonEncode({
+      {
         'storage_backend_id': storageBackendId,
         'content_sha256': contentSha256,
         'size': total,
-      }),
+      },
+      cancelToken,
     );
-    _check(planResp);
-    final plan = jsonDecode(planResp.body) as Map<String, dynamic>;
     final strategy = plan['strategy'] as String;
 
     if (strategy == 'already_cached') {
@@ -505,35 +580,65 @@ class ApiClient {
         cancelToken,
       );
 
-      final confirmResp = await http.post(
+      final confirmed = await _postJsonCancellable(
         Uri.parse('$_cleanBase/api/drawer/items/$itemId/confirm-upload'),
-        headers: _headers(),
-        body: jsonEncode({
+        {
           'storage_backend_id': plan['storage_backend_id'],
           'remote_key': plan['remote_key'],
           'size': total,
           'content_sha256': contentSha256,
-        }),
+        },
+        cancelToken,
       );
-      _check(confirmResp);
-      return DrawerItem.fromJson(
-          jsonDecode(confirmResp.body) as Map<String, dynamic>);
+      return DrawerItem.fromJson(confirmed);
     } else {
       final relUrl = plan['url'] as String;
       final targetUri = _serverPath(relUrl);
       final bodyStr = await _streamPutFile(
         targetUri,
         file,
-        {
-          ..._headers(json: false),
-          'Content-Type': 'application/octet-stream',
-        },
+        {..._headers(json: false), 'Content-Type': 'application/octet-stream'},
         total,
         onProgress,
         onAwaitingConfirmation,
         cancelToken,
       );
       return DrawerItem.fromJson(jsonDecode(bodyStr) as Map<String, dynamic>);
+    }
+  }
+
+  Future<Map<String, dynamic>> _postJsonCancellable(
+    Uri uri,
+    Map<String, dynamic> payload,
+    TransferCancelToken? cancelToken,
+  ) async {
+    if (cancelToken?.isCancelled ?? false) {
+      throw TransferCancelledException();
+    }
+    final client = _createHttpClient();
+    cancelToken?.attach(() => client.close(force: true));
+    try {
+      final req = await client.postUrl(uri);
+      _headers().forEach((k, v) => req.headers.set(k, v));
+      final bytes = utf8.encode(jsonEncode(payload));
+      req.contentLength = bytes.length;
+      req.add(bytes);
+      final resp = await req.close();
+      final body = await resp.transform(utf8.decoder).join();
+      if (cancelToken?.isCancelled ?? false) {
+        throw TransferCancelledException();
+      }
+      if (resp.statusCode < 200 || resp.statusCode >= 300) {
+        throw HttpException('HTTP ${resp.statusCode}: $body');
+      }
+      return jsonDecode(body) as Map<String, dynamic>;
+    } catch (e) {
+      if (cancelToken?.isCancelled ?? false) {
+        throw TransferCancelledException();
+      }
+      rethrow;
+    } finally {
+      client.close();
     }
   }
 
@@ -558,31 +663,87 @@ class ApiClient {
     TransferCancelToken? cancelToken,
   ) async {
     final client = _createHttpClient();
-    cancelToken?.attach(() => client.close(force: true));
+    final cancelCompleter = Completer<Never>();
+    final controller = StreamController<List<int>>();
+    StreamSubscription<List<int>>? fileSub;
+
+    cancelToken?.attach(() {
+      unawaited(fileSub?.cancel());
+      if (!controller.isClosed) {
+        controller.addError(TransferCancelledException());
+        unawaited(controller.close());
+      }
+      client.close(force: true);
+      if (!cancelCompleter.isCompleted) {
+        cancelCompleter.completeError(TransferCancelledException());
+      }
+    });
+    // Prevent unhandled async error if cancel completes after upload finishes.
+    unawaited(cancelCompleter.future.then<void>((_) {}, onError: (_) {}));
+
+    HttpClientRequest? req;
     try {
       if (cancelToken?.isCancelled ?? false) {
         throw TransferCancelledException();
       }
-      final req = await client.putUrl(uri);
-      headers.forEach((k, v) => req.headers.set(k, v));
+      req = await Future.any<HttpClientRequest>([
+        client.putUrl(uri),
+        cancelCompleter.future,
+      ]);
+      // Observe req.done so forced closes never leak unhandled async errors and
+      // early HTTP error responses (e.g. 413/500/502) can be read on reset.
+      final reqDone = req.done;
+      unawaited(reqDone.then<void>((_) {}, onError: (_) {}));
+
+      headers.forEach((k, v) => req!.headers.set(k, v));
       req.contentLength = total;
 
       var sent = 0;
-      await req.addStream(file.openRead().map((chunk) {
-        if (cancelToken?.isCancelled ?? false) {
-          throw TransferCancelledException();
-        }
-        sent += chunk.length;
-        if (sent < total) onProgress?.call(sent, total);
-        return chunk;
-      }));
-      await req.flush();
+      fileSub = file.openRead().listen(
+        (chunk) {
+          if (cancelToken?.isCancelled ?? false) {
+            unawaited(fileSub?.cancel());
+            if (!controller.isClosed) {
+              controller.addError(TransferCancelledException());
+              unawaited(controller.close());
+            }
+            return;
+          }
+          sent += chunk.length;
+          if (sent < total) onProgress?.call(sent, total);
+          controller.add(chunk);
+        },
+        onError: (Object err, StackTrace st) {
+          if (!controller.isClosed) {
+            controller.addError(err, st);
+            unawaited(controller.close());
+          }
+        },
+        onDone: () {
+          if (!controller.isClosed) unawaited(controller.close());
+        },
+        cancelOnError: true,
+      );
+      controller.onPause = () => fileSub?.pause();
+      controller.onResume = () => fileSub?.resume();
+      controller.onCancel = () => fileSub?.cancel();
+
+      await Future.any<void>([
+        req.addStream(controller.stream).then((_) => req!.flush()),
+        cancelCompleter.future,
+      ]);
       if (cancelToken?.isCancelled ?? false) {
         throw TransferCancelledException();
       }
       onAwaitingConfirmation?.call();
-      final resp = await req.close();
-      final body = await resp.transform(utf8.decoder).join();
+      final resp = await Future.any<HttpClientResponse>([
+        req.close(),
+        cancelCompleter.future,
+      ]);
+      final body = await Future.any<String>([
+        resp.transform(utf8.decoder).join(),
+        cancelCompleter.future,
+      ]);
       if (resp.statusCode < 200 || resp.statusCode >= 300) {
         throw HttpException('Upload failed (${resp.statusCode}): $body');
       }
@@ -591,9 +752,32 @@ class ApiClient {
       if (cancelToken?.isCancelled ?? false) {
         throw TransferCancelledException();
       }
+      // If the server or reverse proxy rejected the upload mid-stream (e.g.
+      // 413 Payload Too Large or 500) before resetting the socket, surface the
+      // actual HTTP response instead of an opaque "Connection reset by peer".
+      if (req != null && e is! HttpException) {
+        try {
+          final earlyResp = await req.done.timeout(
+            const Duration(milliseconds: 300),
+          );
+          final earlyBody = await earlyResp
+              .transform(utf8.decoder)
+              .join()
+              .timeout(const Duration(milliseconds: 500));
+          if (earlyResp.statusCode >= 400) {
+            throw HttpException(
+              'Upload failed (${earlyResp.statusCode}): $earlyBody',
+            );
+          }
+        } on HttpException {
+          rethrow;
+        } catch (_) {}
+      }
       rethrow;
     } finally {
-      client.close();
+      unawaited(fileSub?.cancel());
+      if (!controller.isClosed) unawaited(controller.close());
+      client.close(force: cancelToken?.isCancelled ?? false);
     }
   }
 

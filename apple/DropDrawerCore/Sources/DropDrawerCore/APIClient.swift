@@ -832,7 +832,14 @@ public final class APIClient: @unchecked Sendable {
         if cancelToken?.isCancelled == true { throw TransferCancelledError() }
         let attrs = try FileManager.default.attributesOfItem(atPath: fileURL.path)
         let total = (attrs[.size] as? NSNumber)?.int64Value ?? 0
-        let contentSHA256 = try await Self.computeSHA256(fileURL: fileURL, cancelToken: cancelToken)
+        // Skip client-side pre-hashing above 128 MiB so multi-GB uploads start
+        // right away; the server still computes SHA-256 while streaming.
+        let maxClientPrehashBytes: Int64 = 128 * 1024 * 1024
+        let contentSHA256: String? = if total <= maxClientPrehashBytes {
+            try await Self.computeSHA256(fileURL: fileURL, cancelToken: cancelToken)
+        } else {
+            nil
+        }
         if cancelToken?.isCancelled == true { throw TransferCancelledError() }
 
         let planReq = try makeRequest(
@@ -840,7 +847,7 @@ public final class APIClient: @unchecked Sendable {
             method: "POST",
             jsonBody: [
                 "storage_backend_id": storageBackendId ?? NSNull(),
-                "content_sha256": contentSHA256,
+                "content_sha256": contentSHA256 ?? NSNull(),
                 "size": total,
             ]
         )
@@ -897,7 +904,7 @@ public final class APIClient: @unchecked Sendable {
                     "storage_backend_id": plan["storage_backend_id"] ?? NSNull(),
                     "remote_key": plan["remote_key"] ?? NSNull(),
                     "size": total,
-                    "content_sha256": contentSHA256,
+                    "content_sha256": contentSHA256 ?? NSNull(),
                 ]
             )
             let confirmData = try await perform(confirmReq)

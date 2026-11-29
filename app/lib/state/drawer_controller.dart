@@ -1355,7 +1355,11 @@ class DropDrawerController extends ChangeNotifier {
       (nodeId.length > 8 ? nodeId.substring(0, 8) : nodeId);
 
   void cancelTransfer(String itemId) {
-    _activeCancelTokens[itemId]?.cancel();
+    final token = _activeCancelTokens[itemId];
+    if (token == null) return;
+    token.cancel();
+    _tickTransfers();
+    notifyListeners();
   }
 
   bool isCancelling(String itemId) => _activeCancelTokens[itemId]?.isCancelled ?? false;
@@ -1523,6 +1527,7 @@ class DropDrawerController extends ChangeNotifier {
         storageBackendId: storageBackendId,
         cancelToken: cancelToken,
         onProgress: (sent, tot) {
+          if (cancelToken.isCancelled) return;
           final elapsedMs = sw.elapsedMilliseconds;
           if (elapsedMs - lastNotifyMs < 120 && sent < tot) return;
           lastNotifyMs = elapsedMs;
@@ -1539,6 +1544,7 @@ class DropDrawerController extends ChangeNotifier {
           _tickTransfers();
         },
         onAwaitingConfirmation: () {
+          if (cancelToken.isCancelled) return;
           activeTransfers[itemId] = TransferProgress(
             itemId: itemId,
             transferred: total,

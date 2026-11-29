@@ -1,13 +1,22 @@
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use async_trait::async_trait;
-use futures_util::TryStreamExt;
+use bytes::Bytes;
+use futures_util::{StreamExt, TryStreamExt};
 use serde::Deserialize;
 use serde_json::json;
 use tokio::sync::Mutex;
 
 use super::{ByteStream, DownloadResolution, PutResult, StorageProvider};
+
+/// Google Drive resumable uploads require intermediate chunks to be multiples
+/// of 256 KiB. 16 MiB keeps memory bounded while ensuring each PUT receives a
+/// `308 Resume Incomplete` response well within `reqwest`'s 120s read timeout
+/// and allowing per-chunk retries on transient network resets.
+const RESUMABLE_CHUNK_GRANULARITY: usize = 256 * 1024;
+const DEFAULT_UPLOAD_CHUNK_SIZE: usize = 16 * 1024 * 1024;
+const MAX_CHUNK_ATTEMPTS: usize = 4;
 
 #[derive(Debug, Clone)]
 pub struct GoogleDriveConfig {
@@ -35,7 +44,12 @@ static TOKEN_CACHE: std::sync::LazyLock<dashmap::DashMap<[u8; 32], TokenSlot>> =
 fn token_slot(token_endpoint: &str, cfg: &GoogleDriveConfig) -> TokenSlot {
     use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();
-    for part in [token_endpoint, &cfg.client_id, &cfg.client_secret, &cfg.refresh_token] {
+    for part in [
+        token_endpoint,
+        &cfg.client_id,
+        &cfg.client_secret,
+        &cfg.refresh_token,
+    ] {
         hasher.update((part.len() as u64).to_be_bytes());
         hasher.update(part.as_bytes());
     }
@@ -50,6 +64,7 @@ pub struct GoogleDriveProvider {
     cfg: GoogleDriveConfig,
     token_cache: TokenSlot,
     guard: crate::net_guard::PrivateNetworkGuard,
+    chunk_size: usize,
 }
 
 #[derive(Debug, Deserialize)]
@@ -101,7 +116,16 @@ impl GoogleDriveProvider {
             cfg,
             token_cache,
             guard: Default::default(),
+            chunk_size: DEFAULT_UPLOAD_CHUNK_SIZE,
         }
+    }
+
+    #[cfg(test)]
+    pub fn with_chunk_size(mut self, bytes: usize) -> Self {
+        let aligned = (bytes.max(RESUMABLE_CHUNK_GRANULARITY) / RESUMABLE_CHUNK_GRANULARITY)
+            * RESUMABLE_CHUNK_GRANULARITY;
+        self.chunk_size = aligned;
+        self
     }
 
     /// Applies the storage policy's private-network block to URLs this
@@ -162,6 +186,211 @@ impl GoogleDriveProvider {
         });
         Ok(parsed.access_token)
     }
+
+    async fn query_resumable_offset(
+        &self,
+        session_uri: &str,
+        total_header: &str,
+    ) -> anyhow::Result<ResumeQueryOutcome> {
+        let resp = self
+            .http
+            .put(session_uri)
+            .header("Content-Length", "0")
+            .header("Content-Range", format!("bytes */{total_header}"))
+            .send()
+            .await?;
+        let status = resp.status();
+        if status.is_success() {
+            let created: DriveFileResp = resp.json().await?;
+            return Ok(ResumeQueryOutcome::Completed(created));
+        }
+        if status.as_u16() == 308 {
+            return Ok(ResumeQueryOutcome::ConfirmedOffset(
+                confirmed_offset(resp.headers())?.unwrap_or(0),
+            ));
+        }
+        let text = resp.text().await.unwrap_or_default();
+        anyhow::bail!("Google Drive resume status check failed ({status}): {text}");
+    }
+
+    async fn upload_chunk_with_retry(
+        &self,
+        session_uri: &str,
+        offset: u64,
+        chunk: Bytes,
+        total_for_header: Option<u64>,
+    ) -> anyhow::Result<ChunkUploadOutcome> {
+        let chunk_len = chunk.len() as u64;
+        let chunk_end = offset + chunk_len - 1;
+        let expected_next = offset + chunk_len;
+        let total_header = total_for_header
+            .map(|t| t.to_string())
+            .unwrap_or_else(|| "*".to_string());
+
+        let mut local_offset: usize = 0;
+        let mut last_err: Option<anyhow::Error> = None;
+
+        for attempt in 1..=MAX_CHUNK_ATTEMPTS {
+            let slice = chunk.slice(local_offset..);
+            let start = offset + local_offset as u64;
+            let content_range = format!("bytes {start}-{chunk_end}/{total_header}");
+
+            let send_res = self
+                .http
+                .put(session_uri)
+                .header("Content-Type", "application/octet-stream")
+                .header("Content-Length", slice.len().to_string())
+                .header("Content-Range", content_range)
+                .body(slice)
+                .send()
+                .await;
+
+            let mut retry_delay = Duration::from_millis(200 * (1u64 << (attempt - 1)));
+            let (confirmed, query_required) = match send_res {
+                Ok(resp) => {
+                    let status = resp.status();
+                    if status.is_success() {
+                        let created: DriveFileResp = resp.json().await?;
+                        return Ok(ChunkUploadOutcome::Completed(created));
+                    }
+                    if status.as_u16() == 308 {
+                        last_err = Some(anyhow::anyhow!(
+                            "Google Drive did not confirm the complete chunk ({start}-{chunk_end})"
+                        ));
+                        match confirmed_offset(resp.headers())? {
+                            Some(confirmed) => (Some(confirmed), false),
+                            None if offset == 0 => (Some(0), false),
+                            // Check the session before retrying when earlier chunks
+                            // would no longer be available to replay.
+                            None => (None, true),
+                        }
+                    } else {
+                        let code = status.as_u16();
+                        if code == 429 {
+                            retry_delay = rate_limit_delay(resp.headers(), attempt);
+                        }
+                        let text = resp.text().await.unwrap_or_default();
+                        if code != 429 && !(500..=599).contains(&code) {
+                            anyhow::bail!("Google Drive upload chunk failed ({status}): {text}");
+                        }
+                        last_err = Some(anyhow::anyhow!(
+                            "Google Drive transient upload error ({status}): {text}"
+                        ));
+                        (None, false)
+                    }
+                }
+                Err(err) => {
+                    last_err = Some(anyhow::anyhow!(
+                        "Google Drive upload chunk network error: {err}"
+                    ));
+                    (None, false)
+                }
+            };
+
+            let confirmed = match confirmed {
+                Some(confirmed) => confirmed,
+                None if attempt < MAX_CHUNK_ATTEMPTS || query_required => {
+                    if !query_required {
+                        tokio::time::sleep(retry_delay).await;
+                    }
+                    match self
+                        .query_resumable_offset(session_uri, &total_header)
+                        .await
+                    {
+                        Ok(ResumeQueryOutcome::Completed(created)) => {
+                            return Ok(ChunkUploadOutcome::Completed(created));
+                        }
+                        Ok(ResumeQueryOutcome::ConfirmedOffset(confirmed)) => confirmed,
+                        Err(err) if query_required => return Err(err),
+                        Err(_) => continue,
+                    }
+                }
+                None => break,
+            };
+
+            anyhow::ensure!(
+                (offset..=expected_next).contains(&confirmed),
+                "Google Drive confirmed byte {confirmed} outside the retained range {offset}..={expected_next}"
+            );
+            let is_final = total_for_header == Some(expected_next);
+            if confirmed == expected_next {
+                anyhow::ensure!(
+                    !is_final,
+                    "Google Drive returned 308 after final chunk (offset={expected_next})"
+                );
+                return Ok(ChunkUploadOutcome::Continue(confirmed));
+            }
+
+            let remaining = (expected_next - confirmed) as usize;
+            if !is_final && !remaining.is_multiple_of(RESUMABLE_CHUNK_GRANULARITY) {
+                // Retain the tail and fill it from the stream so the next
+                // non-final PUT still has a length divisible by 256 KiB.
+                return Ok(ChunkUploadOutcome::Continue(confirmed));
+            }
+            local_offset = (confirmed - offset) as usize;
+        }
+
+        Err(last_err.unwrap_or_else(|| anyhow::anyhow!("Google Drive chunk upload failed")))
+    }
+}
+
+enum ChunkUploadOutcome {
+    Continue(u64),
+    Completed(DriveFileResp),
+}
+
+enum ResumeQueryOutcome {
+    ConfirmedOffset(u64),
+    Completed(DriveFileResp),
+}
+
+fn rate_limit_delay(headers: &reqwest::header::HeaderMap, attempt: usize) -> Duration {
+    let retry_after = headers
+        .get(reqwest::header::RETRY_AFTER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| {
+            value
+                .trim()
+                .parse::<u64>()
+                .ok()
+                .map(Duration::from_secs)
+                .or_else(|| {
+                    httpdate::parse_http_date(value)
+                        .ok()
+                        .map(|date| date.duration_since(SystemTime::now()).unwrap_or_default())
+                })
+        });
+    retry_after.unwrap_or_else(|| {
+        let jitter = rand::random::<u64>() % 1_001;
+        Duration::from_millis((2_000 << (attempt - 1)) + jitter)
+    })
+}
+
+fn confirmed_offset(headers: &reqwest::header::HeaderMap) -> anyhow::Result<Option<u64>> {
+    headers
+        .get(reqwest::header::RANGE)
+        .map(|value| {
+            value
+                .to_str()
+                .ok()
+                .and_then(parse_confirmed_offset)
+                .ok_or_else(|| anyhow::anyhow!("Google Drive returned an invalid upload Range"))
+        })
+        .transpose()
+}
+
+fn parse_confirmed_offset(range_header: &str) -> Option<u64> {
+    let trimmed = range_header.trim();
+    let range = trimmed
+        .strip_prefix("bytes=")
+        .or_else(|| trimmed.strip_prefix("BYTES="))
+        .unwrap_or(trimmed);
+    let (start, end_str) = range.split_once('-')?;
+    if start.trim() != "0" {
+        return None;
+    }
+    let end = end_str.trim().parse::<u64>().ok()?;
+    end.checked_add(1)
 }
 
 #[async_trait]
@@ -187,7 +416,10 @@ impl StorageProvider for GoogleDriveProvider {
         };
 
         // Step 1: Initiate Google Drive API v3 Resumable Upload Session
-        let init_url = format!("{}/upload/drive/v3/files?uploadType=resumable", self.api_base());
+        let init_url = format!(
+            "{}/upload/drive/v3/files?uploadType=resumable",
+            self.api_base()
+        );
         let mut init_req = self
             .http
             .post(&init_url)
@@ -212,44 +444,133 @@ impl StorageProvider for GoogleDriveProvider {
             .to_string();
         self.guard.check_url(&session_uri)?;
 
-        // Step 2: Stream file body directly to Google Drive resumable session URI (zero local disk buffering)
-        let counter = Arc::new(std::sync::atomic::AtomicU64::new(0));
-        let counter_clone = counter.clone();
-        let counting_stream = stream.map_ok(move |chunk| {
-            counter_clone.fetch_add(chunk.len() as u64, std::sync::atomic::Ordering::Relaxed);
-            chunk
-        });
+        // Step 2: Upload in resumable chunks (multiples of 256 KiB, default 16 MiB).
+        // Each chunk gets a fast 308/200 response from Google Drive, preventing
+        // reqwest's 120s read_timeout from aborting multi-GB uploads and enabling
+        // automatic per-chunk recovery on transient network resets.
+        let mut stream = stream;
+        let chunk_size = self.chunk_size.max(RESUMABLE_CHUNK_GRANULARITY);
 
-        let mut put_req = self
-            .http
-            .put(&session_uri)
-            .header("Content-Type", "application/octet-stream");
-        if let Some(len) = content_length {
-            put_req = put_req.header("Content-Length", len.to_string());
+        let mut pending = Bytes::new();
+        let mut remainder = Bytes::new();
+        let mut stream_done = false;
+        let mut offset: u64 = 0;
+
+        loop {
+            let target_cap = match content_length {
+                Some(total) => (total - offset).min(chunk_size as u64) as usize,
+                None => chunk_size,
+            };
+            let mut buf = Vec::with_capacity(target_cap);
+            buf.extend_from_slice(&std::mem::take(&mut remainder));
+
+            if !pending.is_empty() {
+                let take = pending.len().min(target_cap - buf.len());
+                buf.extend_from_slice(&pending[..take]);
+                pending = pending.slice(take..);
+            }
+
+            while buf.len() < target_cap && !stream_done {
+                match stream.next().await {
+                    Some(Ok(piece)) => {
+                        let take = piece.len().min(target_cap - buf.len());
+                        buf.extend_from_slice(&piece[..take]);
+                        pending = piece.slice(take..);
+                    }
+                    Some(Err(err)) => return Err(err),
+                    None => stream_done = true,
+                }
+            }
+
+            let next_offset = offset + buf.len() as u64;
+            // Verify EOF before completing a known-length upload. For unknown
+            // lengths the same lookahead identifies the last chunk.
+            if (content_length.is_none() || content_length == Some(next_offset))
+                && pending.is_empty()
+                && !stream_done
+            {
+                loop {
+                    match stream.next().await {
+                        Some(Ok(piece)) if piece.is_empty() => continue,
+                        Some(Ok(piece)) => {
+                            pending = piece;
+                            break;
+                        }
+                        Some(Err(err)) => return Err(err),
+                        None => {
+                            stream_done = true;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if let Some(expected) = content_length {
+                anyhow::ensure!(
+                    next_offset != expected || pending.is_empty(),
+                    "upload body exceeded declared Content-Length ({expected})"
+                );
+                anyhow::ensure!(
+                    !stream_done || next_offset == expected,
+                    "upload stream ended early ({next_offset} of {expected} bytes received)"
+                );
+            }
+
+            if buf.is_empty() {
+                if offset == 0 {
+                    // The stream is empty and its length has been validated.
+                    let upload_resp = self
+                        .http
+                        .put(&session_uri)
+                        .header("Content-Type", "application/octet-stream")
+                        .header("Content-Length", "0")
+                        .send()
+                        .await?;
+                    if !upload_resp.status().is_success() {
+                        let status = upload_resp.status();
+                        let text = upload_resp.text().await.unwrap_or_default();
+                        anyhow::bail!("Google Drive empty upload failed ({status}): {text}");
+                    }
+                    let created: DriveFileResp = upload_resp.json().await?;
+                    return Ok(PutResult {
+                        bytes_written: 0,
+                        stored_key: created.id,
+                    });
+                }
+                anyhow::bail!("Google Drive upload ended without completion response");
+            }
+
+            let is_final = match content_length {
+                Some(total) => next_offset == total,
+                None => stream_done && pending.is_empty(),
+            };
+            let total_for_header = match content_length {
+                Some(total) => Some(total),
+                None if is_final => Some(next_offset),
+                None => None,
+            };
+
+            let chunk = Bytes::from(buf);
+            match self
+                .upload_chunk_with_retry(&session_uri, offset, chunk.clone(), total_for_header)
+                .await?
+            {
+                ChunkUploadOutcome::Continue(confirmed) => {
+                    remainder = chunk.slice((confirmed - offset) as usize..);
+                    offset = confirmed;
+                }
+                ChunkUploadOutcome::Completed(created) => {
+                    let size = created
+                        .size
+                        .and_then(|s| s.parse::<u64>().ok())
+                        .unwrap_or(next_offset);
+                    return Ok(PutResult {
+                        bytes_written: size,
+                        stored_key: created.id,
+                    });
+                }
+            }
         }
-
-        let upload_resp = put_req
-            .body(reqwest::Body::wrap_stream(counting_stream))
-            .send()
-            .await?;
-
-        if !upload_resp.status().is_success() {
-            let status = upload_resp.status();
-            let text = upload_resp.text().await.unwrap_or_default();
-            anyhow::bail!("Google Drive upload stream failed ({status}): {text}");
-        }
-
-        let created: DriveFileResp = upload_resp.json().await?;
-        let written = counter.load(std::sync::atomic::Ordering::Relaxed);
-        let size = created
-            .size
-            .and_then(|s| s.parse::<u64>().ok())
-            .unwrap_or(written);
-
-        Ok(PutResult {
-            bytes_written: size,
-            stored_key: created.id,
-        })
     }
 
     async fn resolve_download(&self, stored_key: &str) -> anyhow::Result<DownloadResolution> {
@@ -327,10 +648,348 @@ impl StorageProvider for GoogleDriveProvider {
                 .map(|b| b / 1e9)
                 .unwrap_or(0.0);
             if limit_gb > 0.0 {
-                return Ok(tf!("Google Drive ({email}) · 已用 {used_gb:.2} GB / {limit_gb:.1} GB", "Google Drive ({email}) · {used_gb:.2} GB of {limit_gb:.1} GB used"
+                return Ok(tf!(
+                    "Google Drive ({email}) · 已用 {used_gb:.2} GB / {limit_gb:.1} GB",
+                    "Google Drive ({email}) · {used_gb:.2} GB of {limit_gb:.1} GB used"
                 ));
             }
         }
-        Ok(tf!("Google Drive ({email}) 已连接", "Google Drive ({email}) connected"))
+        Ok(tf!(
+            "Google Drive ({email}) 已连接",
+            "Google Drive ({email}) connected"
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{
+        Router,
+        body::Bytes as AxumBytes,
+        extract::State,
+        http::{HeaderMap, StatusCode},
+        response::{IntoResponse, Response},
+        routing::{post, put},
+    };
+    use tokio::sync::Mutex as TokioMutex;
+
+    #[derive(Default)]
+    struct MockDriveState {
+        data: Vec<u8>,
+        ranges_seen: Vec<String>,
+        fail_next_chunk_at: Option<u64>,
+        partial_accept_bytes: usize,
+        missing_range_at: Option<usize>,
+    }
+
+    async fn spawn_mock_drive(
+        state: Arc<TokioMutex<MockDriveState>>,
+    ) -> (String, tokio::task::JoinHandle<()>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let base = format!("http://{addr}");
+        let base_for_init = base.clone();
+
+        let app = Router::new()
+            .route(
+                "/token",
+                post(|| async {
+                    axum::Json(json!({
+                        "access_token": "mock-token",
+                        "expires_in": 3600
+                    }))
+                }),
+            )
+            .route(
+                "/upload/drive/v3/files",
+                post(move || {
+                    let loc = format!("{base_for_init}/session/abc");
+                    async move {
+                        Response::builder()
+                            .status(StatusCode::OK)
+                            .header("Location", loc)
+                            .body(axum::body::Body::empty())
+                            .unwrap()
+                    }
+                }),
+            )
+            .route(
+                "/session/abc",
+                put(
+                    |State(st): State<Arc<TokioMutex<MockDriveState>>>,
+                     headers: HeaderMap,
+                     body: AxumBytes| async move {
+                        let mut guard = st.lock().await;
+                        let content_range = headers
+                            .get("content-range")
+                            .and_then(|v| v.to_str().ok())
+                            .map(str::to_string);
+
+                        if let Some(cr) = content_range {
+                            guard.ranges_seen.push(cr.clone());
+                            if let Some(rest) = cr.strip_prefix("bytes */") {
+                                let _ = rest;
+                                let mut builder =
+                                    Response::builder().status(StatusCode::PERMANENT_REDIRECT);
+                                if !guard.data.is_empty() {
+                                    builder = builder.header(
+                                        "Range",
+                                        format!("bytes=0-{}", guard.data.len() - 1),
+                                    );
+                                }
+                                return builder.body(axum::body::Body::empty()).unwrap();
+                            }
+
+                            let body_spec = cr.strip_prefix("bytes ").unwrap();
+                            let (span, total_str) = body_spec.split_once('/').unwrap();
+                            let (start_str, end_str) = span.split_once('-').unwrap();
+                            let start: u64 = start_str.parse().unwrap();
+                            let end: u64 = end_str.parse().unwrap();
+                            assert_eq!(
+                                start as usize,
+                                guard.data.len(),
+                                "expected contiguous upload"
+                            );
+                            assert_eq!((end - start + 1) as usize, body.len());
+                            let is_final = total_str.parse::<u64>().ok() == Some(end + 1);
+                            assert!(
+                                is_final || body.len().is_multiple_of(RESUMABLE_CHUNK_GRANULARITY)
+                            );
+
+                            if guard.missing_range_at == Some(start as usize) {
+                                guard.missing_range_at = None;
+                                return StatusCode::PERMANENT_REDIRECT.into_response();
+                            }
+
+                            if guard.fail_next_chunk_at == Some(start) {
+                                guard.fail_next_chunk_at = None;
+                                let keep = guard.partial_accept_bytes.min(body.len());
+                                if keep > 0 {
+                                    guard.data.extend_from_slice(&body[..keep]);
+                                }
+                                return (StatusCode::SERVICE_UNAVAILABLE, "try again")
+                                    .into_response();
+                            }
+
+                            guard.data.extend_from_slice(&body);
+                            if total_str != "*" {
+                                let total: usize = total_str.parse().unwrap();
+                                if guard.data.len() == total {
+                                    return axum::Json(json!({
+                                        "id": "gdrive-file-1",
+                                        "size": total.to_string(),
+                                    }))
+                                    .into_response();
+                                }
+                            }
+
+                            return Response::builder()
+                                .status(StatusCode::PERMANENT_REDIRECT)
+                                .header("Range", format!("bytes=0-{}", guard.data.len() - 1))
+                                .body(axum::body::Body::empty())
+                                .unwrap();
+                        }
+
+                        // Empty 0-byte upload without Content-Range.
+                        assert!(body.is_empty());
+                        axum::Json(json!({ "id": "gdrive-empty", "size": "0" })).into_response()
+                    },
+                ),
+            )
+            .with_state(state);
+
+        let handle = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        (base, handle)
+    }
+
+    fn make_provider(base: &str) -> GoogleDriveProvider {
+        GoogleDriveProvider::new(
+            reqwest::Client::new(),
+            GoogleDriveConfig {
+                client_id: "cid".into(),
+                client_secret: "csec".into(),
+                refresh_token: format!("rt-{base}"),
+                folder_id: "folder-1".into(),
+                api_base_url: Some(base.to_string()),
+                token_url: Some(format!("{base}/token")),
+            },
+        )
+        .with_chunk_size(256 * 1024)
+    }
+
+    #[tokio::test]
+    async fn chunked_upload_reassembles_and_recovers_from_partial_503() {
+        let state = Arc::new(TokioMutex::new(MockDriveState {
+            fail_next_chunk_at: Some(256 * 1024),
+            partial_accept_bytes: 64 * 1024,
+            ..Default::default()
+        }));
+        let (base, handle) = spawn_mock_drive(state.clone()).await;
+        let provider = make_provider(&base);
+
+        let payload: Vec<u8> = (0..(600 * 1024)).map(|i| (i % 251) as u8).collect();
+        let pieces: Vec<Result<Bytes, anyhow::Error>> = payload
+            .chunks(40 * 1024)
+            .map(|c| Ok(Bytes::copy_from_slice(c)))
+            .collect();
+        let stream: ByteStream = Box::pin(futures_util::stream::iter(pieces));
+
+        let res = provider
+            .put_stream("user/item_big.bin", Some(payload.len() as u64), stream)
+            .await
+            .unwrap();
+
+        handle.abort();
+        assert_eq!(res.stored_key, "gdrive-file-1");
+        assert_eq!(res.bytes_written, payload.len() as u64);
+
+        let guard = state.lock().await;
+        assert_eq!(guard.data, payload);
+        // Chunk 1 -> Chunk 2 (503 with 64 KiB landed) -> status query */total ->
+        // a full 256 KiB PUT combining the retained tail and new data -> final chunk.
+        assert_eq!(
+            guard.ranges_seen,
+            vec![
+                "bytes 0-262143/614400",
+                "bytes 262144-524287/614400",
+                "bytes */614400",
+                "bytes 327680-589823/614400",
+                "bytes 589824-614399/614400",
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn missing_range_retries_first_chunk_and_queries_later_chunks() {
+        let chunk = RESUMABLE_CHUNK_GRANULARITY;
+        let payload = Bytes::from(vec![42; chunk + 8]);
+        for missing_at in [0, chunk] {
+            let state = Arc::new(TokioMutex::new(MockDriveState {
+                missing_range_at: Some(missing_at),
+                ..Default::default()
+            }));
+            let (base, handle) = spawn_mock_drive(state.clone()).await;
+            let provider = make_provider(&base);
+            let stream: ByteStream = Box::pin(futures_util::stream::iter([Ok(payload.clone())]));
+            let result = provider
+                .put_stream("user/file.bin", Some(payload.len() as u64), stream)
+                .await
+                .unwrap();
+
+            handle.abort();
+            assert_eq!(result.bytes_written, payload.len() as u64);
+            let guard = state.lock().await;
+            assert_eq!(guard.data, payload);
+            let first = format!("bytes 0-{}/{}", chunk - 1, payload.len());
+            let last = format!("bytes {chunk}-{}/{}", payload.len() - 1, payload.len());
+            let expected = if missing_at == 0 {
+                vec![first.clone(), first, last]
+            } else {
+                vec![
+                    first,
+                    last.clone(),
+                    format!("bytes */{}", payload.len()),
+                    last,
+                ]
+            };
+            assert_eq!(guard.ranges_seen, expected);
+        }
+    }
+
+    #[tokio::test]
+    async fn oversized_stream_is_rejected_before_the_final_put() {
+        let chunk = RESUMABLE_CHUNK_GRANULARITY;
+        let state = Arc::new(TokioMutex::new(MockDriveState::default()));
+        let (base, handle) = spawn_mock_drive(state.clone()).await;
+        let provider = make_provider(&base);
+        let extra = Bytes::from_static(b"extra");
+        for (expected, pieces) in [
+            (chunk, vec![Bytes::from(vec![0; chunk + 1])]),
+            (
+                chunk,
+                vec![Bytes::from(vec![0; chunk]), Bytes::new(), extra.clone()],
+            ),
+            (0, vec![extra]),
+        ] {
+            let stream: ByteStream =
+                Box::pin(futures_util::stream::iter(pieces.into_iter().map(Ok)));
+            let error = provider
+                .put_stream("user/file.bin", Some(expected as u64), stream)
+                .await
+                .err()
+                .expect("the oversized stream must fail");
+            assert!(
+                error
+                    .to_string()
+                    .contains("exceeded declared Content-Length")
+            );
+        }
+        handle.abort();
+        assert!(state.lock().await.ranges_seen.is_empty());
+    }
+
+    #[test]
+    fn rate_limit_delay_uses_retry_after_or_exponential_backoff() {
+        let mut headers = HeaderMap::new();
+        for attempt in 1..MAX_CHUNK_ATTEMPTS {
+            let base = Duration::from_secs(2 << (attempt - 1));
+            let delay = rate_limit_delay(&headers, attempt);
+            assert!((base..=base + Duration::from_secs(1)).contains(&delay));
+        }
+        headers.insert("retry-after", "20".parse().unwrap());
+        assert_eq!(rate_limit_delay(&headers, 1), Duration::from_secs(20));
+
+        let future = SystemTime::now() + Duration::from_secs(20);
+        headers.insert(
+            "retry-after",
+            httpdate::fmt_http_date(future).parse().unwrap(),
+        );
+        let delay = rate_limit_delay(&headers, 1);
+        assert!((Duration::from_secs(18)..=Duration::from_secs(20)).contains(&delay));
+    }
+
+    #[tokio::test]
+    async fn chunked_upload_supports_unknown_length_stream_and_empty_file() {
+        let state = Arc::new(TokioMutex::new(MockDriveState::default()));
+        let (base, handle) = spawn_mock_drive(state.clone()).await;
+        let provider = make_provider(&base);
+
+        let payload: Vec<u8> = (0..(550 * 1024 + 17)).map(|i| (i % 199) as u8).collect();
+        let pieces: Vec<Result<Bytes, anyhow::Error>> = payload
+            .chunks(100 * 1024)
+            .map(|c| Ok(Bytes::copy_from_slice(c)))
+            .collect();
+        let stream: ByteStream = Box::pin(futures_util::stream::iter(pieces));
+
+        let res = provider
+            .put_stream("user/item_stream.bin", None, stream)
+            .await
+            .unwrap();
+        assert_eq!(res.bytes_written, payload.len() as u64);
+        {
+            let guard = state.lock().await;
+            assert_eq!(guard.data, payload);
+            assert_eq!(
+                guard.ranges_seen,
+                vec![
+                    "bytes 0-262143/*".to_string(),
+                    "bytes 262144-524287/*".to_string(),
+                    format!("bytes 524288-{}/{}", payload.len() - 1, payload.len()),
+                ]
+            );
+        }
+
+        // Empty file upload
+        let empty_stream: ByteStream = Box::pin(futures_util::stream::empty());
+        let empty_res = provider
+            .put_stream("user/empty.txt", Some(0), empty_stream)
+            .await
+            .unwrap();
+        handle.abort();
+        assert_eq!(empty_res.stored_key, "gdrive-empty");
+        assert_eq!(empty_res.bytes_written, 0);
     }
 }
