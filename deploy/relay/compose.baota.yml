@@ -1,0 +1,25 @@
+name: dropdrawer-relay
+
+services:
+  relay:
+    image: n0computer/iroh-relay:v1.5.0@sha256:50a2f5697d8f69537037503c81b989be17eeb694dbb2d3fdfd5418c9a71c8ec6
+    container_name: dropdrawer-relay
+    command: ["-c", "/etc/iroh-relay.toml"]
+    restart: unless-stopped
+    user: "10002:10002"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    cpus: 1.0
+    pids_limit: 64
+    ports:
+      - "127.0.0.1:13340:3443/tcp"
+      - "7842:7842/udp"
+    volumes:
+      - ./iroh-relay.toml:/etc/iroh-relay.toml:ro
+      - ${DROPDRAWER_RELAY_CERT_DIR:?Set the existing site certificate directory}:/certs:ro
+    logging:
+      options:
+        max-size: "5m"
+        max-file: "2"

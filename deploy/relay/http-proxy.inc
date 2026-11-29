@@ -1,0 +1,10 @@
+proxy_pass https://127.0.0.1:13340;
+proxy_ssl_server_name on;
+proxy_ssl_name $server_name;
+proxy_ssl_verify on;
+proxy_ssl_verify_depth 3;
+proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+proxy_http_version 1.1;
+proxy_set_header Host $host;
+proxy_connect_timeout 5s;
+proxy_buffering off;

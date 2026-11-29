@@ -1,0 +1,19 @@
+enable_relay = true
+enable_metrics = false
+enable_quic_addr_discovery = true
+http_bind_addr = "0.0.0.0:3080"
+
+[tls]
+https_bind_addr = "0.0.0.0:3443"
+quic_bind_addr = "0.0.0.0:7842"
+cert_mode = "Reloading"
+manual_cert_path = "/certs/fullchain.pem"
+manual_key_path = "/certs/privkey.pem"
+
+[limits]
+accept_conn_limit = 30.0
+accept_conn_burst = 80
+
+[limits.client.rx]
+bytes_per_second = 8_388_608
+max_burst_bytes = 16_777_216
