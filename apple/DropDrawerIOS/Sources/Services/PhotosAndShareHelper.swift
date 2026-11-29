@@ -27,7 +27,9 @@ enum MediaExportHelper {
     @MainActor
     static func pasteFromClipboard(into store: DropDrawerStore) async {
         let pb = UIPasteboard.general
-        if let image = pb.image, let data = image.pngData() {
+        // Check `hasImages` first so plain-text clipboards on iOS 16+ don't
+        // trigger an extra pasteboard read prompt for image data.
+        if pb.hasImages, let image = pb.image, let data = image.pngData() {
             let temp = FileManager.default.temporaryDirectory
                 .appendingPathComponent("clipboard_\(Int(Date().timeIntervalSince1970 * 1000)).png")
             do {
@@ -40,7 +42,10 @@ enum MediaExportHelper {
                 return
             }
         }
-        if let text = pb.string?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
+        if pb.hasStrings,
+           let text = pb.string?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !text.isEmpty
+        {
             await store.addText(text)
             return
         }
@@ -63,9 +68,19 @@ final class WebAuthCoordinator: NSObject, ASWebAuthenticationPresentationContext
 
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        return scenes.first?.windows.first(where: \.isKeyWindow)
-            ?? scenes.first?.windows.first
-            ?? ASPresentationAnchor()
+        let activeScene = scenes.first { $0.activationState == .foregroundActive }
+            ?? scenes.first { $0.activationState == .foregroundInactive }
+            ?? scenes.first
+        if let keyWindow = activeScene?.windows.first(where: \.isKeyWindow) {
+            return keyWindow
+        }
+        if let window = activeScene?.windows.first {
+            return window
+        }
+        if let activeScene {
+            return UIWindow(windowScene: activeScene)
+        }
+        return ASPresentationAnchor()
     }
 }
 

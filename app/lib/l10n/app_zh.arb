@@ -1489,5 +1489,23 @@
     }
   },
   "confirmDeleteAccount": "确认永久注销",
-  "accountDeletedBanner": "账号已永久注销"
+  "accountDeletedBanner": "账号已永久注销",
+  "removeItemTitle": "移出此项？",
+  "removeItemMessage": "将从抽屉中移出「{itemName}」。本机原文件会保留。",
+  "@removeItemMessage": {
+    "placeholders": {
+      "itemName": {
+        "type": "String"
+      }
+    }
+  },
+  "removeSelectedTitle": "移出已选内容？",
+  "removeSelectedMessage": "将从抽屉中移出已选的 {count} 项内容。本机原文件会保留。",
+  "@removeSelectedMessage": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

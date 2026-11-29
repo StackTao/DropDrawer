@@ -2101,4 +2101,20 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get accountDeletedBanner => '账号已永久注销';
+
+  @override
+  String get removeItemTitle => '移出此项？';
+
+  @override
+  String removeItemMessage(String itemName) {
+    return '将从抽屉中移出「$itemName」。本机原文件会保留。';
+  }
+
+  @override
+  String get removeSelectedTitle => '移出已选内容？';
+
+  @override
+  String removeSelectedMessage(int count) {
+    return '将从抽屉中移出已选的 $count 项内容。本机原文件会保留。';
+  }
 }

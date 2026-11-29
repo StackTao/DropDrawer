@@ -63,6 +63,13 @@ class _TestController extends DropDrawerController {
     items.removeWhere((e) => e.id == itemId);
     notifyListeners();
   }
+
+  @override
+  Future<void> batchDeleteItems(List<String> ids) async {
+    deleted.addAll(ids);
+    items.removeWhere((e) => ids.contains(e.id));
+    notifyListeners();
+  }
 }
 
 class _FakeDropSession extends DropSession {
@@ -205,27 +212,27 @@ void main() {
       expect(find.text('删除(1)'), findsOneWidget);
     });
 
-    testWidgets('swipe to remove can be undone, otherwise deletes', (tester) async {
+    testWidgets('swipe to remove asks for confirmation before deleting', (tester) async {
       final ctrl = await _pumpPhone(
         tester,
         items: [_item('a', cloud: true), _item('b', cloud: true)],
       );
-      // Exact match: the undo toast also mentions the item's name.
       final tileA = find.text(_item('a').name);
 
       await tester.drag(tileA, const Offset(-500, 0));
       await tester.pumpAndSettle();
-      expect(tileA, findsNothing);
-      expect(find.text('撤销'), findsOneWidget);
-      await tester.tap(find.text('撤销'));
+      expect(find.text('移出此项？'), findsOneWidget);
+      await tester.tap(find.text('取消'));
       await tester.pumpAndSettle();
       expect(tileA, findsOneWidget);
       expect(ctrl.deleted, isEmpty);
 
       await tester.drag(tileA, const Offset(-500, 0));
       await tester.pumpAndSettle();
-      await tester.pump(const Duration(seconds: 5));
+      expect(find.text('移出此项？'), findsOneWidget);
+      await tester.tap(find.text('移出'));
       await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 50));
       expect(ctrl.deleted, ['a']);
       expect(tileA, findsNothing);
     });
@@ -690,7 +697,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('iOS swipe reveals 移出, which removes the item', (tester) async {
+    testWidgets('iOS swipe reveals 移出 and asks for confirmation before removing', (tester) async {
       final ctrl = await _pumpPhone(
         tester,
         items: [_item('a', cloud: true), _item('b', cloud: true)],
@@ -700,6 +707,18 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('移出'), findsOneWidget);
       await tester.tap(find.text('移出'));
+      await tester.pumpAndSettle();
+      expect(find.text('移出此项？'), findsOneWidget);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(find.text(_item('a').name), findsOneWidget);
+      expect(ctrl.deleted, isEmpty);
+
+      await tester.drag(find.text(_item('a').name), const Offset(-120, 0));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('移出'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('移出').last);
       await tester.pumpAndSettle();
       await tester.pump(const Duration(milliseconds: 50)); // deletion timer
       expect(find.text(_item('a').name), findsNothing);
@@ -1184,6 +1203,50 @@ void main() {
         expect(find.text('Account & Security'), findsWidgets);
       }
     });
+  });
+
+  testWidgets('desktop selection Done aligns right and batch delete confirms', (tester) async {
+    tester.view.physicalSize = const Size(380, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final ctrl = _TestController(_FakeWindowService(mobile: false, windows: false));
+    addTearDown(ctrl.dispose);
+    ctrl.items = [_item('a', cloud: true), _item('b', cloud: true)];
+    ctrl.user = UserProfile(id: 'u1', username: 'alice');
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(mobile: false, android: false),
+        home: DrawerScreen(controller: ctrl),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('多选'));
+    await tester.pumpAndSettle();
+
+    // Done button must sit flush to the right edge of the 380px strip, not
+    // halfway across because of Flexible + Spacer splitting free space.
+    final doneRect = tester.getRect(find.text('完成'));
+    expect(doneRect.right, greaterThan(350));
+
+    // Select one item and verify batch delete asks for confirmation.
+    await tester.tap(find.text(_item('a').name));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除(1)'));
+    await tester.pumpAndSettle();
+    expect(find.text('移出已选内容？'), findsOneWidget);
+
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(ctrl.deleted, isEmpty);
+
+    await tester.tap(find.text('删除(1)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除(1)').last);
+    await tester.pumpAndSettle();
+    expect(ctrl.deleted, ['a']);
   });
 
   test('AccountInfo parses self-service account metadata', () {

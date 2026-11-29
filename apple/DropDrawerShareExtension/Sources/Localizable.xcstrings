@@ -10,6 +10,76 @@
           }
         }
       }
+    },
+    "已加入 %lld 项到 DropDrawer": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Queued %lld item(s) for DropDrawer"
+          }
+        }
+      }
+    },
+    "打开 DropDrawer 即可自动同步": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open DropDrawer to sync automatically"
+          }
+        }
+      }
+    },
+    "完成": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Done"
+          }
+        }
+      }
+    },
+    "关闭": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close"
+          }
+        }
+      }
+    },
+    "当前签名未包含 App Group 权限，无法接收分享。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This signing profile has no App Group entitlement to receive shares."
+          }
+        }
+      }
+    },
+    "当前自签证书未含 App Group，超过 25 MB 的文件请在 DropDrawer 内选择发送。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No App Group in this sideload profile. Pick files over 25 MB inside DropDrawer."
+          }
+        }
+      }
+    },
+    "未能读取所选内容。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to read the selected item(s)."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -2408,4 +2408,28 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get accountDeletedBanner => 'Account permanently deleted';
+
+  @override
+  String get removeItemTitle => 'Remove this item?';
+
+  @override
+  String removeItemMessage(String itemName) {
+    return '“$itemName” will be removed from the drawer. Original files on this device are kept.';
+  }
+
+  @override
+  String get removeSelectedTitle => 'Remove selected items?';
+
+  @override
+  String removeSelectedMessage(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'This removes $count selected items from the drawer. Original files on this device are kept.',
+      one:
+          'This removes 1 selected item from the drawer. Original files on this device are kept.',
+    );
+    return '$_temp0';
+  }
 }

@@ -551,6 +551,27 @@ public struct TransferProgress: Sendable, Equatable {
         awaitingUploadConfirmation || fraction == 0 ? nil : fraction
     }
 
+    public var speedLabel: String? {
+        guard speedBps > 0, !awaitingUploadConfirmation, channel != "cancelling" else { return nil }
+        return "\(formatBytes(speedBps))/s"
+    }
+
+    public var progressSummary: String? {
+        guard !awaitingUploadConfirmation, channel != "cancelling" else { return nil }
+        let percent: Int = if channel == "upload" && !finished {
+            Int(floor(fraction * 100))
+        } else {
+            Int((fraction * 100).rounded())
+        }
+        if let speed = speedLabel {
+            if total > 0 {
+                return "\(percent)% · \(speed)"
+            }
+            return speed
+        }
+        return total > 0 ? "\(percent)%" : nil
+    }
+
     public var channelLabel: String {
         switch channel {
         case "preparing": String(localized: "准备中", bundle: Bundle.module)
@@ -563,6 +584,45 @@ public struct TransferProgress: Sendable, Equatable {
         case "cancelling": String(localized: "正在取消…", bundle: Bundle.module)
         default: channel
         }
+    }
+}
+
+/// Estimates transfer throughput (bytes/sec) from cumulative byte progress updates.
+public struct TransferSpeedMeter: Sendable {
+    private var startTime: TimeInterval
+    private var lastSampleTime: TimeInterval
+    private var lastSampleBytes: Int64
+    private var currentSpeedBps: Int64 = 0
+
+    public init(now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        self.startTime = now
+        self.lastSampleTime = now
+        self.lastSampleBytes = 0
+    }
+
+    public mutating func sample(
+        bytes: Int64,
+        now: TimeInterval = ProcessInfo.processInfo.systemUptime
+    ) -> Int64 {
+        guard bytes > 0 else { return currentSpeedBps }
+        let dt = now - lastSampleTime
+        if dt >= 0.35 {
+            let delta = max(0, bytes - lastSampleBytes)
+            let instant = Double(delta) / dt
+            if currentSpeedBps > 0 {
+                currentSpeedBps = Int64(Double(currentSpeedBps) * 0.35 + instant * 0.65)
+            } else {
+                currentSpeedBps = Int64(instant)
+            }
+            lastSampleTime = now
+            lastSampleBytes = bytes
+        } else if currentSpeedBps == 0 {
+            let totalElapsed = now - startTime
+            if totalElapsed >= 0.05 {
+                currentSpeedBps = Int64(Double(bytes) / totalElapsed)
+            }
+        }
+        return currentSpeedBps
     }
 }
 

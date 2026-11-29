@@ -605,5 +605,9 @@
   "enterPasswordToDelete": "Enter your password to confirm",
   "enterUsernameToDelete": "Type \"{username}\" to confirm",
   "confirmDeleteAccount": "Delete Permanently",
-  "accountDeletedBanner": "Account permanently deleted"
+  "accountDeletedBanner": "Account permanently deleted",
+  "removeItemTitle": "Remove this item?",
+  "removeItemMessage": "“{itemName}” will be removed from the drawer. Original files on this device are kept.",
+  "removeSelectedTitle": "Remove selected items?",
+  "removeSelectedMessage": "{count, plural, =1{This removes 1 selected item from the drawer. Original files on this device are kept.} other{This removes {count} selected items from the drawer. Original files on this device are kept.}}"
 }

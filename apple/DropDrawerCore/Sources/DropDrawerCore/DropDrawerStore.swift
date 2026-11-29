@@ -179,6 +179,7 @@ public final class DropDrawerStore {
     private var replicaDownloads: Set<String> = []
     private var cancellingSends: Set<String> = []
     private var activeCancelTokens: [String: TransferCancelToken] = [:]
+    private var cloudTransferSpeedMeters: [String: TransferSpeedMeter] = [:]
     private var pendingCloudUploads: [String: String] = [:]
     private var thumbnailCache: [String: Data] = [:]
     private var isSceneActive: Bool = true
@@ -487,6 +488,7 @@ public final class DropDrawerStore {
         replicaDownloads = []
         cancellingSends = []
         activeCancelTokens = [:]
+        cloudTransferSpeedMeters = [:]
         pendingCloudUploads = [:]
         localFilePaths = [:]
         thumbnailCache = [:]
@@ -509,7 +511,7 @@ public final class DropDrawerStore {
         for path in pendingCloudUploads.values where fm.fileExists(atPath: path) {
             try? fm.removeItem(atPath: path)
         }
-        if let groupURL = fm.containerURL(forSecurityApplicationGroupIdentifier: SessionStorage.appGroupId) {
+        if let groupURL = SessionStorage.resolvedAppGroupContainer()?.url {
             try? fm.removeItem(at: groupURL.appendingPathComponent("pending_shares", isDirectory: true))
         }
     }
@@ -992,6 +994,10 @@ public final class DropDrawerStore {
             else { return }
             items.removeAll { $0.id == item.id }
             items.insert(item, at: 0)
+            if item.ownerDeviceId == deviceId,
+               let pendingIdx = pendingDrops.firstIndex(where: { $0.name == item.name }) {
+                pendingDrops.remove(at: pendingIdx)
+            }
         case "item_updated":
             guard let payload,
                   let pData = try? JSONSerialization.data(withJSONObject: payload),
@@ -1126,6 +1132,9 @@ public final class DropDrawerStore {
                 )
                 items.removeAll { $0.id == created.id }
                 items.insert(created, at: 0)
+                // Remove the placeholder row before cloud upload starts so the
+                // list never shows both "正在加入…" and the uploading item row.
+                pendingDrops.removeAll { $0.id == pending.id }
                 localFilePaths[created.id] = localCopy.path
                 storage.localFilePaths = localFilePaths
 
@@ -1206,6 +1215,7 @@ public final class DropDrawerStore {
         }
         let cancelToken = TransferCancelToken()
         activeCancelTokens[itemId] = cancelToken
+        cloudTransferSpeedMeters[itemId] = TransferSpeedMeter()
         pendingCloudUploads[itemId] = fileURL.path
         storage.pendingCloudUploads = pendingCloudUploads
         activeTransfers[itemId] = TransferProgress(
@@ -1226,11 +1236,12 @@ public final class DropDrawerStore {
                         guard let self, self.activeCancelTokens[itemId] === cancelToken,
                               !cancelToken.isCancelled, let current = self.activeTransfers[itemId],
                               !current.awaitingUploadConfirmation, sent >= current.transferred else { return }
+                        let speedBps = self.cloudTransferSpeedMeters[itemId]?.sample(bytes: sent) ?? 0
                         self.activeTransfers[itemId] = TransferProgress(
                             itemId: itemId,
                             transferred: sent,
                             total: total,
-                            speedBps: 0,
+                            speedBps: speedBps,
                             channel: "upload",
                             finished: false
                         )
@@ -1241,6 +1252,7 @@ public final class DropDrawerStore {
                         guard let self, self.activeCancelTokens[itemId] === cancelToken,
                               !cancelToken.isCancelled, let current = self.activeTransfers[itemId],
                               !current.awaitingUploadConfirmation else { return }
+                        self.cloudTransferSpeedMeters.removeValue(forKey: itemId)
                         self.activeTransfers[itemId] = TransferProgress(
                             itemId: itemId,
                             transferred: total,
@@ -1261,6 +1273,7 @@ public final class DropDrawerStore {
             }
             activeTransfers.removeValue(forKey: itemId)
             activeCancelTokens.removeValue(forKey: itemId)
+            cloudTransferSpeedMeters.removeValue(forKey: itemId)
             syncBackgroundExecutionGuard()
             showToast(String(localized: "已缓存到云盘", bundle: Bundle.module))
         } catch is TransferCancelledError {
@@ -1268,11 +1281,13 @@ public final class DropDrawerStore {
             storage.pendingCloudUploads = pendingCloudUploads
             activeTransfers.removeValue(forKey: itemId)
             activeCancelTokens.removeValue(forKey: itemId)
+            cloudTransferSpeedMeters.removeValue(forKey: itemId)
             syncBackgroundExecutionGuard()
             showToast(String(localized: "已取消上传", bundle: Bundle.module))
         } catch {
             activeTransfers.removeValue(forKey: itemId)
             activeCancelTokens.removeValue(forKey: itemId)
+            cloudTransferSpeedMeters.removeValue(forKey: itemId)
             syncBackgroundExecutionGuard()
             showToast(String(localized: "云盘上传失败：\(error.localizedDescription)", bundle: Bundle.module))
         }
@@ -1334,16 +1349,20 @@ public final class DropDrawerStore {
                 return
             }
 
+            cloudTransferSpeedMeters[item.id] = TransferSpeedMeter()
             let saved = try await api.downloadFromCloud(
                 cloud: cloud,
                 destURL: destURL,
                 onProgress: { [weak self] received, total in
                     Task { @MainActor in
-                        self?.activeTransfers[item.id] = TransferProgress(
+                        guard let self, self.activeCancelTokens[item.id] === cancelToken,
+                              !cancelToken.isCancelled else { return }
+                        let speedBps = self.cloudTransferSpeedMeters[item.id]?.sample(bytes: received) ?? 0
+                        self.activeTransfers[item.id] = TransferProgress(
                             itemId: item.id,
                             transferred: received,
                             total: total > 0 ? total : item.size,
-                            speedBps: 0,
+                            speedBps: speedBps,
                             channel: "cloud",
                             finished: false
                         )
@@ -1358,14 +1377,17 @@ public final class DropDrawerStore {
             }
             activeTransfers.removeValue(forKey: item.id)
             activeCancelTokens.removeValue(forKey: item.id)
+            cloudTransferSpeedMeters.removeValue(forKey: item.id)
             showToast(String(localized: "已从云端下载完成", bundle: Bundle.module))
         } catch is TransferCancelledError {
             activeTransfers.removeValue(forKey: item.id)
             activeCancelTokens.removeValue(forKey: item.id)
+            cloudTransferSpeedMeters.removeValue(forKey: item.id)
             showToast(String(localized: "已取消下载", bundle: Bundle.module))
         } catch {
             activeTransfers.removeValue(forKey: item.id)
             activeCancelTokens.removeValue(forKey: item.id)
+            cloudTransferSpeedMeters.removeValue(forKey: item.id)
             showToast(String(localized: "下载失败：\(error.localizedDescription)", bundle: Bundle.module))
         }
     }
@@ -1625,7 +1647,7 @@ public final class DropDrawerStore {
     public func consumeSharedAppGroupQueue() async {
         guard isLoggedIn else { return }
         let fm = FileManager.default
-        guard let groupURL = fm.containerURL(forSecurityApplicationGroupIdentifier: SessionStorage.appGroupId) else {
+        guard let groupURL = SessionStorage.resolvedAppGroupContainer()?.url else {
             return
         }
         let queueDir = groupURL.appendingPathComponent("pending_shares", isDirectory: true)

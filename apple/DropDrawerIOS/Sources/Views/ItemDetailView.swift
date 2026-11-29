@@ -10,6 +10,7 @@ struct ItemDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var quickLookURL: URL?
     @State private var heroImage: UIImage?
+    @State private var confirmDelete: Bool = false
 
     private var localURL: URL? { store.localFileURL(for: item.id) }
     private var heroCacheKey: String {
@@ -42,15 +43,27 @@ struct ItemDetailView: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button(role: .destructive) {
-                    Task {
-                        await store.deleteItem(item.id)
-                        dismiss()
-                    }
+                    confirmDelete = true
                 } label: {
                     Image(systemName: "trash")
                 }
                 .accessibilityLabel(String(localized: "移出"))
             }
+        }
+        .confirmationDialog(
+            String(localized: "移出此项？"),
+            isPresented: $confirmDelete,
+            titleVisibility: .visible
+        ) {
+            Button(String(localized: "移出"), role: .destructive) {
+                Task {
+                    await store.deleteItem(item.id)
+                    dismiss()
+                }
+            }
+            Button(String(localized: "取消"), role: .cancel) {}
+        } message: {
+            Text(String(localized: "将从抽屉中移出「\(item.name)」。本机原文件会保留。", locale: AppLanguage.locale))
         }
     }
 
@@ -186,8 +199,15 @@ struct ItemDetailView: View {
                 HStack {
                     Text(progress.channelLabel)
                     Spacer()
-                    if progress.total > 0 && !progress.awaitingUploadConfirmation {
-                        Text("\(formatBytes(progress.transferred)) / \(formatBytes(progress.total))")
+                    if !progress.awaitingUploadConfirmation {
+                        let detailParts: [String] = [
+                            progress.speedLabel,
+                            progress.total > 0 ? "\(formatBytes(progress.transferred)) / \(formatBytes(progress.total))" : nil,
+                        ].compactMap { $0 }
+                        if !detailParts.isEmpty {
+                            Text(detailParts.joined(separator: " · "))
+                                .monospacedDigit()
+                        }
                     }
                 }
                 .font(.footnote)

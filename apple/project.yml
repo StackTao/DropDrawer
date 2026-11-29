@@ -59,10 +59,18 @@ targets:
           - CFBundleURLName: com.dropdrawer.ios
             CFBundleURLSchemes:
               - dropdrawer
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: All Files
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - public.item
+              - public.data
+              - public.content
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
+        ITSAppUsesNonExemptEncryption: false
         NSPhotoLibraryAddUsageDescription: "用于将收到的图片或视频保存到系统相册。"
         NSLocalNetworkUsageDescription: "用于局域网设备间 P2P 直连传输文件。"
         UILaunchScreen: {}
@@ -102,6 +110,7 @@ targets:
           NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).ShareViewController"
           NSExtensionAttributes:
             NSExtensionActivationRule:
+              NSExtensionActivationSupportsAttachmentsWithMaxCount: 20
               NSExtensionActivationSupportsFileWithMaxCount: 20
               NSExtensionActivationSupportsImageWithMaxCount: 20
               NSExtensionActivationSupportsMovieWithMaxCount: 10

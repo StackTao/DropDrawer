@@ -247,7 +247,7 @@ struct LoginView: View {
                                     .foregroundStyle(.secondary)
                                 }
 
-                                if let privacy = URL(string: "\(serverUrl.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "/+$", with: "", options: .regularExpression))/privacy") {
+                                if let privacy = privacyURL {
                                     Button(String(localized: "隐私说明")) {
                                         openURL(privacy)
                                     }
@@ -276,6 +276,19 @@ struct LoginView: View {
                 cooldownTask?.cancel()
             }
         }
+    }
+
+    private var privacyURL: URL? {
+        let base = serverUrl
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "/+$", with: "", options: .regularExpression)
+        guard let url = URL(string: "\(base)/privacy"),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "https" || scheme == "http",
+              let host = url.host,
+              !host.isEmpty
+        else { return nil }
+        return url
     }
 
     private var primaryButtonTitle: String {

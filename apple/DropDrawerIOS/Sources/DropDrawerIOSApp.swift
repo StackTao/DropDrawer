@@ -84,13 +84,21 @@ struct DropDrawerIOSApp: App {
                     Task { await registerForPushNotifications() }
                 }
                 .onChange(of: scenePhase) { _, newPhase in
-                    Task { await store.handleScenePhaseChanged(newPhase) }
+                    Task {
+                        await store.handleScenePhaseChanged(newPhase)
+                        if newPhase == .active {
+                            await consumePasteboardShareHandoff()
+                        }
+                    }
                 }
                 .onOpenURL { url in
                     Task { await handleIncomingURL(url) }
                 }
         }
     }
+
+    private static let pasteboardMetaType = "com.dropdrawer.share.meta"
+    private static let pasteboardDataType = "com.dropdrawer.share.data"
 
     /// Asks once for permission (iOS remembers the answer) and registers with
     /// APNs; the token arrives in the app delegate.
@@ -110,6 +118,45 @@ struct DropDrawerIOSApp: App {
             await store.addFiles([url])
         } else if url.scheme?.lowercased() == "dropdrawer" {
             await store.consumeSharedAppGroupQueue()
+            await consumePasteboardShareHandoff()
+        }
+    }
+
+    /// Fallback handoff for sideloaded builds whose signing certificate lacks an
+    /// App Group entitlement. Checking `contains(pasteboardTypes:)` does not
+    /// trigger iOS's pasteboard permission prompt unless our extension wrote it.
+    @MainActor
+    private func consumePasteboardShareHandoff() async {
+        guard store.isLoggedIn else { return }
+        let pb = UIPasteboard.general
+        guard pb.contains(pasteboardTypes: [Self.pasteboardMetaType]),
+              let metaData = pb.data(forPasteboardType: Self.pasteboardMetaType),
+              let meta = (try? JSONSerialization.jsonObject(with: metaData)) as? [String: String],
+              let kind = meta["kind"]
+        else { return }
+
+        if kind == "text", let text = meta["text"] {
+            pb.items = []
+            await store.addText(text)
+            return
+        }
+
+        if kind == "file", let fileData = pb.data(forPasteboardType: Self.pasteboardDataType) {
+            pb.items = []
+            let rawName = (meta["name"] ?? "shared_\(Int(Date().timeIntervalSince1970))")
+                .replacingOccurrences(of: "/", with: "_")
+            let safeName = (rawName == "." || rawName == ".." || rawName.isEmpty) ? "shared_file" : rawName
+            let staging = FileManager.default.temporaryDirectory
+                .appendingPathComponent("dd_pb_\(UUID().uuidString)", isDirectory: true)
+            let dest = staging.appendingPathComponent(safeName)
+            do {
+                try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+                try fileData.write(to: dest, options: .atomic)
+                await store.addFiles([dest])
+            } catch {
+                store.showToast(String(localized: "读取分享文件失败"))
+            }
+            try? FileManager.default.removeItem(at: staging)
         }
     }
 }

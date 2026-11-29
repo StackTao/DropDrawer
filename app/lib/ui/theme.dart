@@ -391,7 +391,8 @@ class AdaptiveSpinner extends StatelessWidget {
   }
 }
 
-/// Confirmation dialog in the platform's style (Material on Android).
+/// Confirmation dialog in the platform's style (Cupertino on iOS/macOS,
+/// Material on Android/Windows/Linux).
 Future<bool> showAdaptiveConfirm(
   BuildContext context, {
   required String title,
@@ -400,9 +401,11 @@ Future<bool> showAdaptiveConfirm(
   String? cancelLabel,
   bool destructive = false,
 }) async {
-  final android = _isAndroid(context);
+  final platform = Theme.of(context).platform;
+  final cupertino =
+      platform == TargetPlatform.iOS || platform == TargetPlatform.macOS;
   Widget action(BuildContext ctx, String label, bool result, {bool danger = false}) {
-    if (android) {
+    if (!cupertino) {
       return TextButton(
         onPressed: () => Navigator.of(ctx).pop(result),
         style: danger ? TextButton.styleFrom(foregroundColor: MacPalette.red) : null,
@@ -428,6 +431,49 @@ Future<bool> showAdaptiveConfirm(
     ),
   );
   return confirmed ?? false;
+}
+
+/// Asks for confirmation before removing a single item from the drawer.
+Future<bool> confirmRemoveItem(
+  BuildContext context, {
+  required String itemName,
+  Future<void> Function(bool open)? onModalChanged,
+}) async {
+  await onModalChanged?.call(true);
+  try {
+    if (!context.mounted) return false;
+    return await showAdaptiveConfirm(
+      context,
+      title: l10n.removeItemTitle,
+      message: l10n.removeItemMessage(itemName),
+      confirmLabel: l10n.remove,
+      destructive: true,
+    );
+  } finally {
+    await onModalChanged?.call(false);
+  }
+}
+
+/// Asks for confirmation before removing multiple selected items from the drawer.
+Future<bool> confirmBatchRemoveItems(
+  BuildContext context, {
+  required int count,
+  Future<void> Function(bool open)? onModalChanged,
+}) async {
+  if (count <= 0) return false;
+  await onModalChanged?.call(true);
+  try {
+    if (!context.mounted) return false;
+    return await showAdaptiveConfirm(
+      context,
+      title: l10n.removeSelectedTitle,
+      message: l10n.removeSelectedMessage(count),
+      confirmLabel: l10n.deleteCount(count),
+      destructive: true,
+    );
+  } finally {
+    await onModalChanged?.call(false);
+  }
 }
 
 /// Sizing mode for the shared controls below: compact for the desktop drawer,

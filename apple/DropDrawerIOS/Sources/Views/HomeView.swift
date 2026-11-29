@@ -20,6 +20,8 @@ struct HomeView: View {
     @State private var showPhotosPicker: Bool = false
     @State private var pickedPhotos: [PhotosPickerItem] = []
     @State private var confirmClearAll: Bool = false
+    @State private var pendingDeleteItem: DrawerItem?
+    @State private var confirmBatchDelete: Bool = false
 
     private var isSelecting: Bool { editMode.isEditing }
 
@@ -60,8 +62,8 @@ struct HomeView: View {
                                             .foregroundStyle(.secondary)
                                     }
                                     Spacer(minLength: 8)
-                                    if entry.progress.total > 0 {
-                                        Text("\(Int(entry.progress.fraction * 100))%")
+                                    if let summary = entry.progress.progressSummary {
+                                        Text(summary)
                                             .font(.caption.monospacedDigit())
                                             .foregroundStyle(.secondary)
                                     }
@@ -118,9 +120,9 @@ struct HomeView: View {
                                 onOpen: { path.append(.detail(item.id)) }
                             )
                             .tag(item.id)
-                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                 Button(role: .destructive) {
-                                    Task { await store.deleteItem(item.id) }
+                                    pendingDeleteItem = item
                                 } label: {
                                     Label(String(localized: "移出"), systemImage: "trash")
                                 }
@@ -183,10 +185,7 @@ struct HomeView: View {
                         Spacer()
 
                         Button(role: .destructive) {
-                            let ids = Array(selectedIds)
-                            editMode = .inactive
-                            selectedIds.removeAll()
-                            Task { await store.batchDelete(itemIds: ids) }
+                            confirmBatchDelete = true
                         } label: {
                             Label(String(localized: "移出 (\(selectedIds.count))"), systemImage: "trash")
                         }
@@ -291,6 +290,40 @@ struct HomeView: View {
             } message: {
                 Text(String(localized: "将清理列表中的 \(store.items.count) 项内容及其在服务器或网盘的副本。本机原文件会保留。", locale: AppLanguage.locale))
             }
+            .confirmationDialog(
+                String(localized: "移出此项？"),
+                isPresented: Binding(
+                    get: { pendingDeleteItem != nil },
+                    set: { if !$0 { pendingDeleteItem = nil } }
+                ),
+                titleVisibility: .visible,
+                presenting: pendingDeleteItem
+            ) { item in
+                Button(String(localized: "移出"), role: .destructive) {
+                    pendingDeleteItem = nil
+                    Task { await store.deleteItem(item.id) }
+                }
+                Button(String(localized: "取消"), role: .cancel) {
+                    pendingDeleteItem = nil
+                }
+            } message: { item in
+                Text(String(localized: "将从抽屉中移出「\(item.name)」。本机原文件会保留。", locale: AppLanguage.locale))
+            }
+            .confirmationDialog(
+                String(localized: "移出已选内容？"),
+                isPresented: $confirmBatchDelete,
+                titleVisibility: .visible
+            ) {
+                Button(String(localized: "移出 (\(selectedIds.count) 项)", locale: AppLanguage.locale), role: .destructive) {
+                    let ids = Array(selectedIds)
+                    editMode = .inactive
+                    selectedIds.removeAll()
+                    Task { await store.batchDelete(itemIds: ids) }
+                }
+                Button(String(localized: "取消"), role: .cancel) {}
+            } message: {
+                Text(String(localized: "将从抽屉中移出已选的 \(selectedIds.count) 项内容。本机原文件会保留。", locale: AppLanguage.locale))
+            }
         }
     }
 
@@ -383,7 +416,7 @@ struct HomeView: View {
         Divider()
 
         Button(role: .destructive) {
-            Task { await store.deleteItem(item.id) }
+            pendingDeleteItem = item
         } label: {
             Label(String(localized: "移出"), systemImage: "trash")
         }
@@ -447,6 +480,7 @@ struct SearchTabView: View {
     @State private var path: [AppRoute] = []
     @State private var searchText: String = ""
     @State private var filterKind: ItemFilterKind = .all
+    @State private var pendingDeleteItem: DrawerItem?
 
     private var results: [DrawerItem] {
         let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -476,14 +510,28 @@ struct SearchTabView: View {
                                 isSelecting: false,
                                 onOpen: { path.append(.detail(item.id)) }
                             )
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                Button(role: .destructive) {
+                                    pendingDeleteItem = item
+                                } label: {
+                                    Label(String(localized: "移出"), systemImage: "trash")
+                                }
+                            }
                         }
                     }
                 }
             }
             .listStyle(.insetGrouped)
+            .refreshable {
+                await store.refreshAll()
+            }
             .navigationTitle(String(localized: "搜索"))
             .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $searchText, prompt: String(localized: "搜索文件名、文本或来源设备"))
+            .searchable(
+                text: $searchText,
+                placement: .navigationBarDrawer(displayMode: .always),
+                prompt: String(localized: "搜索文件名、文本或来源设备")
+            )
             .searchScopes($filterKind) {
                 ForEach(ItemFilterKind.allCases) { scope in
                     Text(scope.title).tag(scope)
@@ -504,6 +552,25 @@ struct SearchTabView: View {
                 case .devices:
                     DevicesView(store: store)
                 }
+            }
+            .confirmationDialog(
+                String(localized: "移出此项？"),
+                isPresented: Binding(
+                    get: { pendingDeleteItem != nil },
+                    set: { if !$0 { pendingDeleteItem = nil } }
+                ),
+                titleVisibility: .visible,
+                presenting: pendingDeleteItem
+            ) { item in
+                Button(String(localized: "移出"), role: .destructive) {
+                    pendingDeleteItem = nil
+                    Task { await store.deleteItem(item.id) }
+                }
+                Button(String(localized: "取消"), role: .cancel) {
+                    pendingDeleteItem = nil
+                }
+            } message: { item in
+                Text(String(localized: "将从抽屉中移出「\(item.name)」。本机原文件会保留。", locale: AppLanguage.locale))
             }
         }
     }
@@ -590,8 +657,9 @@ struct HomeItemRow: View {
                         HStack {
                             Text(progress.channelLabel)
                             Spacer()
-                            if progress.total > 0 && !progress.awaitingUploadConfirmation {
-                                Text("\(Int(progress.fraction * 100))%")
+                            if let summary = progress.progressSummary {
+                                Text(summary)
+                                    .monospacedDigit()
                             }
                         }
                         .font(.caption2)

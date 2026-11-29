@@ -244,29 +244,32 @@ extension _PhoneLayout on _DrawerScreenState {
       padding: const EdgeInsets.fromLTRB(16, 0, 20, 4),
       child: Row(
         children: [
-          Flexible(
-            child: ActionChip(
-            avatar: Container(
-              width: 8,
-              height: 8,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: dotColor,
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: ActionChip(
+                avatar: Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: dotColor,
+                  ),
+                ),
+                label: Text(status),
+                labelStyle: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                  color: MacPalette.textPrimary,
+                ),
+                side: BorderSide(color: MacPalette.hairline),
+                backgroundColor: MacPalette.background,
+                onPressed: () => _switchPage(_DrawerPage.devices),
               ),
             ),
-            label: Text(status),
-            labelStyle: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w500,
-              color: MacPalette.textPrimary,
-            ),
-            side: BorderSide(color: MacPalette.hairline),
-            backgroundColor: MacPalette.background,
-            onPressed: () => _switchPage(_DrawerPage.devices),
           ),
-          ),
-          const Spacer(),
-          if (c.items.isNotEmpty)
+          if (c.items.isNotEmpty) ...[
+            const SizedBox(width: 8),
             Text(
               l10n.itemsCount(c.items.length),
               style: TextStyle(
@@ -275,6 +278,7 @@ extension _PhoneLayout on _DrawerScreenState {
                 color: MacPalette.textSecondary,
               ),
             ),
+          ],
         ],
       ),
     );
@@ -412,8 +416,12 @@ extension _PhoneLayout on _DrawerScreenState {
             () => c.cacheItemToCloud(item.id, localPath)),
       action(l10n.select, CupertinoIcons.checkmark_circle,
           () => _enterSelectionMode(item.id)),
-      action(l10n.remove, CupertinoIcons.trash, () => _deleteNow(c, item),
-          destructive: true),
+      action(
+        l10n.remove,
+        CupertinoIcons.trash,
+        () => unawaited(_confirmAndDeleteItem(c, item)),
+        destructive: true,
+      ),
     ];
   }
 

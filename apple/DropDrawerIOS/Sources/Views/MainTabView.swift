@@ -26,8 +26,6 @@ struct MainTabView: View {
             Tab(String(localized: "外链"), systemImage: "link", value: MainTab.shares) {
                 NavigationStack {
                     ShareLinksView(store: store, targetItems: [])
-                        .navigationTitle(String(localized: "外链"))
-                        .navigationBarTitleDisplayMode(.inline)
                 }
             }
 

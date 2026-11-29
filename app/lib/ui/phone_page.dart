@@ -796,12 +796,14 @@ class PhoneSwipeToDelete extends StatefulWidget {
     super.key,
     required this.child,
     required this.onDelete,
+    this.confirmDelete,
     this._label,
     this.borderRadius = BorderRadius.zero,
   });
 
   final Widget child;
   final VoidCallback onDelete;
+  final Future<bool> Function()? confirmDelete;
   final String? _label;
 
   String get label => _label ?? l10n.remove;
@@ -848,6 +850,16 @@ class _PhoneSwipeToDeleteState extends State<PhoneSwipeToDelete>
     if (_deleting) return;
     _deleting = true;
     HapticFeedback.mediumImpact();
+    final confirm = widget.confirmDelete;
+    if (confirm != null) {
+      final ok = await confirm();
+      if (!mounted) return;
+      if (!ok) {
+        await _animateTo(0);
+        if (mounted) setState(() => _deleting = false);
+        return;
+      }
+    }
     await _animateTo(-width);
     if (mounted) widget.onDelete();
   }
@@ -855,7 +867,8 @@ class _PhoneSwipeToDeleteState extends State<PhoneSwipeToDelete>
   void _onDragEnd(DragEndDetails details, double width) {
     final velocity = details.primaryVelocity ?? 0;
     final open = -_dx;
-    if (open > width * 0.6 || (velocity < -1800 && open > _buttonWidth)) {
+    if (widget.confirmDelete == null &&
+        (open > width * 0.6 || (velocity < -1800 && open > _buttonWidth))) {
       _delete(width);
     } else if (open > _buttonWidth / 2 || velocity < -400) {
       _animateTo(-_buttonWidth);

@@ -1,16 +1,6 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
-    "没有云端副本的文件需要局域网直传。请保持发送端 DropDrawer 在线。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Files without a cloud copy are sent over the local network. Keep DropDrawer open on the sending device."
-          }
-        }
-      }
-    },
     "%@\n提取码：%@": {
       "localizations": {
         "en": {
@@ -1169,6 +1159,38 @@
         }
       }
     },
+    "将从抽屉中移出「%@」。本机原文件会保留。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"%@\" will be removed from the drawer. Your local original file will be kept."
+          }
+        }
+      }
+    },
+    "将从抽屉中移出已选的 %lld 项内容。本机原文件会保留。": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld selected item will be removed from the drawer. Local original files will be kept."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld selected items will be removed from the drawer. Local original files will be kept."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "将清理列表中的 %lld 项内容及其在服务器或网盘的副本。本机原文件会保留。": {
       "localizations": {
         "en": {
@@ -1975,6 +1997,16 @@
         }
       }
     },
+    "没有云端副本的文件需要局域网直传。请保持发送端 DropDrawer 在线。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Files without a cloud copy are sent over the local network. Keep DropDrawer open on the sending device."
+          }
+        }
+      }
+    },
     "注销后将立即永久删除你的账号、全部抽屉记录、云端文件、外链分享与设备信息，且无法恢复。": {
       "localizations": {
         "en": {
@@ -2297,12 +2329,54 @@
         }
       }
     },
+    "移出 (%lld 项)": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Remove (%lld item)"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Remove (%lld items)"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "移出 (%lld)": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Remove (%lld)"
+          }
+        }
+      }
+    },
+    "移出已选内容？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove selected items?"
+          }
+        }
+      }
+    },
+    "移出此项？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove this item?"
           }
         }
       }
@@ -2583,6 +2657,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Enter your current password"
+          }
+        }
+      }
+    },
+    "读取分享文件失败": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to read the shared file"
           }
         }
       }

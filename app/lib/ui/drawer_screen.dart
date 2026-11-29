@@ -1182,19 +1182,27 @@ class _DrawerScreenState extends State<DrawerScreen>
       return Dismissible(
         key: ValueKey('mobile_item_${item.id}'),
         direction: DismissDirection.endToStart,
+        confirmDismiss: (_) => confirmRemoveItem(
+          context,
+          itemName: item.name,
+        ),
         background: Container(
           alignment: Alignment.centerRight,
           padding: const EdgeInsets.symmetric(horizontal: 24),
           color: MacPalette.red,
           child: Icon(Icons.delete_outline, color: MacPalette.onAccent),
         ),
-        onDismissed: (_) => _deleteWithUndo(c, item),
+        onDismissed: (_) => _deleteNow(c, item),
         child: row,
       );
     }
     return PhoneSwipeToDelete(
       key: ValueKey('mobile_item_${item.id}'),
       borderRadius: radius,
+      confirmDelete: () => confirmRemoveItem(
+        context,
+        itemName: item.name,
+      ),
       onDelete: () => _deleteNow(c, item),
       // The menu previews the row in an unbounded box; give it its width.
       child: LayoutBuilder(
@@ -1206,8 +1214,20 @@ class _DrawerScreenState extends State<DrawerScreen>
     );
   }
 
-  /// Removes an item without an undo window (iOS asks for an explicit swipe
-  /// or menu choice first).
+  Future<void> _confirmAndDeleteItem(
+    DropDrawerController c,
+    DrawerItem item,
+  ) async {
+    final confirmed = await confirmRemoveItem(
+      context,
+      itemName: item.name,
+      onModalChanged: c.windowService.setModalOpen,
+    );
+    if (!confirmed || !mounted) return;
+    _deleteNow(c, item);
+  }
+
+  /// Removes an item after explicit confirmation.
   void _deleteNow(DropDrawerController c, DrawerItem item) {
     setState(() {
       _pendingDeletes[item.id] = Timer(
@@ -1297,7 +1317,7 @@ class _DrawerScreenState extends State<DrawerScreen>
               },
             ),
             const SizedBox(width: 8),
-            Flexible(
+            Expanded(
               child: Text(
                 l10n.selectedCount(_selectedIds.length),
                 maxLines: 1,
@@ -1308,7 +1328,7 @@ class _DrawerScreenState extends State<DrawerScreen>
                 ),
               ),
             ),
-            const Spacer(),
+            const SizedBox(width: 8),
             _miniTextAction(
               label: l10n.done,
               color: MacPalette.textPrimary,
@@ -1319,7 +1339,7 @@ class _DrawerScreenState extends State<DrawerScreen>
               }),
             ),
           ] else ...[
-            Flexible(
+            Expanded(
               child: Text(
                 isFiltering
                     ? l10n.filteredResults(visibleItems.length, c.items.length)
@@ -1332,7 +1352,7 @@ class _DrawerScreenState extends State<DrawerScreen>
                 ),
               ),
             ),
-            const Spacer(),
+            const SizedBox(width: 8),
             _buildSearchToggle(
               isMobile: isMobile,
               active: _searchOpen || isFiltering,
@@ -1564,29 +1584,6 @@ class _DrawerScreenState extends State<DrawerScreen>
     _capsule = null;
   }
 
-  /// Hides a swiped item at once and deletes it after the undo window.
-  void _deleteWithUndo(DropDrawerController c, DrawerItem item) {
-    HapticFeedback.lightImpact();
-    setState(() {
-      _pendingDeletes[item.id] = Timer(
-        const Duration(seconds: 4),
-        () => unawaited(_commitDelete(c, item.id)),
-      );
-    });
-    _showToast(
-      l10n.removedItem(item.name),
-      duration: const Duration(seconds: 4),
-      action: SnackBarAction(
-        label: l10n.undo,
-        textColor: MacPalette.accent,
-        onPressed: () {
-          _pendingDeletes.remove(item.id)?.cancel();
-          if (mounted) setState(() {});
-        },
-      ),
-    );
-  }
-
   Future<void> _commitDelete(DropDrawerController c, String id) async {
     if (_pendingDeletes.remove(id) == null) return;
     try {
@@ -1691,6 +1688,12 @@ class _DrawerScreenState extends State<DrawerScreen>
             color: MacPalette.red,
             onTap: () async {
               final ids = selectedItems.map((e) => e.id).toList();
+              final confirmed = await confirmBatchRemoveItems(
+                context,
+                count: ids.length,
+                onModalChanged: c.windowService.setModalOpen,
+              );
+              if (!confirmed || !mounted) return;
               await c.batchDeleteItems(ids);
               if (mounted) {
                 setState(() {

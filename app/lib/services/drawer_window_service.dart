@@ -210,7 +210,9 @@ class DrawerWindowService {
   Future<void> setModalOpen(bool open) async {
     modalOpen = open;
     if (!supportsEdgeDrawer) return;
-    await _channel.invokeMethod('setModalOpen', {'open': open});
+    try {
+      await _channel.invokeMethod('setModalOpen', {'open': open});
+    } catch (_) {}
   }
 
   Future<void> setMainDrawerActive(bool active) async {

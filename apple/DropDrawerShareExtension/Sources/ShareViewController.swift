@@ -2,15 +2,27 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// Native iOS Share Extension: copies shared files/images/text into the shared
-/// App Group queue and launches DropDrawer (`dropdrawer://share`) to sync them.
-@objc(ShareViewController)
+/// Native iOS Share Extension: copies shared files/images/videos/text into the
+/// shared App Group queue and launches DropDrawer (`dropdrawer://share`) to sync.
+///
+/// NOTE: Do NOT add `@objc(ShareViewController)` here — `Info.plist` declares
+/// `NSExtensionPrincipalClass = $(PRODUCT_MODULE_NAME).ShareViewController`, so
+/// Swift's default module-qualified Objective-C class name is required.
 final class ShareViewController: UIViewController {
-    private static let appGroupId = "group.com.dropdrawer.shared"
+    private static let defaultAppGroupId = "group.com.dropdrawer.shared"
+    private static let pasteboardMetaType = "com.dropdrawer.share.meta"
+    private static let pasteboardDataType = "com.dropdrawer.share.data"
+    /// Keep pasteboard fallback under the Share Extension's ~120 MB RAM limit.
+    private static let maxPasteboardFileBytes: Int64 = 25 * 1024 * 1024
+    private let viewModel = ShareExtensionViewModel()
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        let host = UIHostingController(rootView: ShareProgressView())
+        let host = UIHostingController(
+            rootView: ShareProgressView(viewModel: viewModel) { [weak self] in
+                self?.finish()
+            }
+        )
         addChild(host)
         host.view.translatesAutoresizingMaskIntoConstraints = false
         host.view.backgroundColor = .clear
@@ -29,78 +41,417 @@ final class ShareViewController: UIViewController {
     }
 
     private func processAttachments() async {
-        guard let groupURL = FileManager.default.containerURL(
-            forSecurityApplicationGroupIdentifier: Self.appGroupId
-        ) else {
-            finish()
+        let items = extensionContext?.inputItems as? [NSExtensionItem] ?? []
+        if let groupURL = Self.resolveSharedContainerURL() {
+            let queueDir = groupURL.appendingPathComponent("pending_shares", isDirectory: true)
+            try? FileManager.default.createDirectory(at: queueDir, withIntermediateDirectories: true)
+
+            var enqueuedCount = 0
+            for item in items {
+                for provider in item.attachments ?? [] {
+                    if await handleAttachment(provider: provider, queueDir: queueDir) {
+                        enqueuedCount += 1
+                    }
+                }
+            }
+
+            guard enqueuedCount > 0 else {
+                viewModel.status = .failed(String(localized: "未能读取所选内容。"))
+                return
+            }
+
+            if let openURL = URL(string: "dropdrawer://share") {
+                let opened = await openHostApp(openURL)
+                if opened {
+                    finish()
+                    return
+                }
+            }
+
+            viewModel.status = .queued(enqueuedCount)
+            try? await Task.sleep(for: .milliseconds(1400))
+            if !Task.isCancelled {
+                finish()
+            }
             return
         }
 
-        let queueDir = groupURL.appendingPathComponent("pending_shares", isDirectory: true)
-        try? FileManager.default.createDirectory(at: queueDir, withIntermediateDirectories: true)
+        // Sideloaded builds signed without an App Group entitlement have no
+        // shared container. Fall back to a local-only, 2-minute expiring
+        // pasteboard handoff for text or a single file <= 25 MB.
+        await processViaPasteboardFallback(items: items)
+    }
 
-        let items = extensionContext?.inputItems as? [NSExtensionItem] ?? []
-        var enqueued = false
+    private func processViaPasteboardFallback(items: [NSExtensionItem]) async {
+        let stagingDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dd_ext_\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: stagingDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: stagingDir) }
 
+        var stagedCount = 0
         for item in items {
             for provider in item.attachments ?? [] {
-                if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier),
-                   let url = await loadFileURL(provider: provider, typeId: UTType.fileURL.identifier) {
-                    if await Self.copyToQueueInBackground(source: url, queueDir: queueDir) { enqueued = true }
-                } else if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
-                    if await saveImageAttachment(provider: provider, queueDir: queueDir) {
-                        enqueued = true
-                    }
-                } else if provider.hasItemConformingToTypeIdentifier(UTType.movie.identifier),
-                          let url = await loadFileURL(provider: provider, typeId: UTType.movie.identifier) {
-                    if await Self.copyToQueueInBackground(source: url, queueDir: queueDir) { enqueued = true }
-                } else if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier),
-                          let text = await loadString(provider: provider, typeId: UTType.plainText.identifier) {
-                    let dest = queueDir.appendingPathComponent("text_\(UUID().uuidString).ddtext")
-                    if (try? text.write(to: dest, atomically: true, encoding: .utf8)) != nil {
-                        enqueued = true
-                    }
-                } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier),
-                          let url = await loadURL(provider: provider) {
-                    let dest = queueDir.appendingPathComponent("url_\(UUID().uuidString).ddtext")
-                    if (try? url.absoluteString.write(to: dest, atomically: true, encoding: .utf8)) != nil {
-                        enqueued = true
-                    }
+                if await handleAttachment(provider: provider, queueDir: stagingDir) {
+                    stagedCount += 1
+                    break
+                }
+            }
+            if stagedCount > 0 { break }
+        }
+
+        guard let entries = try? FileManager.default.contentsOfDirectory(
+            at: stagingDir,
+            includingPropertiesForKeys: [.fileSizeKey],
+            options: [.skipsHiddenFiles]
+        ),
+              let first = entries.first
+        else {
+            viewModel.status = .failed(String(localized: "当前签名未包含 App Group 权限，无法接收分享。"))
+            return
+        }
+
+        let pbItem: [String: Any]
+        if first.pathExtension.lowercased() == "ddtext",
+           let text = try? String(contentsOf: first, encoding: .utf8),
+           let metaData = try? JSONSerialization.data(withJSONObject: ["kind": "text", "text": text])
+        {
+            pbItem = [Self.pasteboardMetaType: metaData]
+        } else {
+            let size = (try? first.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
+            guard size > 0, size <= Self.maxPasteboardFileBytes else {
+                viewModel.status = .failed(String(localized: "当前自签证书未含 App Group，超过 25 MB 的文件请在 DropDrawer 内选择发送。"))
+                return
+            }
+            guard let fileData = try? Data(contentsOf: first, options: .mappedIfSafe) else {
+                viewModel.status = .failed(String(localized: "未能读取所选内容。"))
+                return
+            }
+            let originalName = Self.stripTimestampPrefix(first.lastPathComponent)
+            guard let metaData = try? JSONSerialization.data(
+                withJSONObject: ["kind": "file", "name": originalName]
+            ) else {
+                viewModel.status = .failed(String(localized: "未能读取所选内容。"))
+                return
+            }
+            pbItem = [
+                Self.pasteboardMetaType: metaData,
+                Self.pasteboardDataType: fileData,
+            ]
+        }
+
+        UIPasteboard.general.setItems(
+            [pbItem],
+            options: [
+                .localOnly: true,
+                .expirationDate: Date().addingTimeInterval(120),
+            ]
+        )
+
+        if let openURL = URL(string: "dropdrawer://share?source=pasteboard") {
+            let opened = await openHostApp(openURL)
+            if opened {
+                finish()
+                return
+            }
+        }
+
+        viewModel.status = .queued(1)
+        try? await Task.sleep(for: .milliseconds(1600))
+        if !Task.isCancelled {
+            finish()
+        }
+    }
+
+    private nonisolated static func stripTimestampPrefix(_ queued: String) -> String {
+        guard let sep = queued.firstIndex(of: "_") else { return queued }
+        let stamp = queued[..<sep]
+        let rest = String(queued[queued.index(after: sep)...])
+        guard stamp.count >= 12, stamp.allSatisfy(\.isASCII), stamp.allSatisfy(\.isNumber), !rest.isEmpty else {
+            return queued
+        }
+        return rest
+    }
+
+    /// Reads the actual App Group entitlement from `embedded.mobileprovision`
+    /// first so re-signed / sideloaded builds with custom group IDs work automatically.
+    private nonisolated static func resolveSharedContainerURL() -> URL? {
+        var candidates: [String] = []
+        func appendUnique(_ id: String) {
+            let trimmed = id.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, !trimmed.contains("*"), !candidates.contains(trimmed) else { return }
+            candidates.append(trimmed)
+        }
+
+        if let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+           let profile = try? Data(contentsOf: url)
+        {
+            let plist: Data
+            if let start = profile.range(of: Data("<plist".utf8)),
+               let end = profile.range(of: Data("</plist>".utf8), in: start.upperBound..<profile.endIndex)
+            {
+                plist = profile.subdata(in: start.lowerBound..<end.upperBound)
+            } else {
+                plist = profile
+            }
+            if let contents = (try? PropertyListSerialization.propertyList(
+                from: plist, options: [], format: nil
+            )) as? [String: Any],
+               let entitlements = contents["Entitlements"] as? [String: Any],
+               let groups = entitlements["com.apple.security.application-groups"] as? [String]
+            {
+                for group in groups {
+                    appendUnique(group)
                 }
             }
         }
 
-        // Finish only after the open request went out; completing the request
-        // first tears the extension down before the host app is asked to open.
-        if enqueued, let openURL = URL(string: "dropdrawer://share") {
-            openHostApp(openURL) { [weak self] in self?.finish() }
-        } else {
-            finish()
+        appendUnique(defaultAppGroupId)
+        if let bundleId = Bundle.main.bundleIdentifier, !bundleId.isEmpty {
+            let hostId: String
+            if let dot = bundleId.lastIndex(of: ".") {
+                hostId = String(bundleId[..<dot])
+            } else {
+                hostId = bundleId
+            }
+            appendUnique("group.\(hostId)")
+            appendUnique("group.\(hostId).shared")
         }
+
+        let fm = FileManager.default
+        for id in candidates {
+            if let url = fm.containerURL(forSecurityApplicationGroupIdentifier: id) {
+                return url
+            }
+        }
+        return nil
     }
 
-    /// Large videos take a while to copy; keep that off the main thread.
-    private nonisolated static func copyToQueueInBackground(source: URL, queueDir: URL) async -> Bool {
+    private func handleAttachment(provider: NSItemProvider, queueDir: URL) async -> Bool {
+        // 1. Photos / images: prefer `loadFileRepresentation` so 48 MP photos copy
+        //    from disk without decoding into RAM (120 MB Share Extension ceiling).
+        if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+            if await saveFileRepresentation(
+                provider: provider,
+                typeId: UTType.image.identifier,
+                queueDir: queueDir,
+                fallbackExt: "jpg"
+            ) {
+                return true
+            }
+            if await saveImageItemFallback(provider: provider, queueDir: queueDir) {
+                return true
+            }
+        }
+
+        // 2. Videos: stream via file representation first (handles Photos/iCloud).
+        if provider.hasItemConformingToTypeIdentifier(UTType.movie.identifier) {
+            if await saveFileRepresentation(
+                provider: provider,
+                typeId: UTType.movie.identifier,
+                queueDir: queueDir,
+                fallbackExt: "mov"
+            ) {
+                return true
+            }
+            if let url = await loadFileURL(provider: provider, typeId: UTType.movie.identifier),
+               await Self.copyToQueueInBackground(
+                   source: url,
+                   suggestedName: provider.suggestedName,
+                   queueDir: queueDir
+               )
+            {
+                return true
+            }
+        }
+
+        // 3. Files (Files app, third-party document providers): copy security-scoped URL
+        //    or fall back to `loadFileRepresentation` for virtual/promised files.
+        if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+            if let url = await loadFileURL(provider: provider, typeId: UTType.fileURL.identifier),
+               await Self.copyToQueueInBackground(
+                   source: url,
+                   suggestedName: provider.suggestedName,
+                   queueDir: queueDir
+               )
+            {
+                return true
+            }
+            if await saveFileRepresentation(
+                provider: provider,
+                typeId: UTType.item.identifier,
+                queueDir: queueDir,
+                fallbackExt: nil
+            ) {
+                return true
+            }
+        }
+
+        // 4. Generic binary / document data (PDF, ZIP, audio, Office docs, etc.)
+        //    that weren't advertised as `public.file-url`.
+        let isPlainTextOnly = provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier)
+            && !provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
+        if !isPlainTextOnly, provider.hasItemConformingToTypeIdentifier(UTType.data.identifier) {
+            let bestType = Self.preferredFileTypeIdentifier(for: provider) ?? UTType.data.identifier
+            if await saveFileRepresentation(
+                provider: provider,
+                typeId: bestType,
+                queueDir: queueDir,
+                fallbackExt: UTType(bestType)?.preferredFilenameExtension
+            ) {
+                return true
+            }
+        }
+
+        // 5. Plain text snippets.
+        if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier),
+           let text = await loadString(provider: provider, typeId: UTType.plainText.identifier),
+           !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        {
+            let dest = queueDir.appendingPathComponent("text_\(UUID().uuidString).ddtext")
+            if (try? text.write(to: dest, atomically: true, encoding: .utf8)) != nil {
+                return true
+            }
+        }
+
+        // 6. URLs (treat local `file://` URLs as files, web URLs as text).
+        if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier),
+           let url = await loadURL(provider: provider)
+        {
+            if url.isFileURL {
+                if await Self.copyToQueueInBackground(
+                    source: url,
+                    suggestedName: provider.suggestedName,
+                    queueDir: queueDir
+                ) {
+                    return true
+                }
+            } else {
+                let dest = queueDir.appendingPathComponent("url_\(UUID().uuidString).ddtext")
+                if (try? url.absoluteString.write(to: dest, atomically: true, encoding: .utf8)) != nil {
+                    return true
+                }
+            }
+        }
+
+        return false
+    }
+
+    private nonisolated static func preferredFileTypeIdentifier(for provider: NSItemProvider) -> String? {
+        for typeId in provider.registeredTypeIdentifiers {
+            guard let ut = UTType(typeId) else { continue }
+            if ut == .url || ut == .plainText || ut == .utf8PlainText || ut == .text {
+                continue
+            }
+            if ut.conforms(to: .data) || ut.conforms(to: .content) {
+                return typeId
+            }
+        }
+        return nil
+    }
+
+    /// Large files/videos take a while to copy; keep that off the main thread.
+    private nonisolated static func copyToQueueInBackground(
+        source: URL,
+        suggestedName: String?,
+        queueDir: URL
+    ) async -> Bool {
         await Task.detached(priority: .userInitiated) {
-            ShareViewController.copyToQueue(source: source, queueDir: queueDir)
+            ShareViewController.copyToQueue(
+                source: source,
+                suggestedName: suggestedName,
+                fallbackExt: nil,
+                queueDir: queueDir
+            )
         }.value
     }
 
-    private nonisolated static func copyToQueue(source: URL, queueDir: URL) -> Bool {
+    private nonisolated static func copyToQueue(
+        source: URL,
+        suggestedName: String?,
+        fallbackExt: String?,
+        queueDir: URL
+    ) -> Bool {
         let scoped = source.startAccessingSecurityScopedResource()
         defer { if scoped { source.stopAccessingSecurityScopedResource() } }
-        let name = source.lastPathComponent.isEmpty ? "shared_\(UUID().uuidString)" : source.lastPathComponent
+        let rawName = resolvedFileName(
+            source: source,
+            suggestedName: suggestedName,
+            fallbackExt: fallbackExt
+        )
         // "<digits>_<name>": the app strips the prefix again (queuedOriginalName);
         // the random tail keeps two same-named files from one share apart.
         let stamp = "\(Int(Date().timeIntervalSince1970 * 1000))\(Int.random(in: 1000...9999))"
-        let dest = queueDir.appendingPathComponent("\(stamp)_\(name)")
+        let dest = queueDir.appendingPathComponent("\(stamp)_\(rawName)")
         return (try? FileManager.default.copyItem(at: source, to: dest)) != nil
+    }
+
+    private nonisolated static func resolvedFileName(
+        source: URL,
+        suggestedName: String?,
+        fallbackExt: String?
+    ) -> String {
+        let sourceName = source.lastPathComponent
+        let sourceExt = source.pathExtension
+        if let suggested = suggestedName?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !suggested.isEmpty
+        {
+            let clean = suggested.replacingOccurrences(of: "/", with: "_")
+            if !(clean as NSString).pathExtension.isEmpty {
+                return clean
+            }
+            if !sourceExt.isEmpty {
+                return "\(clean).\(sourceExt)"
+            }
+            if let fallbackExt, !fallbackExt.isEmpty {
+                return "\(clean).\(fallbackExt)"
+            }
+            return clean
+        }
+        if !sourceName.isEmpty && sourceName != "/" {
+            return sourceName
+        }
+        if let fallbackExt, !fallbackExt.isEmpty {
+            return "shared_\(UUID().uuidString).\(fallbackExt)"
+        }
+        return "shared_\(UUID().uuidString)"
+    }
+
+    private func saveFileRepresentation(
+        provider: NSItemProvider,
+        typeId: String,
+        queueDir: URL,
+        fallbackExt: String?
+    ) async -> Bool {
+        let suggested = provider.suggestedName
+        return await withCheckedContinuation { cont in
+            _ = provider.loadFileRepresentation(forTypeIdentifier: typeId) { url, _ in
+                // The file is only valid inside this handler, which runs off the main thread.
+                guard let url else {
+                    cont.resume(returning: false)
+                    return
+                }
+                cont.resume(
+                    returning: Self.copyToQueue(
+                        source: url,
+                        suggestedName: suggested,
+                        fallbackExt: fallbackExt,
+                        queueDir: queueDir
+                    )
+                )
+            }
+        }
     }
 
     private func loadFileURL(provider: NSItemProvider, typeId: String) async -> URL? {
         await withCheckedContinuation { cont in
             provider.loadItem(forTypeIdentifier: typeId, options: nil) { item, _ in
                 if let url = item as? URL {
+                    cont.resume(returning: url)
+                } else if let data = item as? Data,
+                          let str = String(data: data, encoding: .utf8),
+                          let url = URL(string: str),
+                          url.isFileURL
+                {
                     cont.resume(returning: url)
                 } else {
                     cont.resume(returning: nil)
@@ -112,7 +463,13 @@ final class ShareViewController: UIViewController {
     private func loadURL(provider: NSItemProvider) async -> URL? {
         await withCheckedContinuation { cont in
             provider.loadItem(forTypeIdentifier: UTType.url.identifier, options: nil) { item, _ in
-                cont.resume(returning: item as? URL)
+                if let url = item as? URL {
+                    cont.resume(returning: url)
+                } else if let str = item as? String, let url = URL(string: str) {
+                    cont.resume(returning: url)
+                } else {
+                    cont.resume(returning: nil)
+                }
             }
         }
     }
@@ -125,21 +482,26 @@ final class ShareViewController: UIViewController {
         }
     }
 
-    private func saveImageAttachment(provider: NSItemProvider, queueDir: URL) async -> Bool {
-        // Ask for the encoded file first: decoding a 48 MP photo into a UIImage
-        // and re-encoding it would exceed the extension's memory limit.
-        if await saveImageFile(provider: provider, queueDir: queueDir) {
-            return true
-        }
+    private func saveImageItemFallback(provider: NSItemProvider, queueDir: URL) async -> Bool {
+        let suggested = provider.suggestedName
         return await withCheckedContinuation { cont in
             provider.loadItem(forTypeIdentifier: UTType.image.identifier, options: nil) { item, _ in
                 if let url = item as? URL {
-                    cont.resume(returning: Self.copyToQueue(source: url, queueDir: queueDir))
+                    cont.resume(
+                        returning: Self.copyToQueue(
+                            source: url,
+                            suggestedName: suggested,
+                            fallbackExt: "jpg",
+                            queueDir: queueDir
+                        )
+                    )
                 } else if let image = item as? UIImage, let data = image.jpegData(compressionQuality: 0.92) {
-                    let dest = queueDir.appendingPathComponent("image_\(Int(Date().timeIntervalSince1970 * 1000)).jpg")
+                    let stamp = "\(Int(Date().timeIntervalSince1970 * 1000))\(Int.random(in: 1000...9999))"
+                    let dest = queueDir.appendingPathComponent("\(stamp)_image.jpg")
                     cont.resume(returning: (try? data.write(to: dest)) != nil)
                 } else if let data = item as? Data {
-                    let dest = queueDir.appendingPathComponent("image_\(Int(Date().timeIntervalSince1970 * 1000)).jpg")
+                    let stamp = "\(Int(Date().timeIntervalSince1970 * 1000))\(Int.random(in: 1000...9999))"
+                    let dest = queueDir.appendingPathComponent("\(stamp)_image.jpg")
                     cont.resume(returning: (try? data.write(to: dest)) != nil)
                 } else {
                     cont.resume(returning: false)
@@ -148,33 +510,21 @@ final class ShareViewController: UIViewController {
         }
     }
 
-    private func saveImageFile(provider: NSItemProvider, queueDir: URL) async -> Bool {
+    /// Opens the host app if the system lets the extension do so.
+    private func openHostApp(_ url: URL) async -> Bool {
         await withCheckedContinuation { cont in
-            _ = provider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { url, _ in
-                // The file is only valid inside this handler, which runs off the main thread.
-                guard let url else {
-                    cont.resume(returning: false)
+            var responder: UIResponder? = self
+            while let current = responder {
+                if let app = current as? UIApplication {
+                    app.open(url, options: [:]) { success in
+                        cont.resume(returning: success)
+                    }
                     return
                 }
-                cont.resume(returning: Self.copyToQueue(source: url, queueDir: queueDir))
+                responder = current.next
             }
+            cont.resume(returning: false)
         }
-    }
-
-    /// Opens the host app if the system lets the extension do so; the shared
-    /// items stay queued either way and sync the next time DropDrawer opens.
-    private func openHostApp(_ url: URL, completion: @escaping @MainActor @Sendable () -> Void) {
-        var responder: UIResponder? = self
-        while let current = responder {
-            if let app = current as? UIApplication {
-                app.open(url, options: [:]) { _ in
-                    Task { @MainActor in completion() }
-                }
-                return
-            }
-            responder = current.next
-        }
-        completion()
     }
 
     private func finish() {
@@ -182,14 +532,57 @@ final class ShareViewController: UIViewController {
     }
 }
 
+@MainActor
+@Observable
+private final class ShareExtensionViewModel {
+    enum Status {
+        case processing
+        case queued(Int)
+        case failed(String)
+    }
+
+    var status: Status = .processing
+}
+
 private struct ShareProgressView: View {
+    let viewModel: ShareExtensionViewModel
+    let onDismiss: () -> Void
+
     var body: some View {
         VStack(spacing: 12) {
-            ProgressView()
-            Text(String(localized: "正在发送到 DropDrawer…"))
-                .font(.subheadline.weight(.medium))
+            switch viewModel.status {
+            case .processing:
+                ProgressView()
+                Text(String(localized: "正在发送到 DropDrawer…"))
+                    .font(.subheadline.weight(.medium))
+            case .queued(let count):
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.title)
+                    .foregroundStyle(.green)
+                Text(String(localized: "已加入 \(count) 项到 DropDrawer"))
+                    .font(.subheadline.weight(.semibold))
+                Text(String(localized: "打开 DropDrawer 即可自动同步"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Button(String(localized: "完成"), action: onDismiss)
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .padding(.top, 2)
+            case .failed(let message):
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.title)
+                    .foregroundStyle(.orange)
+                Text(message)
+                    .font(.subheadline)
+                    .multilineTextAlignment(.center)
+                Button(String(localized: "关闭"), action: onDismiss)
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .padding(.top, 2)
+            }
         }
         .padding(24)
+        .frame(maxWidth: 280)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 }

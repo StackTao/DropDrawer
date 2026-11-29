@@ -64,6 +64,12 @@ class ItemPreviewView extends StatelessWidget {
         ? l10n.textPreview
         : (_isImage ? l10n.imagePreview : l10n.fileDetails);
     Future<void> remove() async {
+      final confirmed = await confirmRemoveItem(
+        context,
+        itemName: item.name,
+        onModalChanged: c.windowService.setModalOpen,
+      );
+      if (!confirmed) return;
       try {
         await c.deleteItem(item.id);
       } catch (e) {

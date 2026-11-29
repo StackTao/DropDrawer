@@ -3747,6 +3747,30 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'账号已永久注销'**
   String get accountDeletedBanner;
+
+  /// No description provided for @removeItemTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'移出此项？'**
+  String get removeItemTitle;
+
+  /// No description provided for @removeItemMessage.
+  ///
+  /// In zh, this message translates to:
+  /// **'将从抽屉中移出「{itemName}」。本机原文件会保留。'**
+  String removeItemMessage(String itemName);
+
+  /// No description provided for @removeSelectedTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'移出已选内容？'**
+  String get removeSelectedTitle;
+
+  /// No description provided for @removeSelectedMessage.
+  ///
+  /// In zh, this message translates to:
+  /// **'将从抽屉中移出已选的 {count} 项内容。本机原文件会保留。'**
+  String removeSelectedMessage(int count);
 }
 
 class _AppLocalizationsDelegate

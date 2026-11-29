@@ -466,4 +466,83 @@ struct DropDrawerCoreTests {
         #expect(DropDrawerStore.relocatedToCurrentContainer(stale) == file.path)
         #expect(DropDrawerStore.relocatedToCurrentContainer("/nowhere/x") == "/nowhere/x")
     }
+
+    @Test("App Group candidates prefer provisioning entitlements and sideload bundle IDs")
+    func appGroupCandidatesFollowProvisioningProfile() {
+        let profile = """
+        CMS-HEADER
+        <plist version="1.0"><dict><key>Entitlements</key><dict>
+        <key>com.apple.security.application-groups</key>
+        <array>
+          <string>group.com.custom.resigned</string>
+          <string>group.*</string>
+        </array>
+        </dict></dict></plist>
+        CMS-FOOTER
+        """
+        let candidates = SessionStorage.candidateAppGroupIds(
+            provisioningProfile: Data(profile.utf8),
+            bundleIdentifier: "com.custom.dropdrawer.ShareExtension"
+        )
+        #expect(candidates == [
+            "group.com.custom.resigned",
+            "group.com.dropdrawer.shared",
+            "group.com.custom.dropdrawer",
+            "group.com.custom.dropdrawer.shared",
+        ])
+    }
+
+    @Test("TransferSpeedMeter estimates throughput and TransferProgress formats summary")
+    func transferSpeedMeterAndProgressSummary() {
+        var meter = TransferSpeedMeter(now: 100.0)
+        // Initial burst after 0.2s gives a non-zero estimate immediately.
+        let initial = meter.sample(bytes: 512 * 1024, now: 100.2)
+        #expect(initial > 0)
+
+        // Windowed sample at +0.5s smooths toward 2 MB/s.
+        let sustained = meter.sample(bytes: 1_536 * 1024, now: 100.7)
+        #expect(sustained > 1_000_000)
+
+        let dl = TransferProgress(
+            itemId: "i1",
+            transferred: 5 * 1024 * 1024,
+            total: 10 * 1024 * 1024,
+            speedBps: 2 * 1024 * 1024,
+            channel: "cloud",
+            finished: false
+        )
+        #expect(dl.speedLabel == "2.0 MB/s")
+        #expect(dl.progressSummary == "50% · 2.0 MB/s")
+
+        let waiting = TransferProgress(
+            itemId: "i1",
+            transferred: 10 * 1024 * 1024,
+            total: 10 * 1024 * 1024,
+            speedBps: 2 * 1024 * 1024,
+            channel: "upload",
+            finished: false,
+            awaitingUploadConfirmation: true
+        )
+        #expect(waiting.speedLabel == nil)
+        #expect(waiting.progressSummary == nil)
+    }
+
+    @Test("WebSocket item_added from this device clears matching pendingDrop")
+    @MainActor
+    func wsItemAddedClearsMatchingPendingDrop() {
+        let suite = "test.pending-dedup.\(UUID().uuidString)"
+        let storage = SessionStorage(suiteName: suite, keychainService: suite)
+        storage.deviceId = "dev-self"
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+
+        let store = DropDrawerStore(storage: storage)
+        store.pendingDrops = [PendingDrop(name: "clip.mp4")]
+
+        store.handleWSMessage("""
+        {"type": "item_added", "payload": {"id": "i-clip", "user_id": "u1", "owner_device_id": "dev-self", "owner_online": true, "kind": "file", "name": "clip.mp4", "size": 1024, "transfer_mode": "hybrid", "cloud_ready": false, "created_at": "2026-11-29T00:00:00Z"}}
+        """)
+
+        #expect(store.pendingDrops.isEmpty)
+        #expect(store.items.map(\.id) == ["i-clip"])
+    }
 }

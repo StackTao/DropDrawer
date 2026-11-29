@@ -13,7 +13,7 @@ struct PreferencesView: View {
     @State private var localCacheBytes: Int64 = 0
 
     private var appVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.3"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "-"
     }
 
     private var cleanServerHost: String {

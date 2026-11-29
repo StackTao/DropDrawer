@@ -268,6 +268,12 @@ class _DrawerItemTileState extends State<_DrawerItemTile> {
                       tooltip: l10n.removeFromDrawer,
                       size: 13,
                       onPressed: () async {
+                        final confirmed = await confirmRemoveItem(
+                          context,
+                          itemName: item.name,
+                          onModalChanged: c.windowService.setModalOpen,
+                        );
+                        if (!confirmed) return;
                         try {
                           await c.deleteItem(item.id);
                         } catch (e) {

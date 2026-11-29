@@ -4,7 +4,79 @@ import Security
 /// Persists session credentials in Keychain and preferences in UserDefaults
 /// (optionally backed by an App Group suite so a Share Extension can read them).
 public final class SessionStorage: @unchecked Sendable {
-    public static let appGroupId = "group.com.dropdrawer.shared"
+    public static let defaultAppGroupId = "group.com.dropdrawer.shared"
+
+    /// Resolves the active App Group ID for this build. Signed/sideloaded builds
+    /// often rewrite the App Group entitlement (e.g. `group.<bundleId>`), so we
+    /// inspect `embedded.mobileprovision` and bundle-derived candidates first.
+    public static var appGroupId: String {
+        resolvedAppGroupContainer()?.id ?? defaultAppGroupId
+    }
+
+    public static func resolvedAppGroupContainer() -> (id: String, url: URL)? {
+        let profile = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision")
+            .flatMap { try? Data(contentsOf: $0) }
+        let candidates = candidateAppGroupIds(
+            provisioningProfile: profile,
+            bundleIdentifier: Bundle.main.bundleIdentifier
+        )
+        let fm = FileManager.default
+        for id in candidates {
+            if let url = fm.containerURL(forSecurityApplicationGroupIdentifier: id) {
+                return (id, url)
+            }
+        }
+        return nil
+    }
+
+    /// Ordered candidate App Group IDs from provisioning entitlements and bundle ID.
+    public static func candidateAppGroupIds(
+        provisioningProfile: Data?,
+        bundleIdentifier: String?
+    ) -> [String] {
+        var result: [String] = []
+        func appendUnique(_ id: String) {
+            let trimmed = id.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, !trimmed.contains("*"), !result.contains(trimmed) else { return }
+            result.append(trimmed)
+        }
+
+        if let profile = provisioningProfile {
+            let plist: Data
+            if let start = profile.range(of: Data("<plist".utf8)),
+               let end = profile.range(of: Data("</plist>".utf8), in: start.upperBound..<profile.endIndex)
+            {
+                plist = profile.subdata(in: start.lowerBound..<end.upperBound)
+            } else {
+                plist = profile
+            }
+            if let contents = (try? PropertyListSerialization.propertyList(
+                from: plist, options: [], format: nil
+            )) as? [String: Any],
+               let entitlements = contents["Entitlements"] as? [String: Any],
+               let groups = entitlements["com.apple.security.application-groups"] as? [String]
+            {
+                for group in groups {
+                    appendUnique(group)
+                }
+            }
+        }
+
+        appendUnique(defaultAppGroupId)
+        if let bundleId = bundleIdentifier, !bundleId.isEmpty {
+            let hostId: String
+            if let dot = bundleId.lastIndex(of: "."),
+               bundleId[bundleId.index(after: dot)...].lowercased().contains("extension")
+            {
+                hostId = String(bundleId[..<dot])
+            } else {
+                hostId = bundleId
+            }
+            appendUnique("group.\(hostId)")
+            appendUnique("group.\(hostId).shared")
+        }
+        return result
+    }
 
     private let defaults: UserDefaults
     private let keychainService: String
