@@ -220,10 +220,20 @@ public final class DropDrawerStore {
     ) {
         self.storage = storage
         self.p2p = p2p
-        self.serverUrl = storage.serverUrl
+        let savedToken = storage.token
+        let savedUser = storage.user
+        let savedDeviceId = storage.deviceId
+        let savedServerUrl = storage.serverUrl
+        // Replace the old loopback default only when no account has used it.
+        if savedServerUrl == "http://127.0.0.1:8080",
+           savedToken == nil, savedUser == nil, savedDeviceId == nil {
+            self.serverUrl = SessionStorage.defaultServerUrl
+        } else {
+            self.serverUrl = savedServerUrl
+        }
         self.customP2pRelayUrl = Self.validatedP2pRelayUrl(storage.customP2pRelayUrl)
-        self.user = storage.user
-        self.deviceId = storage.deviceId
+        self.user = savedUser
+        self.deviceId = savedDeviceId
         self.dropPolicy = storage.dropPolicy
         self.autoCloudThresholdMb = storage.autoCloudThresholdMb
         self.defaultTtlHours = storage.defaultTtlHours
@@ -239,7 +249,7 @@ public final class DropDrawerStore {
             .filter { FileManager.default.fileExists(atPath: $0.value) }
         // Restore API client synchronously so `isLoggedIn` is true on frame 0
         // and the login screen never flashes on app relaunch.
-        if let token = storage.token, !token.isEmpty, self.user != nil {
+        if let token = savedToken, !token.isEmpty, self.user != nil {
             self.api = APIClient(baseUrl: self.serverUrl, token: token)
         }
     }

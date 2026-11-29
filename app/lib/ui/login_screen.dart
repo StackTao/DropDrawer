@@ -331,7 +331,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           MacFormField(
                             controller: _serverCtrl,
                             label: l10n.server,
-                            placeholder: 'http://127.0.0.1:8080',
+                            placeholder: DropDrawerController.defaultServerUrl,
                           ),
                           if (showPasswordForm &&
                               _mode != _AuthMode.resetPassword) ...[

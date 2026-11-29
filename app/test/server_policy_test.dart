@@ -9,6 +9,28 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  test('login defaults to the official API and keeps saved server choices', () async {
+    const legacy = 'http://127.0.0.1:8080';
+    for (final entry in <(Map<String, Object>, String)>[
+      ({}, 'https://drop.stacktao.cn'),
+      ({'server_url': legacy}, 'https://drop.stacktao.cn'),
+      ({'server_url': 'https://self-host.example'}, 'https://self-host.example'),
+      ({
+        'server_url': legacy,
+        'auth_token': 'saved-local-session',
+        'user_id': 'local-user',
+        'username': 'local',
+      }, legacy),
+    ]) {
+      SharedPreferences.setMockInitialValues(entry.$1);
+      final controller = DropDrawerController(
+        initialPrefs: await SharedPreferences.getInstance(),
+      );
+      expect(controller.serverUrl, entry.$2);
+      controller.dispose();
+    }
+  });
+
   test('ClientConfig parses switches and falls back to permissive defaults', () {
     final cfg = ClientConfig.fromJson({
       'server_version': '0.1.6',

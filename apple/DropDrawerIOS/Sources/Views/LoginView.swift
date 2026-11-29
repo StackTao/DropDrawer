@@ -98,7 +98,7 @@ struct LoginView: View {
 
                 Section {
                     LabeledContent(String(localized: "服务器")) {
-                        TextField("https://your-server", text: $serverUrl)
+                        TextField(SessionStorage.defaultServerUrl, text: $serverUrl)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .keyboardType(.URL)

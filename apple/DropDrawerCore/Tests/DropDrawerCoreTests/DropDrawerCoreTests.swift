@@ -30,6 +30,24 @@ private final class StubURLProtocol: URLProtocol, @unchecked Sendable {
 @Suite("DropDrawerCore Tests")
 struct DropDrawerCoreTests {
     @MainActor
+    @Test("Login defaults to the official API and preserves a saved server")
+    func defaultLoginServer() {
+        let suite = "dd-test-default-server-\(UUID().uuidString)"
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let storage = SessionStorage(suiteName: suite, keychainService: suite)
+        #expect(DropDrawerStore(storage: storage).serverUrl == "https://drop.stacktao.cn")
+
+        storage.serverUrl = "http://127.0.0.1:8080"
+        #expect(DropDrawerStore(storage: storage).serverUrl == "https://drop.stacktao.cn")
+
+        storage.deviceId = "previously-registered-local-device"
+        #expect(DropDrawerStore(storage: storage).serverUrl == "http://127.0.0.1:8080")
+
+        storage.serverUrl = "https://self-host.example"
+        #expect(DropDrawerStore(storage: storage).serverUrl == "https://self-host.example")
+    }
+
+    @MainActor
     @Test("Preferred relay is optional and must be an HTTPS origin")
     func clientRelayConfiguration() throws {
         let decoder = JSONDecoder()

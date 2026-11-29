@@ -39,7 +39,8 @@ class DropDrawerController extends ChangeNotifier {
   final Set<String> _replicaDownloads = {};
   int _deviceRevision = 0;
 
-  String serverUrl = 'http://127.0.0.1:8080';
+  static const defaultServerUrl = 'https://drop.stacktao.cn';
+  String serverUrl = defaultServerUrl;
   String? token;
   UserProfile? user;
   AccountInfo? accountInfo;
@@ -161,6 +162,14 @@ class DropDrawerController extends ChangeNotifier {
     _dismissedAnnouncementId = prefs.getString('dismissed_announcement');
     serverUrl = prefs.getString('server_url') ?? serverUrl;
     token = prefs.getString('auth_token');
+    // The old unclaimed loopback default is safe to replace. A saved account
+    // or session stays bound to its original server.
+    if (serverUrl == 'http://127.0.0.1:8080' &&
+        token == null &&
+        prefs.getString('user_id') == null &&
+        prefs.getString('device_id') == null) {
+      serverUrl = defaultServerUrl;
+    }
     defaultDropPolicy = prefs.getString('drop_policy') ?? 'smart';
     final savedThresholdMb = prefs.getInt('auto_cloud_threshold_mb');
     if (savedThresholdMb != null && savedThresholdMb > 0) {

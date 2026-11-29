@@ -136,8 +136,10 @@ public final class SessionStorage: @unchecked Sendable {
         }
     }
 
+    public static let defaultServerUrl = "https://drop.stacktao.cn"
+
     public var serverUrl: String {
-        get { defaults.string(forKey: Keys.serverUrl) ?? "http://127.0.0.1:8080" }
+        get { defaults.string(forKey: Keys.serverUrl) ?? Self.defaultServerUrl }
         set { defaults.set(newValue, forKey: Keys.serverUrl) }
     }
 
