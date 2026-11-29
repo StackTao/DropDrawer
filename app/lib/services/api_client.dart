@@ -18,76 +18,95 @@ const int maxClientPrehashBytes = 128 * 1024 * 1024;
 
 Future<void> _sha256IsolateEntry((SendPort, String) args) async {
   final (replyPort, path) = args;
-  final digest = await sha256.bind(File(path).openRead()).first;
-  replyPort.send(digest.toString());
+  final commands = ReceivePort();
+  final ready = Completer<void>();
+  var cancelled = false;
+  commands.listen((message) {
+    cancelled = message == true;
+    if (!ready.isCompleted) ready.complete();
+  });
+  replyPort.send(commands.sendPort);
+
+  String? result;
+  try {
+    await ready.future;
+    if (!cancelled) {
+      final chunks = StreamIterator(File(path).openRead());
+      Stream<List<int>> readChunks() async* {
+        while (!cancelled && await chunks.moveNext()) {
+          if (cancelled) break;
+          yield chunks.current;
+        }
+      }
+
+      try {
+        final digest = await sha256.bind(readChunks()).first;
+        if (!cancelled) result = digest.toString();
+      } finally {
+        // Wait for the file stream to release its handle before replying.
+        await chunks.cancel();
+      }
+    }
+  } finally {
+    commands.close();
+  }
+  Isolate.exit(replyPort, result);
 }
 
 Future<String> _computeFileSha256Cancellable(
   String path,
   TransferCancelToken? cancelToken,
 ) {
-  if (cancelToken?.isCancelled ?? false) {
-    return Future.error(TransferCancelledException());
-  }
-  final receivePort = ReceivePort();
-  final errorPort = ReceivePort();
-  final completer = Completer<String>();
-  Isolate? isolate;
-  var disposed = false;
+  bool isCancelled() => cancelToken?.isCancelled ?? false;
+  if (isCancelled()) return Future.error(TransferCancelledException());
 
-  void cleanup() {
-    if (disposed) return;
-    disposed = true;
-    receivePort.close();
-    errorPort.close();
-    isolate?.kill(priority: Isolate.immediate);
-    isolate = null;
-  }
+  final events = ReceivePort();
+  final result = Completer<String>();
+  SendPort? commands;
+  cancelToken?.attach(() => commands?.send(true));
+  events.listen((message) {
+    if (message is SendPort) {
+      commands = message;
+      // The worker waits for this reply before attempting to open the file.
+      message.send(isCancelled());
+      return;
+    }
 
-  cancelToken?.attach(() {
-    cleanup();
-    if (!completer.isCompleted) {
-      completer.completeError(TransferCancelledException());
+    events.close();
+    commands = null;
+    if (isCancelled()) {
+      result.completeError(TransferCancelledException());
+    } else if (message is String) {
+      result.complete(message);
+    } else if (message is List && message.length == 2) {
+      result.completeError(
+        Exception('${message[0]}'),
+        StackTrace.fromString('${message[1]}'),
+      );
+    } else {
+      result.completeError(StateError('Hash worker exited without a result'));
     }
   });
 
-  receivePort.listen((message) {
-    cleanup();
-    if (!completer.isCompleted) {
-      completer.complete(message as String);
-    }
-  });
-  errorPort.listen((message) {
-    cleanup();
-    if (!completer.isCompleted) {
-      final err = message is List && message.isNotEmpty ? message[0] : message;
-      completer.completeError(Exception('$err'));
-    }
-  });
-
-  Future<void> startWorker() async {
-    try {
-      final worker = await Isolate.spawn(_sha256IsolateEntry, (
-        receivePort.sendPort,
-        path,
-      ), onError: errorPort.sendPort);
-      if (disposed) {
-        worker.kill(priority: Isolate.immediate);
-      } else {
-        isolate = worker;
-      }
-    } catch (e, stack) {
-      cleanup();
-      if (!completer.isCompleted) {
-        completer.completeError(e, stack);
-      }
-    }
-  }
-
-  // Return the result immediately so callers can listen before cancellation,
-  // even while the worker has yet to be assigned.
-  unawaited(startWorker());
-  return completer.future;
+  // Return the future while the worker is starting so callers can subscribe
+  // before a cancellation is reported.
+  unawaited(
+    Isolate.spawn(
+      _sha256IsolateEntry,
+      (events.sendPort, path),
+      onError: events.sendPort,
+    ).then<void>(
+      (_) {},
+      onError: (Object error, StackTrace stack) {
+        events.close();
+        result.completeError(
+          isCancelled() ? TransferCancelledException() : error,
+          stack,
+        );
+      },
+    ),
+  );
+  return result.future;
 }
 
 class TransferCancelledException implements Exception {
