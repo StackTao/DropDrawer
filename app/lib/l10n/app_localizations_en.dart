@@ -9,6 +9,19 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
+  String get p2pRelaySetting => 'P2P relay';
+
+  @override
+  String get p2pRelayAutomatic => 'Automatic';
+
+  @override
+  String get p2pRelayRestartHint =>
+      'Leave blank for automatic relay selection. Restart or sign in again to apply.';
+
+  @override
+  String get p2pRelayInvalidUrl => 'Enter a valid HTTPS relay address.';
+
+  @override
   String get serverAnnouncement => 'Server announcement';
 
   @override

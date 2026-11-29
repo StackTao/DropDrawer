@@ -9,6 +9,7 @@
 | `DROPDRAWER_ENV_FILE` | `.env` | 服务端读取的配置文件路径。 |
 | `DROPDRAWER_BIND` | `0.0.0.0:8080` | 服务端监听地址。 |
 | `DROPDRAWER_DB_PATH` | `./data/dropdrawer.db` | SQLite 数据库文件。 |
+| `DROPDRAWER_P2P_RELAY_URL` | 空 | 客户端自动模式首选的 Iroh 中继，例如 `https://relay.example.com`。填写独立 Iroh 中继的 HTTPS 地址，局域网仍优先直连。留空使用公共中继。 |
 | `DROPDRAWER_LOCAL_STORAGE` | `./data/blobs` | 服务端本地盘目录。 |
 | `DROPDRAWER_LOCAL_MAX_FILE_BYTES` | 空 | 本地盘单文件上限，单位为字节。空表示未配置上限，`10485760` 表示 10 MiB。 |
 | `DROPDRAWER_LOCAL_USER_QUOTA_BYTES` | 空 | 默认每用户本地盘配额，单位为字节。空表示未配置默认配额。可在控制台设置用户上限。 |
@@ -17,6 +18,8 @@
 | `DROPDRAWER_CORS_ORIGINS` | 空 | 允许的 API 来源，以逗号分隔。空或 `*` 允许任意来源。管理端 API 仅供同源页面使用。 |
 | `DROPDRAWER_TRUST_PROXY` | `false` | 设为 `true` 后，服务端才使用来自私有网络对端的 `X-Forwarded-For` 或 `X-Real-IP` 识别请求来源。只在后端端口仅对可信反向代理开放时开启。`X-Forwarded-For` 只取最后一项（即代理自己追加的地址），前面的项可由客户端伪造，一律忽略；没有该请求头时才读 `X-Real-IP`。代理前面还有 CDN 时，要在代理上把 CDN 传来的真实 IP 还原出来（例如 nginx `real_ip_header`），否则限流会按 CDN 节点的 IP 计算。 |
 | `RUST_LOG` | `info` | 日志级别和过滤条件。 |
+
+客户端的「P2P 中继」设置留空时采用自动模式，优先使用登录服务器下发的中继。也可为本机填写一个 HTTPS 中继地址覆盖它，重新登录或重启后生效。本机连接首选中继持续失败时，本次运行改用公共中继，重启时会再试首选中继。浏览器外链沿用 WebRTC。
 
 客户端选择「跟随服务器」时，服务端采用控制台配置的默认保留期，并遵守最长保留期。未配置默认值时采用 7 天。
 

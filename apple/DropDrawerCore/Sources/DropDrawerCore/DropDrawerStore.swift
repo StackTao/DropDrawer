@@ -14,6 +14,31 @@ public final class DropDrawerStore {
     // MARK: - Published state
 
     public var serverUrl: String
+    public private(set) var customP2pRelayUrl: String?
+
+    public static func validatedP2pRelayUrl(_ raw: String?) -> String? {
+        guard let value = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+              let url = URLComponents(string: value),
+              url.scheme?.lowercased() == "https",
+              let host = url.host, !host.isEmpty,
+              url.user == nil, url.password == nil,
+              (1...65535).contains(url.port ?? 443),
+              url.path.isEmpty || url.path == "/",
+              url.query == nil, url.fragment == nil
+        else { return nil }
+        return value
+    }
+
+    public var preferredP2pRelayUrl: String? {
+        customP2pRelayUrl ?? Self.validatedP2pRelayUrl(clientConfig?.p2pRelayUrl)
+    }
+
+    public func setCustomP2pRelayUrl(_ raw: String) {
+        let value = Self.validatedP2pRelayUrl(raw)
+        guard value != nil || raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        storage.customP2pRelayUrl = value
+        customP2pRelayUrl = value
+    }
     public var user: UserProfile?
     public var accountInfo: AccountInfo?
     public var deviceId: String?
@@ -72,13 +97,13 @@ public final class DropDrawerStore {
         storage.dismissedAnnouncementId = a.id
     }
 
-    public func refreshClientConfig() async {
+    public func refreshClientConfig(registerPush: Bool = true) async {
         guard let api else { return }
         do {
             let config = try await api.fetchClientConfig(deviceId: deviceId)
             guard self.api === api else { return }
             clientConfig = config
-            await syncPushRegistration()
+            if registerPush { await syncPushRegistration() }
         } catch APIError.httpStatus(401, _) {
             handleSessionRevoked(by: api)
         } catch {
@@ -196,6 +221,7 @@ public final class DropDrawerStore {
         self.storage = storage
         self.p2p = p2p
         self.serverUrl = storage.serverUrl
+        self.customP2pRelayUrl = Self.validatedP2pRelayUrl(storage.customP2pRelayUrl)
         self.user = storage.user
         self.deviceId = storage.deviceId
         self.dropPolicy = storage.dropPolicy
@@ -450,6 +476,9 @@ public final class DropDrawerStore {
     }
 
     private func finishSignInSetup() async {
+        guard let api else { return }
+        await refreshClientConfig(registerPush: false)
+        guard self.api === api else { return }
         startP2P()
         await registerCurrentDevice()
         await refreshAll()
@@ -687,7 +716,10 @@ public final class DropDrawerStore {
     private func startP2P() {
         guard !p2pReady else { return }
         do {
-            let info = try p2p.start(dataDir: p2pDataDirectory().path)
+            let info = try p2p.start(
+                dataDir: p2pDataDirectory().path,
+                customRelayUrl: preferredP2pRelayUrl
+            )
             localNodeInfo = info
             p2pReady = true
             startP2PPoller()

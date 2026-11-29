@@ -1,6 +1,26 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "P2P 中继": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "P2P relay"
+          }
+        }
+      }
+    },
+    "留空使用自动中继，重新登录或重启后生效。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leave blank for automatic relay selection. Restart or sign in again to apply."
+          }
+        }
+      }
+    },
     "%@\n提取码：%@": {
       "localizations": {
         "en": {

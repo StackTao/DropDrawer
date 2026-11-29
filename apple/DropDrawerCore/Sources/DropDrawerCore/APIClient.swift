@@ -701,7 +701,8 @@ public final class APIClient: @unchecked Sendable {
         if let deviceId, let encoded = deviceId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
             path += "?device_id=\(encoded)"
         }
-        let req = try makeRequest(path)
+        var req = try makeRequest(path)
+        req.timeoutInterval = 10
         do {
             let data = try await perform(req)
             return try JSONDecoder().decode(ClientConfig.self, from: data)

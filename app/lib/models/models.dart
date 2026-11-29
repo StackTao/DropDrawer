@@ -213,6 +213,7 @@ class ClientConfig {
 
   /// Set when the server can notify Android devices through FCM.
   final FcmClientOptions? fcm;
+  final String? p2pRelayUrl;
 
   const ClientConfig({
     this.serverVersion = '',
@@ -220,6 +221,7 @@ class ClientConfig {
     this.announcement,
     this.minClientVersion,
     this.fcm,
+    this.p2pRelayUrl,
   });
 
   factory ClientConfig.fromJson(Map<String, dynamic> json) => ClientConfig(
@@ -232,6 +234,9 @@ class ClientConfig {
                 json['announcement'] as Map<String, dynamic>)
             : null,
         minClientVersion: json['min_client_version'] as String?,
+        p2pRelayUrl: json['p2p_relay_url'] is String
+            ? json['p2p_relay_url'] as String
+            : null,
         fcm: json['push'] is Map<String, dynamic>
             ? FcmClientOptions.fromJson((json['push'] as Map<String, dynamic>)['fcm'])
             : null,

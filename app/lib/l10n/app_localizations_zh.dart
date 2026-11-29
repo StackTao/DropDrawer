@@ -9,6 +9,18 @@ class AppLocalizationsZh extends AppLocalizations {
   AppLocalizationsZh([String locale = 'zh']) : super(locale);
 
   @override
+  String get p2pRelaySetting => 'P2P 中继';
+
+  @override
+  String get p2pRelayAutomatic => '自动';
+
+  @override
+  String get p2pRelayRestartHint => '留空使用自动中继，重新登录或重启后生效。';
+
+  @override
+  String get p2pRelayInvalidUrl => '请输入有效的 HTTPS 中继地址。';
+
+  @override
   String get serverAnnouncement => '服务器公告';
 
   @override

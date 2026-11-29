@@ -656,6 +656,9 @@ pub struct ClientConfig {
     /// without push configured, or older servers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub push: Option<PushClientConfig>,
+    /// Deployment's preferred Iroh relay. Absent when no private relay is configured.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p2p_relay_url: Option<String>,
 }
 
 /// Which push services the server is configured for.

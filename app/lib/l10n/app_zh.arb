@@ -1,4 +1,8 @@
 {
+  "p2pRelaySetting": "P2P 中继",
+  "p2pRelayAutomatic": "自动",
+  "p2pRelayRestartHint": "留空使用自动中继，重新登录或重启后生效。",
+  "p2pRelayInvalidUrl": "请输入有效的 HTTPS 中继地址。",
   "@@locale": "zh",
   "serverAnnouncement": "服务器公告",
   "dismissAnnouncement": "关闭公告",

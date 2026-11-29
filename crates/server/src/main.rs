@@ -106,6 +106,11 @@ async fn main() -> anyhow::Result<()> {
         env_defaults,
         admin_enabled,
     );
+    if let Some(relay) = get("DROPDRAWER_P2P_RELAY_URL").filter(|raw| !raw.trim().is_empty()) {
+        state
+            .set_p2p_relay_url(relay.trim())
+            .map_err(|err| anyhow::anyhow!("DROPDRAWER_P2P_RELAY_URL: {err}"))?;
+    }
     if let Some(push) = dropdrawer_server::push::PushService::from_settings(get)? {
         let config = push.client_config();
         tracing::info!(apns = config.apns, fcm = config.fcm.is_some(), "push notifications are enabled");

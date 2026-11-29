@@ -249,6 +249,56 @@ class _PreferencesViewState extends State<PreferencesView> {
     });
   }
 
+  Future<void> _editP2pRelay() async {
+    final c = widget.controller;
+    final form = GlobalKey<FormState>();
+    var value = c.customP2pRelayUrl ?? '';
+    await _runWithModalGuard(() async {
+      final result = await showDialog<String>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(l10n.p2pRelaySetting),
+          content: Form(
+            key: form,
+            child: TextFormField(
+              initialValue: value,
+              keyboardType: TextInputType.url,
+              decoration: InputDecoration(
+                hintText: 'https://relay.example.com',
+                helperText: l10n.p2pRelayRestartHint,
+                helperMaxLines: 3,
+                errorMaxLines: 3,
+              ),
+              onChanged: (text) => value = text,
+              validator: (text) => (text?.trim().isNotEmpty ?? false) &&
+                      DropDrawerController.validatedP2pRelayUrl(text) == null
+                  ? l10n.p2pRelayInvalidUrl
+                  : null,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: Text(l10n.cancel),
+            ),
+            TextButton(
+              onPressed: () {
+                if (form.currentState?.validate() ?? false) {
+                  Navigator.of(context).pop(value);
+                }
+              },
+              child: Text(l10n.save),
+            ),
+          ],
+        ),
+      );
+      if (result != null && mounted) {
+        await c.setCustomP2pRelayUrl(result);
+        if (mounted) setState(() {});
+      }
+    });
+  }
+
   /// Phones: iOS Settings / Material 3 settings rows; each choice opens its
   /// own list, and explanations sit under the groups.
   Widget _buildPhoneBody(DropDrawerController c) {
@@ -393,6 +443,15 @@ class _PreferencesViewState extends State<PreferencesView> {
               ),
           ],
         ),
+        PhoneSection(
+          children: [
+            PhoneRow(
+              title: l10n.p2pRelaySetting,
+              subtitle: c.preferredP2pRelayUrl ?? l10n.p2pRelayAutomatic,
+              onTap: _editP2pRelay,
+            ),
+          ],
+        ),
         UpdateSettings(updates: c.updates, mobile: true),
       ],
     );
@@ -491,6 +550,13 @@ class _PreferencesViewState extends State<PreferencesView> {
               const SizedBox(height: 6),
               _GroupBox(
                 children: [
+                  _AccountActionRow(
+                    title: l10n.p2pRelaySetting,
+                    subtitle: c.preferredP2pRelayUrl ?? l10n.p2pRelayAutomatic,
+                    buttonLabel: l10n.edit,
+                    onPressed: _editP2pRelay,
+                  ),
+                  const Divider(height: 0.5, thickness: 0.5, indent: 12),
                   // Phones have no drop header, so the policy is chosen here.
                   Padding(
                     padding: const EdgeInsets.all(12),

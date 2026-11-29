@@ -39,6 +39,29 @@ void main() {
     expect(sparse.announcement, isNull);
   });
 
+  test('automatic relay follows server, with a local override', () async {
+    SharedPreferences.setMockInitialValues({});
+    final c = DropDrawerController();
+    addTearDown(c.dispose);
+    expect(c.preferredP2pRelayUrl, isNull);
+    c.clientConfig = ClientConfig.fromJson({
+      'p2p_relay_url': 'https://relay.example.com/',
+    });
+    expect(c.preferredP2pRelayUrl, 'https://relay.example.com/');
+    await c.setCustomP2pRelayUrl(' https://custom.example.com:8443 ');
+    expect(c.preferredP2pRelayUrl, 'https://custom.example.com:8443');
+    await expectLater(
+      c.setCustomP2pRelayUrl('http://custom.example.com'),
+      throwsFormatException,
+    );
+    expect(c.preferredP2pRelayUrl, 'https://custom.example.com:8443');
+
+    await c.setCustomP2pRelayUrl('');
+    expect(c.preferredP2pRelayUrl, 'https://relay.example.com/');
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('custom_p2p_relay_url'), isNull);
+  });
+
   test('controller exposes switches and remembers dismissed announcements', () async {
     SharedPreferences.setMockInitialValues({});
     final c = DropDrawerController();

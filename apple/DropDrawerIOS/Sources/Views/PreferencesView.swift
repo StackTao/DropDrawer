@@ -11,6 +11,7 @@ struct PreferencesView: View {
     @State private var showBindEmail: Bool = false
     @State private var showDeleteAccount: Bool = false
     @State private var localCacheBytes: Int64 = 0
+    @State private var relayAddress = ""
 
     private var appVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "-"
@@ -102,6 +103,26 @@ struct PreferencesView: View {
                 }
             } header: {
                 Text(String(localized: "连接与存储"))
+            }
+
+            Section {
+                TextField("https://relay.example.com", text: $relayAddress)
+                    .keyboardType(.URL)
+                    .textContentType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .onAppear { relayAddress = store.customP2pRelayUrl ?? "" }
+                Button(String(localized: "保存")) {
+                    store.setCustomP2pRelayUrl(relayAddress)
+                }
+                .disabled(
+                    !relayAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        && DropDrawerStore.validatedP2pRelayUrl(relayAddress) == nil
+                )
+            } header: {
+                Text(String(localized: "P2P 中继"))
+            } footer: {
+                Text(String(localized: "留空使用自动中继，重新登录或重启后生效。"))
             }
 
             Section {

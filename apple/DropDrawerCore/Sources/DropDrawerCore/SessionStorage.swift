@@ -83,6 +83,7 @@ public final class SessionStorage: @unchecked Sendable {
 
     private enum Keys {
         static let serverUrl = "dd.server_url"
+        static let customP2pRelayUrl = "dd.custom_p2p_relay_url"
         static let userId = "dd.user_id"
         static let username = "dd.username"
         static let deviceId = "dd.device_id"
@@ -117,6 +118,7 @@ public final class SessionStorage: @unchecked Sendable {
         else { return }
         let keysToMigrate = [
             Keys.serverUrl,
+            Keys.customP2pRelayUrl,
             Keys.userId,
             Keys.username,
             Keys.deviceId,
@@ -137,6 +139,11 @@ public final class SessionStorage: @unchecked Sendable {
     public var serverUrl: String {
         get { defaults.string(forKey: Keys.serverUrl) ?? "http://127.0.0.1:8080" }
         set { defaults.set(newValue, forKey: Keys.serverUrl) }
+    }
+
+    public var customP2pRelayUrl: String? {
+        get { defaults.string(forKey: Keys.customP2pRelayUrl) }
+        set { defaults.set(newValue, forKey: Keys.customP2pRelayUrl) }
     }
 
     public var user: UserProfile? {

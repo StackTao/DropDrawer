@@ -3637,7 +3637,7 @@ async fn test_admin_can_revoke_user_and_admin_sessions() {
 
 #[tokio::test]
 async fn test_client_config_announcement_min_version_and_device_removal() {
-    let (app, _state, _tmp) = admin_test_server();
+    let (app, state, _tmp) = admin_test_server();
     let admin = admin_login(&app).await;
     let dana = register_user(&app, "dana").await;
 
@@ -3647,6 +3647,14 @@ async fn test_client_config_announcement_min_version_and_device_removal() {
     assert_eq!(st, StatusCode::OK);
     assert!(cfg.features.share_create_enabled && cfg.features.cloud_upload_enabled);
     assert!(cfg.announcement.is_none() && cfg.min_client_version.is_none());
+    assert!(cfg.p2p_relay_url.is_none());
+
+    assert!(state.set_p2p_relay_url("http://relay.example.com").is_err());
+    state.set_p2p_relay_url("https://relay.example.com").unwrap();
+    let (st, cfg): (StatusCode, protocol::ClientConfig) =
+        send_json(&app, "GET", "/api/client/config", Some(&dana.token), None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(cfg.p2p_relay_url.as_deref(), Some("https://relay.example.com/"));
 
     assert_eq!(
         put_settings(

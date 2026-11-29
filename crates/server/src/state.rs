@@ -136,6 +136,7 @@ pub struct AppState {
     pub browser_share_offers_by_ip: AttemptLimiter,
     /// APNs / FCM delivery, when configured (see [`crate::push`]).
     push: std::sync::OnceLock<Arc<crate::push::PushService>>,
+    p2p_relay_url: std::sync::OnceLock<String>,
 }
 
 /// Fixed-window counter of failed attempts per key (username, share code, ...).
@@ -244,6 +245,28 @@ impl AttemptLimiter {
 }
 
 impl AppState {
+    pub fn set_p2p_relay_url(&self, raw: &str) -> anyhow::Result<()> {
+        let url = reqwest::Url::parse(raw)?;
+        anyhow::ensure!(
+            url.scheme() == "https"
+                && url.has_host()
+                && url.port() != Some(0)
+                && url.username().is_empty()
+                && url.password().is_none()
+                && url.path() == "/"
+                && url.query().is_none()
+                && url.fragment().is_none(),
+            "expected an HTTPS relay origin without credentials, path, query or fragment"
+        );
+        self.p2p_relay_url
+            .set(url.to_string())
+            .map_err(|_| anyhow::anyhow!("P2P relay already configured"))
+    }
+
+    pub(crate) fn p2p_relay_url(&self) -> Option<&str> {
+        self.p2p_relay_url.get().map(String::as_str)
+    }
+
     pub fn new(db: Database, jwt_secret: String, default_local_storage_dir: PathBuf) -> Arc<Self> {
         Self::with_google_login(db, jwt_secret, default_local_storage_dir, None, None)
     }
@@ -324,6 +347,7 @@ impl AppState {
             google_starts_by_ip: AttemptLimiter::new(20, Duration::from_secs(60)),
             browser_share_offers_by_ip: AttemptLimiter::new(60, Duration::from_secs(60)),
             push: std::sync::OnceLock::new(),
+            p2p_relay_url: std::sync::OnceLock::new(),
         })
     }
 

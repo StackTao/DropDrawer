@@ -29,6 +29,22 @@ private final class StubURLProtocol: URLProtocol, @unchecked Sendable {
 
 @Suite("DropDrawerCore Tests")
 struct DropDrawerCoreTests {
+    @MainActor
+    @Test("Preferred relay is optional and must be an HTTPS origin")
+    func clientRelayConfiguration() throws {
+        let decoder = JSONDecoder()
+        let legacy = try decoder.decode(ClientConfig.self, from: Data("{}".utf8))
+        #expect(legacy.p2pRelayUrl == nil)
+
+        let configured = try decoder.decode(
+            ClientConfig.self,
+            from: Data(#"{"p2p_relay_url":"https://relay.example.com:8443"}"#.utf8)
+        )
+        #expect(DropDrawerStore.validatedP2pRelayUrl(configured.p2pRelayUrl) == "https://relay.example.com:8443")
+        #expect(DropDrawerStore.validatedP2pRelayUrl("http://relay.example.com") == nil)
+        #expect(DropDrawerStore.validatedP2pRelayUrl("https://relay.example.com/healthz") == nil)
+    }
+
     @Test("APNs routes by signed provisioning, including development-signed Release packages")
     func pushEnvironmentUsesProvisioning() throws {
         for environment in [APNsEnvironment.development, .production] {

@@ -98,6 +98,30 @@ abstract class AppLocalizations {
     Locale('zh'),
   ];
 
+  /// No description provided for @p2pRelaySetting.
+  ///
+  /// In zh, this message translates to:
+  /// **'P2P 中继'**
+  String get p2pRelaySetting;
+
+  /// No description provided for @p2pRelayAutomatic.
+  ///
+  /// In zh, this message translates to:
+  /// **'自动'**
+  String get p2pRelayAutomatic;
+
+  /// No description provided for @p2pRelayRestartHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'留空使用自动中继，重新登录或重启后生效。'**
+  String get p2pRelayRestartHint;
+
+  /// No description provided for @p2pRelayInvalidUrl.
+  ///
+  /// In zh, this message translates to:
+  /// **'请输入有效的 HTTPS 中继地址。'**
+  String get p2pRelayInvalidUrl;
+
   /// No description provided for @serverAnnouncement.
   ///
   /// In zh, this message translates to:

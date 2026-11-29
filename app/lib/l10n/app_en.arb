@@ -1,4 +1,8 @@
 {
+  "p2pRelaySetting": "P2P relay",
+  "p2pRelayAutomatic": "Automatic",
+  "p2pRelayRestartHint": "Leave blank for automatic relay selection. Restart or sign in again to apply.",
+  "p2pRelayInvalidUrl": "Enter a valid HTTPS relay address.",
   "@@locale": "en",
   "serverAnnouncement": "Server announcement",
   "dismissAnnouncement": "Dismiss announcement",

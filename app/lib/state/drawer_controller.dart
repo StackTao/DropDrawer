@@ -61,6 +61,43 @@ class DropDrawerController extends ChangeNotifier {
   /// Default item TTL in hours (0 = never expires)
   int defaultTtlHours = 0;
   String? customDownloadDir;
+  String? customP2pRelayUrl;
+
+  static String? validatedP2pRelayUrl(String? raw) {
+    final value = raw?.trim() ?? '';
+    final uri = Uri.tryParse(value);
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        uri.host.isEmpty ||
+        uri.port < 1 ||
+        uri.port > 65535 ||
+        uri.userInfo.isNotEmpty ||
+        (uri.path.isNotEmpty && uri.path != '/') ||
+        uri.hasQuery ||
+        uri.hasFragment) {
+      return null;
+    }
+    return value;
+  }
+
+  String? get preferredP2pRelayUrl => customP2pRelayUrl ??
+      validatedP2pRelayUrl(clientConfig?.p2pRelayUrl);
+
+  Future<void> setCustomP2pRelayUrl(String? relayUrl) async {
+    final value = validatedP2pRelayUrl(relayUrl);
+    if (value == null && relayUrl != null && relayUrl.trim().isNotEmpty) {
+      throw const FormatException('Invalid HTTPS relay origin');
+    }
+    final prefs = await SharedPreferences.getInstance();
+    if (value == null) {
+      await prefs.remove('custom_p2p_relay_url');
+    } else {
+      await prefs.setString('custom_p2p_relay_url', value);
+    }
+    customP2pRelayUrl = value;
+    notifyListeners();
+  }
+
 
   List<DeviceInfo> devices = [];
   List<DrawerItem> items = [];
@@ -130,6 +167,8 @@ class DropDrawerController extends ChangeNotifier {
       autoCloudThresholdBytes = savedThresholdMb * 1024 * 1024;
     }
     defaultTtlHours = prefs.getInt('default_ttl_hours') ?? 0;
+    customP2pRelayUrl =
+        validatedP2pRelayUrl(prefs.getString('custom_p2p_relay_url'));
     customDownloadDir = prefs.getString('custom_download_dir');
     if (customDownloadDir != null && customDownloadDir!.trim().isEmpty) {
       customDownloadDir = null;
@@ -215,7 +254,7 @@ class DropDrawerController extends ChangeNotifier {
     await prefs.setString('dismissed_announcement', a.id);
   }
 
-  Future<void> refreshClientConfig() async {
+  Future<void> refreshClientConfig({bool registerPush = true}) async {
     final api = _api;
     if (api == null) return;
     try {
@@ -223,7 +262,7 @@ class DropDrawerController extends ChangeNotifier {
       if (identical(_api, api)) {
         clientConfig = cfg;
         notifyListeners();
-        unawaited(_syncPushRegistration(api, cfg));
+        if (registerPush) unawaited(_syncPushRegistration(api, cfg));
       }
     } catch (e) {
       if (identical(_api, api)) await _handleAuthFailure(e);
@@ -639,11 +678,17 @@ class DropDrawerController extends ChangeNotifier {
   }
 
   Future<void> _postLoginInit() async {
+    final api = _api;
+    if (api == null) return;
+    await refreshClientConfig(registerPush: false);
+    if (!identical(_api, api)) return;
     await _startLocalP2pNode();
+    if (!identical(_api, api)) return;
 
     final prefs = await SharedPreferences.getInstance();
     deviceName = prefs.getString('device_name') ?? await _defaultDeviceName();
-    final dev = await _api!.registerDevice(
+    if (!identical(_api, api)) return;
+    final dev = await api.registerDevice(
       deviceId: deviceId,
       name: deviceName,
       platform: _platformName(),
@@ -652,8 +697,9 @@ class DropDrawerController extends ChangeNotifier {
       directAddrs: localNodeInfo?.directAddrs ?? const [],
       appVersion: await _appVersion(),
     );
+    if (!identical(_api, api)) return;
     deviceId = dev.id;
-    unawaited(refreshClientConfig());
+    unawaited(_syncPushRegistration(api, clientConfig));
     await prefs.setString('device_id.${user!.id}', dev.id);
     await prefs.setString('device_id', dev.id);
 
@@ -779,7 +825,10 @@ class DropDrawerController extends ChangeNotifier {
     try {
       final supportDir = await getApplicationSupportDirectory();
       final p2pDir = p.join(supportDir.path, 'iroh_node');
-      localNodeInfo = p2p.start(dataDir: p2pDir);
+      localNodeInfo = p2p.start(
+        dataDir: p2pDir,
+        customRelayUrl: preferredP2pRelayUrl,
+      );
       p2pReady = true;
       // Re-register persisted local files so P2P seeding survives app restarts.
       for (final entry in localFilePaths.entries.toList()) {
