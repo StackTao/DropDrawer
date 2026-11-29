@@ -21,7 +21,7 @@
 
 客户端的「P2P 中继」设置留空时采用自动模式，优先使用登录服务器下发的中继。也可为本机填写一个 HTTPS 中继地址覆盖它，重新登录或重启后生效。本机连接首选中继持续失败时，本次运行改用公共中继，重启时会再试首选中继。浏览器外链沿用 WebRTC。
 
-宝塔生产站点可用 [独立 Iroh Compose 配置](../deploy/relay/compose.baota.yml)。将 `deploy/relay/` 放在 `/srv/dropdrawer/relay/`，为 Compose 设置 `DROPDRAWER_RELAY_CERT_DIR` 指向现有 DropDrawer 站点证书目录，并把 `dropdrawer-relay.conf` 装到该站点的 Nginx 扩展目录中。HTTPS 入口使用原站点，内部转发到 `127.0.0.1:13340`，UDP `7842` 提供 QUIC 地址发现。中继自动重载证书文件。先确认 `https://你的站点/healthz` 和实际中继连接可用，再在 API 的 `.env` 设置 `DROPDRAWER_P2P_RELAY_URL` 为站点的 HTTPS 地址。
+宝塔生产站点可用 [独立 Iroh Compose 配置](../deploy/relay/compose.baota.yml)。将 `deploy/relay/` 放在 `/srv/dropdrawer/relay/`，为 Compose 设置 `DROPDRAWER_RELAY_CERT_DIR` 指向现有 DropDrawer 站点证书目录，并把 `dropdrawer-relay.conf` 装到该站点的 Nginx 扩展目录中。HTTPS 入口使用原站点，中继转发到 `127.0.0.1:13340`。HTTP `/generate_204` 门户探测转发到 `127.0.0.1:13341`。UDP `7842` 提供 QUIC 地址发现。中继自动重载证书文件。先确认 `https://你的站点/healthz` 和实际中继连接可用，再在 API 的 `.env` 设置 `DROPDRAWER_P2P_RELAY_URL` 为站点的 HTTPS 地址。
 
 客户端选择「跟随服务器」时，服务端采用控制台配置的默认保留期，并遵守最长保留期。未配置默认值时采用 7 天。
 

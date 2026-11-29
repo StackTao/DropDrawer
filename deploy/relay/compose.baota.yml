@@ -15,6 +15,7 @@ services:
     pids_limit: 64
     ports:
       - "127.0.0.1:13340:3443/tcp"
+      - "127.0.0.1:13341:3080/tcp"
       - "7842:7842/udp"
     volumes:
       - ./iroh-relay.toml:/etc/iroh-relay.toml:ro
