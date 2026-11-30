@@ -533,19 +533,18 @@ final class ShareViewController: UIViewController {
 }
 
 @MainActor
-@Observable
-private final class ShareExtensionViewModel {
+private final class ShareExtensionViewModel: ObservableObject {
     enum Status {
         case processing
         case queued(Int)
         case failed(String)
     }
 
-    var status: Status = .processing
+    @Published var status: Status = .processing
 }
 
 private struct ShareProgressView: View {
-    let viewModel: ShareExtensionViewModel
+    @ObservedObject var viewModel: ShareExtensionViewModel
     let onDismiss: () -> Void
 
     var body: some View {

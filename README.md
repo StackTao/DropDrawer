@@ -95,7 +95,7 @@ The iPhone drawer offers quick access to files, photos, and the clipboard. Synce
 | macOS (Apple silicon) | Run the [macOS packaging script](scripts/build_macos_release.sh) to create `dist/DropDrawer-macOS.dmg`. Open the DMG and drag DropDrawer to Applications. |
 | Windows (x64) | Download the `DropDrawer-Windows-x64` artifact from a successful [Windows installer](https://github.com/StackTao/DropDrawer/actions/workflows/windows-installer.yml) run. Unzip it and run the installer. |
 | Android | Download the `DropDrawer-Android-APK` artifact from a successful [Android APK](https://github.com/StackTao/DropDrawer/actions/workflows/android-apk.yml) run. Unzip it and install the appropriate APK. |
-| iOS | [Build from source](#build-from-source) on macOS with native SwiftUI (`apple/`) and Xcode. Installing on a physical device requires code signing. |
+| iOS 16.2+ | [Build from source](#build-from-source) on macOS with native SwiftUI (`apple/`) and Xcode. Installing on a physical device requires code signing. |
 
 Release builds of DropDrawer check for updates once a day and update with one click; on macOS and Windows the app relaunches as the new version. See the [app update guide](docs/APP_UPDATES.md) for platform details and release packaging.
 

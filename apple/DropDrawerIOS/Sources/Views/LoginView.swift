@@ -8,7 +8,7 @@ private enum AuthScreenMode {
 }
 
 struct LoginView: View {
-    @Bindable var store: DropDrawerStore
+    @ObservedObject var store: DropDrawerStore
     @Environment(\.openURL) private var openURL
 
     @State private var serverUrl: String = ""
@@ -267,7 +267,7 @@ struct LoginView: View {
                 if serverUrl.isEmpty { serverUrl = store.serverUrl }
                 scheduleFetchConfig(immediate: true)
             }
-            .onChange(of: serverUrl) { _, _ in
+            .onChange(of: serverUrl) { _ in
                 scheduleFetchConfig(immediate: false)
             }
             .onDisappear {

@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 
 struct PreferencesView: View {
-    @Bindable var store: DropDrawerStore
+    @ObservedObject var store: DropDrawerStore
     @Environment(\.openURL) private var openURL
     @State private var confirmLogout: Bool = false
     @State private var confirmClearCache: Bool = false
@@ -112,7 +112,7 @@ struct PreferencesView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .onAppear { relayAddress = store.customP2pRelayUrl ?? "" }
-                    .onChange(of: store.customP2pRelayUrl) { old, new in
+                    .onChange(of: store.customP2pRelayUrl) { [old = store.customP2pRelayUrl] new in
                         if relayAddress == (old ?? "") { relayAddress = new ?? "" }
                     }
                 Button(String(localized: "保存")) {
@@ -421,7 +421,7 @@ private struct ChangePasswordSheet: View {
 }
 
 private struct BindEmailSheet: View {
-    let store: DropDrawerStore
+    @ObservedObject var store: DropDrawerStore
     let initialEmail: String
     @Environment(\.dismiss) private var dismiss
 

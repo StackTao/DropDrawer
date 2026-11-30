@@ -18,8 +18,11 @@ for arg in "$@"; do
   esac
 done
 
-IOS_DEV_LIB="$ROOT_DIR/target/aarch64-apple-ios/release/libdropdrawer_p2p.a"
-IOS_SIM_LIB="$ROOT_DIR/target/aarch64-apple-ios-sim/release/libdropdrawer_p2p.a"
+# Cargo can reuse Rust objects built for a higher iOS deployment target.
+IOS_MIN_VERSION=16.2
+IOS_TARGET_DIR="$ROOT_DIR/target/native-ios-$IOS_MIN_VERSION"
+IOS_DEV_LIB="$IOS_TARGET_DIR/aarch64-apple-ios/release/libdropdrawer_p2p.a"
+IOS_SIM_LIB="$IOS_TARGET_DIR/aarch64-apple-ios-sim/release/libdropdrawer_p2p.a"
 MAC_LIB="$ROOT_DIR/target/aarch64-apple-darwin/release/libdropdrawer_p2p.a"
 HOST_MAC_LIB="$ROOT_DIR/target/release/libdropdrawer_p2p.a"
 
@@ -33,11 +36,11 @@ if [[ "$SKIP_CARGO" -eq 0 ]]; then
 
   if [[ "$SIM_ONLY" -eq 0 ]]; then
     echo "[2/4] Building p2p-core staticlib for iOS device (aarch64-apple-ios)..."
-    IPHONEOS_DEPLOYMENT_TARGET=18.0 cargo build --locked --release -p p2p-core --target aarch64-apple-ios
+    IPHONEOS_DEPLOYMENT_TARGET="$IOS_MIN_VERSION" cargo build --target-dir "$IOS_TARGET_DIR" --locked --release -p p2p-core --target aarch64-apple-ios
   fi
 
   echo "[3/4] Building p2p-core staticlib for iOS Simulator & macOS Apple Silicon..."
-  IPHONEOS_DEPLOYMENT_TARGET=18.0 cargo build --locked --release -p p2p-core --target aarch64-apple-ios-sim
+  IPHONEOS_DEPLOYMENT_TARGET="$IOS_MIN_VERSION" cargo build --target-dir "$IOS_TARGET_DIR" --locked --release -p p2p-core --target aarch64-apple-ios-sim
   MACOSX_DEPLOYMENT_TARGET=15.0 cargo build --locked --release -p p2p-core --target aarch64-apple-darwin
 fi
 
@@ -88,15 +91,11 @@ EOF
 
 echo "[4/4] Packaging DropDrawerP2P.xcframework..."
 XCF_ARGS=()
-if [[ -f "$IOS_DEV_LIB" && "$SIM_ONLY" -eq 0 ]]; then
+if [[ "$SIM_ONLY" -eq 0 ]]; then
   XCF_ARGS+=(-library "$IOS_DEV_LIB" -headers "$HEADERS_DIR")
 fi
-if [[ -f "$IOS_SIM_LIB" ]]; then
-  XCF_ARGS+=(-library "$IOS_SIM_LIB" -headers "$HEADERS_DIR")
-fi
-if [[ -f "$MAC_LIB" ]]; then
-  XCF_ARGS+=(-library "$MAC_LIB" -headers "$HEADERS_DIR")
-fi
+XCF_ARGS+=(-library "$IOS_SIM_LIB" -headers "$HEADERS_DIR")
+XCF_ARGS+=(-library "$MAC_LIB" -headers "$HEADERS_DIR")
 
 xcodebuild -create-xcframework "${XCF_ARGS[@]}" -output "$XCFRAMEWORK"
 

@@ -167,7 +167,7 @@ final class ThumbnailImageCache: @unchecked Sendable {
 
 /// Reusable item icon / thumbnail matching Apple Files style.
 struct ItemThumbnailView: View {
-    let store: DropDrawerStore
+    @ObservedObject var store: DropDrawerStore
     let item: DrawerItem
     var size: CGFloat = 44
 

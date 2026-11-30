@@ -9,7 +9,7 @@ enum MainTab: Hashable {
 }
 
 struct MainTabView: View {
-    @Bindable var store: DropDrawerStore
+    @ObservedObject var store: DropDrawerStore
     @State private var selectedTab: MainTab = .files
 
     var body: some View {
@@ -17,22 +17,44 @@ struct MainTabView: View {
             .modifier(MinimizeTabBarOnScroll())
     }
 
-    private var tabContent: some View {
+    @ViewBuilder private var tabContent: some View {
+        if #available(iOS 18, *) {
+            modernTabs
+        } else {
+            TabView(selection: $selectedTab) {
+                HomeView(store: store)
+                    .tabItem { Label("文件", systemImage: "tray.full") }.tag(MainTab.files)
+                shares
+                    .tabItem { Label("外链", systemImage: "link") }.tag(MainTab.shares)
+                settings
+                    .tabItem { Label("设置", systemImage: "gearshape") }.tag(MainTab.settings)
+                SearchTabView(store: store)
+                    .tabItem { Label("搜索", systemImage: "magnifyingglass") }.tag(MainTab.search)
+            }
+        }
+    }
+
+    private var shares: some View {
+        NavigationStack { ShareLinksView(store: store, targetItems: []) }
+    }
+
+    private var settings: some View {
+        NavigationStack { PreferencesView(store: store) }
+    }
+
+    @available(iOS 18, *)
+    private var modernTabs: some View {
         TabView(selection: $selectedTab) {
             Tab(String(localized: "文件"), systemImage: "tray.full", value: MainTab.files) {
                 HomeView(store: store)
             }
 
             Tab(String(localized: "外链"), systemImage: "link", value: MainTab.shares) {
-                NavigationStack {
-                    ShareLinksView(store: store, targetItems: [])
-                }
+                shares
             }
 
             Tab(String(localized: "设置"), systemImage: "gearshape", value: MainTab.settings) {
-                NavigationStack {
-                    PreferencesView(store: store)
-                }
+                settings
             }
 
             Tab(String(localized: "搜索"), systemImage: "magnifyingglass", value: MainTab.search, role: .search) {

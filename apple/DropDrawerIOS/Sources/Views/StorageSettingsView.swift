@@ -35,7 +35,7 @@ private enum StorageKindOption: String, CaseIterable, Identifiable {
 }
 
 struct StorageSettingsView: View {
-    @Bindable var store: DropDrawerStore
+    @ObservedObject var store: DropDrawerStore
     @Environment(\.openURL) private var openURL
 
     @State private var tab: Int = 0
@@ -205,7 +205,7 @@ struct StorageSettingsView: View {
                     Text(option.label).tag(option)
                 }
             }
-            .onChange(of: kind) { _, newKind in
+            .onChange(of: kind) { newKind in
                 applyDefaults(for: newKind)
             }
             .task(id: allowedKinds.map(\.rawValue)) {

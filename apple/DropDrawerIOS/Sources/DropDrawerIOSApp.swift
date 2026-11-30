@@ -67,7 +67,7 @@ final class DropDrawerIOSAppDelegate: NSObject, UIApplicationDelegate, UNUserNot
 @main
 struct DropDrawerIOSApp: App {
     @UIApplicationDelegateAdaptor(DropDrawerIOSAppDelegate.self) private var appDelegate
-    @State private var store = DropDrawerStore(
+    @StateObject private var store = DropDrawerStore(
         storage: SessionStorage(suiteName: SessionStorage.appGroupId)
     )
     @Environment(\.scenePhase) private var scenePhase
@@ -79,11 +79,10 @@ struct DropDrawerIOSApp: App {
                     appDelegate.store = store
                     await store.bootstrap()
                 }
-                .onChange(of: store.wantsPushNotifications, initial: true) { _, wants in
-                    guard wants else { return }
-                    Task { await registerForPushNotifications() }
+                .task(id: store.wantsPushNotifications) {
+                    if store.wantsPushNotifications { await registerForPushNotifications() }
                 }
-                .onChange(of: scenePhase) { _, newPhase in
+                .onChange(of: scenePhase) { newPhase in
                     Task {
                         await store.handleScenePhaseChanged(newPhase)
                         if newPhase == .active {
@@ -162,7 +161,7 @@ struct DropDrawerIOSApp: App {
 }
 
 private struct RootView: View {
-    @Bindable var store: DropDrawerStore
+    @ObservedObject var store: DropDrawerStore
 
     var body: some View {
         Group {
@@ -179,7 +178,7 @@ private struct RootView: View {
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
-        .animation(.snappy(duration: 0.28), value: store.toastMessage)
+        .animation(.easeInOut(duration: 0.28), value: store.toastMessage)
     }
 }
 

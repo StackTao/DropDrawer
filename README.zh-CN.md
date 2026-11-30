@@ -95,7 +95,7 @@ DropDrawer 是一款可自托管的跨平台文件传输与暂存工具。桌面
 | macOS（Apple silicon） | 运行 [macOS 打包脚本](scripts/build_macos_release.sh) 生成 `dist/DropDrawer-macOS.dmg`，打开后拖入「应用程序」 |
 | Windows（x64） | 在 [Windows installer](https://github.com/StackTao/DropDrawer/actions/workflows/windows-installer.yml) 的成功运行中下载 `DropDrawer-Windows-x64` 构建产物，解压后运行安装程序 |
 | Android | 在 [Android APK](https://github.com/StackTao/DropDrawer/actions/workflows/android-apk.yml) 的成功运行中下载 `DropDrawer-Android-APK` 构建产物，解压后安装对应 APK |
-| iOS | 在 macOS 上通过原生 SwiftUI（`apple/`）和 Xcode [从源码构建](#从源码构建)，真机安装需要配置签名 |
+| iOS 16.2+ | 在 macOS 上通过原生 SwiftUI（`apple/`）和 Xcode [从源码构建](#从源码构建)，真机安装需要配置签名 |
 
 Windows 和 Android 的构建产物保留 30 天。需要新的安装包时，有权限的仓库成员可以手动触发工作流。
 

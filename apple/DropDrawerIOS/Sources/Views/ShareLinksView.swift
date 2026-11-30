@@ -2,7 +2,7 @@ import DropDrawerCore
 import SwiftUI
 
 struct ShareLinksView: View {
-    @Bindable var store: DropDrawerStore
+    @ObservedObject var store: DropDrawerStore
     let targetItems: [DrawerItem]
 
     @Environment(\.openURL) private var openURL

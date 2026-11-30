@@ -6,7 +6,7 @@ let package = Package(
     // Strings are written in Chinese; Resources/Localizable.xcstrings adds English.
     defaultLocalization: "zh-Hans",
     platforms: [
-        .iOS(.v18),
+        .iOS("16.2"),
         .macOS(.v15),
     ],
     products: [

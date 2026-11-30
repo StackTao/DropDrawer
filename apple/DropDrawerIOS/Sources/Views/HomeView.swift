@@ -10,7 +10,7 @@ enum AppRoute: Hashable {
 }
 
 struct HomeView: View {
-    @Bindable var store: DropDrawerStore
+    @ObservedObject var store: DropDrawerStore
 
     @State private var path: [AppRoute] = []
     @State private var editMode: EditMode = .inactive
@@ -87,11 +87,8 @@ struct HomeView: View {
 
                 if store.items.isEmpty && store.pendingDrops.isEmpty {
                     Section {
-                        ContentUnavailableView {
-                            Label(String(localized: "暂无内容"), systemImage: "tray")
-                        } description: {
-                            Text(String(localized: "点上方快捷按钮发送照片、文件或剪贴板，也可在其他 App 中「分享 → DropDrawer」。"))
-                        }
+                        DrawerEmptyState(title: String(localized: "暂无内容"), systemImage: "tray",
+                                         message: String(localized: "点上方快捷按钮发送照片、文件或剪贴板，也可在其他 App 中「分享 → DropDrawer」。"))
                         .padding(.vertical, 12)
                         .listRowBackground(Color.clear)
                     }
@@ -249,7 +246,7 @@ struct HomeView: View {
                             path.append(.shares([item]))
                         }
                     } else {
-                        ContentUnavailableView(String(localized: "条目已移出"), systemImage: "tray")
+                        DrawerEmptyState(title: String(localized: "条目已移出"), systemImage: "tray")
                     }
                 case .shares(let targets):
                     ShareLinksView(store: store, targetItems: targets)
@@ -272,7 +269,7 @@ struct HomeView: View {
                 maxSelectionCount: 20,
                 matching: .any(of: [.images, .videos])
             )
-            .onChange(of: pickedPhotos) { _, newItems in
+            .onChange(of: pickedPhotos) { newItems in
                 guard !newItems.isEmpty else { return }
                 let toLoad = newItems
                 pickedPhotos = []
@@ -476,7 +473,7 @@ private struct PickedMediaFile: Transferable {
 
 /// Native iOS 26 Search tab (renders as detached circular Liquid Glass search orb).
 struct SearchTabView: View {
-    @Bindable var store: DropDrawerStore
+    @ObservedObject var store: DropDrawerStore
     @State private var path: [AppRoute] = []
     @State private var searchText: String = ""
     @State private var filterKind: ItemFilterKind = .all
@@ -499,8 +496,14 @@ struct SearchTabView: View {
         NavigationStack(path: $path) {
             List {
                 if results.isEmpty {
-                    ContentUnavailableView.search(text: searchText)
-                        .listRowBackground(Color.clear)
+                    Group {
+                        if #available(iOS 17, *) {
+                            ContentUnavailableView.search(text: searchText)
+                        } else {
+                            DrawerEmptyState(title: String(localized: "没有搜索结果"), systemImage: "magnifyingglass", message: searchText)
+                        }
+                    }
+                    .listRowBackground(Color.clear)
                 } else {
                     Section(String(localized: "匹配结果（\(results.count)）")) {
                         ForEach(results) { item in
@@ -545,7 +548,7 @@ struct SearchTabView: View {
                             path.append(.shares([item]))
                         }
                     } else {
-                        ContentUnavailableView(String(localized: "条目已移出"), systemImage: "tray")
+                        DrawerEmptyState(title: String(localized: "条目已移出"), systemImage: "tray")
                     }
                 case .shares(let targets):
                     ShareLinksView(store: store, targetItems: targets)
@@ -604,7 +607,7 @@ private struct QuickActionTile: View {
 }
 
 struct HomeItemRow: View {
-    let store: DropDrawerStore
+    @ObservedObject var store: DropDrawerStore
     let item: DrawerItem
     let isSelecting: Bool
     let onOpen: () -> Void
@@ -732,5 +735,29 @@ struct HomeItemRow: View {
             parts.append(String(localized: "来源离线"))
         }
         return parts.joined(separator: " · ")
+    }
+}
+
+private struct DrawerEmptyState: View {
+    let title: String
+    let systemImage: String
+    var message: String? = nil
+
+    var body: some View {
+        if #available(iOS 17, *) {
+            ContentUnavailableView {
+                Label(title, systemImage: systemImage)
+            } description: {
+                if let message { Text(message) }
+            }
+        } else {
+            VStack(spacing: 8) {
+                Image(systemName: systemImage).font(.largeTitle).foregroundStyle(.secondary)
+                Text(title).font(.headline)
+                if let message { Text(message).font(.subheadline).foregroundStyle(.secondary) }
+            }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+        }
     }
 }

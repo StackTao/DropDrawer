@@ -2,7 +2,7 @@ import DropDrawerCore
 import SwiftUI
 
 struct DevicesView: View {
-    @Bindable var store: DropDrawerStore
+    @ObservedObject var store: DropDrawerStore
 
     private var grouped: (primary: [DeviceInfo], sameNameOffline: [DeviceInfo]) {
         func key(_ d: DeviceInfo) -> String {

@@ -3,7 +3,7 @@ import QuickLook
 import SwiftUI
 
 struct ItemDetailView: View {
-    @Bindable var store: DropDrawerStore
+    @ObservedObject var store: DropDrawerStore
     let item: DrawerItem
     let onCreateShare: () -> Void
 

@@ -2,7 +2,7 @@ name: DropDrawer
 options:
   bundleIdPrefix: com.dropdrawer
   deploymentTarget:
-    iOS: "18.0"
+    iOS: "16.2"
   xcodeVersion: "16.0"
   developmentLanguage: zh-Hans
   createIntermediateGroups: true
@@ -24,7 +24,7 @@ targets:
   DropDrawerIOS:
     type: application
     platform: iOS
-    deploymentTarget: "18.0"
+    deploymentTarget: "16.2"
     sources:
       - path: DropDrawerIOS/Sources
       - path: DropDrawerIOS/Resources
@@ -87,7 +87,7 @@ targets:
   DropDrawerShareExtension:
     type: app-extension
     platform: iOS
-    deploymentTarget: "18.0"
+    deploymentTarget: "16.2"
     sources:
       - path: DropDrawerShareExtension/Sources
     settings:

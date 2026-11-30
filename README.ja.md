@@ -95,7 +95,7 @@ DropDrawer は、ファイルを転送・一時保管できるセルフホスト
 | macOS（Apple silicon） | [macOS パッケージ作成スクリプト](scripts/build_macos_release.sh)で `dist/DropDrawer-macOS.dmg` を作成します。DMG を開き、DropDrawer を「アプリケーション」にドラッグしてください。 |
 | Windows（x64） | 成功した [Windows installer](https://github.com/StackTao/DropDrawer/actions/workflows/windows-installer.yml) の実行結果から `DropDrawer-Windows-x64` をダウンロードし、展開してインストーラーを実行します。 |
 | Android | 成功した [Android APK](https://github.com/StackTao/DropDrawer/actions/workflows/android-apk.yml) の実行結果から `DropDrawer-Android-APK` をダウンロードし、展開して対象の APK をインストールします。 |
-| iOS | macOS 上で Flutter と Xcode を使い、[ソースからビルド](#ソースからビルド)します。実機へのインストールにはコード署名が必要です。 |
+| iOS 16.2+ | macOS 上でネイティブ SwiftUI（`apple/`）と Xcode を使い、[ソースからビルド](#ソースからビルド)します。実機へのインストールにはコード署名が必要です。 |
 
 Windows と Android のビルド成果物は 30 日間保存されます。権限のあるリポジトリメンバーは、ワークフローを手動で実行して新しいインストーラーを作成できます。
 

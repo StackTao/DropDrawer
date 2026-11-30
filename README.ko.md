@@ -95,7 +95,7 @@ DropDrawer는 파일을 전송하고 임시로 보관하는 자체 호스팅 지
 | macOS (Apple silicon) | [macOS 패키징 스크립트](scripts/build_macos_release.sh)로 `dist/DropDrawer-macOS.dmg`를 만듭니다. DMG를 열고 DropDrawer를 응용 프로그램 폴더로 끌어다 놓으세요. |
 | Windows (x64) | 성공한 [Windows installer](https://github.com/StackTao/DropDrawer/actions/workflows/windows-installer.yml) 실행에서 `DropDrawer-Windows-x64` 빌드 결과물을 다운로드합니다. 압축을 풀고 설치 프로그램을 실행하세요. |
 | Android | 성공한 [Android APK](https://github.com/StackTao/DropDrawer/actions/workflows/android-apk.yml) 실행에서 `DropDrawer-Android-APK` 빌드 결과물을 다운로드합니다. 압축을 풀고 해당 APK를 설치하세요. |
-| iOS | macOS에서 Flutter와 Xcode로 [소스에서 빌드](#소스에서-빌드)합니다. 실제 기기에 설치하려면 코드 서명이 필요합니다. |
+| iOS 16.2+ | macOS에서 네이티브 SwiftUI(`apple/`)와 Xcode로 [소스에서 빌드](#소스에서-빌드)합니다. 실제 기기에 설치하려면 코드 서명이 필요합니다. |
 
 Windows와 Android 빌드 결과물은 30일 동안 보관됩니다. 권한이 있는 저장소 구성원은 워크플로를 수동으로 실행해 새 설치 파일을 만들 수 있습니다.
 

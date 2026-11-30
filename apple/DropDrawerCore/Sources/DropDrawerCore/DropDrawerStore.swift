@@ -1,6 +1,6 @@
 import Foundation
 import ImageIO
-import Observation
+import Combine
 import SwiftUI
 import UniformTypeIdentifiers
 #if canImport(UIKit)
@@ -8,13 +8,12 @@ import UIKit
 import UserNotifications
 #endif
 
-@Observable
 @MainActor
-public final class DropDrawerStore {
+public final class DropDrawerStore: ObservableObject {
     // MARK: - Published state
 
-    public var serverUrl: String
-    private var deviceRelayUrl: String?
+    @Published public var serverUrl: String
+    @Published private var deviceRelayUrl: String?
     public var customP2pRelayUrl: String? {
         if let account = clientConfig?.accountP2pRelayUrl { return Self.validatedP2pRelayUrl(account) }
         return deviceRelayUrl
@@ -56,39 +55,39 @@ public final class DropDrawerStore {
         storage.customP2pRelayUrl = value
         deviceRelayUrl = value
     }
-    public var user: UserProfile?
-    public var accountInfo: AccountInfo?
-    public var deviceId: String?
-    public var devices: [DeviceInfo] = []
-    public var items: [DrawerItem] = []
-    public var pendingDrops: [PendingDrop] = []
-    public var shareLinks: [ShareLinkInfo] = []
-    public var storageBackends: [StorageBackendSummary] = []
+    @Published public var user: UserProfile?
+    @Published public var accountInfo: AccountInfo?
+    @Published public var deviceId: String?
+    @Published public var devices: [DeviceInfo] = []
+    @Published public var items: [DrawerItem] = []
+    @Published public var pendingDrops: [PendingDrop] = []
+    @Published public var shareLinks: [ShareLinkInfo] = []
+    @Published public var storageBackends: [StorageBackendSummary] = []
     private var storageRevision = 0
 
-    public var wsConnected: Bool = false
-    public var p2pReady: Bool = false
-    public var localNodeInfo: LocalNodeInfo?
+    @Published public var wsConnected: Bool = false
+    @Published public var p2pReady: Bool = false
+    @Published public var localNodeInfo: LocalNodeInfo?
 
-    public var activeTransfers: [String: TransferProgress] = [:]
-    public var outgoingTransfers: [String: TransferProgress] = [:]
-    public var localFilePaths: [String: String] = [:]
+    @Published public var activeTransfers: [String: TransferProgress] = [:]
+    @Published public var outgoingTransfers: [String: TransferProgress] = [:]
+    @Published public var localFilePaths: [String: String] = [:]
 
-    public var dropPolicy: DropPolicy
-    public var autoCloudThresholdMb: Int
-    public var defaultTtlHours: Int
+    @Published public var dropPolicy: DropPolicy
+    @Published public var autoCloudThresholdMb: Int
+    @Published public var defaultTtlHours: Int
 
-    public var toastMessage: String?
-    public var authLoading: Bool = false
-    public var authError: String?
+    @Published public var toastMessage: String?
+    @Published public var authLoading: Bool = false
+    @Published public var authError: String?
 
     public var isLoggedIn: Bool { user != nil && api?.token != nil }
 
     // MARK: - Server policy (admin console switches & announcement)
 
     /// Effective switches for this account; `nil` until loaded or on older servers.
-    public var clientConfig: ClientConfig?
-    public var dismissedAnnouncementId: String?
+    @Published public var clientConfig: ClientConfig?
+    @Published public var dismissedAnnouncementId: String?
 
     public var browserShareEnabled: Bool { clientConfig?.features.browserShareEnabled ?? false }
     public var canCreateShares: Bool { clientConfig?.features.shareCreateEnabled ?? true }
@@ -141,7 +140,7 @@ public final class DropDrawerStore {
     // MARK: - Push notifications
 
     /// This device's APNs token (hex), reported by the app delegate.
-    public private(set) var pushToken: String?
+    @Published public private(set) var pushToken: String?
     private var pushSandbox = false
     /// "<device id>|<token>" last accepted by the server, to avoid re-sending it.
     private var registeredPushKey: String?
@@ -207,7 +206,7 @@ public final class DropDrawerStore {
 
     private let storage: SessionStorage
     private let p2p: P2PBridge
-    private var api: APIClient?
+    @Published private var api: APIClient?
 
     private var wsTask: URLSessionWebSocketTask?
     private var wsLoopTask: Task<Void, Never>?
