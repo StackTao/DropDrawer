@@ -15,7 +15,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get p2pRelayAutomatic => '自动';
 
   @override
-  String get p2pRelayRestartHint => '留空使用自动中继，重新登录或重启后生效。';
+  String get p2pRelayRestartHint =>
+      '支持账号同步的服务器会将中继设置用于同账号设备。留空使用自动中继，重新登录或重启后生效。';
 
   @override
   String get p2pRelayInvalidUrl => '请输入有效的 HTTPS 中继地址。';
@@ -562,6 +563,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String cancelDownloadFailed(Object e) {
     return '取消下载失败：$e';
   }
+
+  @override
+  String get p2pLocalNotReady => '本机 P2P 节点未能启动，可再次点下载重试。';
+
+  @override
+  String get waitingForDownloadSource => '等待可用下载来源';
+
+  @override
+  String get noDownloadSource => '暂时没有可用的 P2P 来源或已完成的云端副本。';
 
   @override
   String get theSourceDeviceIsOfflineAnd => '来源设备离线，文件尚未存到云端';

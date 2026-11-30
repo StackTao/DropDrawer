@@ -112,8 +112,11 @@ struct PreferencesView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .onAppear { relayAddress = store.customP2pRelayUrl ?? "" }
+                    .onChange(of: store.customP2pRelayUrl) { old, new in
+                        if relayAddress == (old ?? "") { relayAddress = new ?? "" }
+                    }
                 Button(String(localized: "保存")) {
-                    store.setCustomP2pRelayUrl(relayAddress)
+                    Task { await store.setCustomP2pRelayUrl(relayAddress) }
                 }
                 .disabled(
                     !relayAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -122,7 +125,7 @@ struct PreferencesView: View {
             } header: {
                 Text(String(localized: "P2P 中继"))
             } footer: {
-                Text(String(localized: "留空使用自动中继，重新登录或重启后生效。"))
+                Text(String(localized: "支持账号同步的服务器会将中继设置用于同账号设备。留空使用自动中继，重新登录或重启后生效。"))
             }
 
             Section {

@@ -656,7 +656,11 @@ pub struct ClientConfig {
     /// without push configured, or older servers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub push: Option<PushClientConfig>,
-    /// Deployment's preferred Iroh relay. Absent when no private relay is configured.
+    /// Account override. An empty string selects the deployment default.
+    /// Missing on servers without account relay preferences.
+    #[serde(default)]
+    pub account_p2p_relay_url: Option<String>,
+    /// Effective relay, also understood by clients predating account preferences.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub p2p_relay_url: Option<String>,
 }

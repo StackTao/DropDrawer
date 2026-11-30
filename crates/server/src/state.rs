@@ -245,7 +245,7 @@ impl AttemptLimiter {
 }
 
 impl AppState {
-    pub fn set_p2p_relay_url(&self, raw: &str) -> anyhow::Result<()> {
+    pub(crate) fn parse_p2p_relay_url(raw: &str) -> anyhow::Result<String> {
         let url = reqwest::Url::parse(raw)?;
         anyhow::ensure!(
             url.scheme() == "https"
@@ -258,8 +258,12 @@ impl AppState {
                 && url.fragment().is_none(),
             "expected an HTTPS relay origin without credentials, path, query or fragment"
         );
+        Ok(url.to_string())
+    }
+
+    pub fn set_p2p_relay_url(&self, raw: &str) -> anyhow::Result<()> {
         self.p2p_relay_url
-            .set(url.to_string())
+            .set(Self::parse_p2p_relay_url(raw)?)
             .map_err(|_| anyhow::anyhow!("P2P relay already configured"))
     }
 

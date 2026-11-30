@@ -631,6 +631,8 @@
         }
       }
     },
+    "本机 P2P 节点未能启动，可再次点下载重试。": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "P2P could not start on this device. Tap download to retry."}}}},
+    "暂时没有可用的 P2P 来源或已完成的云端副本。": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "No P2P source or completed cloud copy is available yet."}}}},
     "来源设备离线且未缓存到云盘": {
       "localizations": {
         "en": {

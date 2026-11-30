@@ -63,7 +63,11 @@ class DropDrawerController extends ChangeNotifier {
   /// Default item TTL in hours (0 = never expires)
   int defaultTtlHours = 0;
   String? customDownloadDir;
-  String? customP2pRelayUrl;
+  String? _deviceRelayUrl;
+  String? get customP2pRelayUrl {
+    final account = clientConfig?.accountP2pRelayUrl;
+    return account == null ? _deviceRelayUrl : validatedP2pRelayUrl(account);
+  }
 
   static String? validatedP2pRelayUrl(String? raw) {
     final value = raw?.trim() ?? '';
@@ -90,13 +94,23 @@ class DropDrawerController extends ChangeNotifier {
     if (value == null && relayUrl != null && relayUrl.trim().isNotEmpty) {
       throw const FormatException('Invalid HTTPS relay origin');
     }
+    final api = _api;
+    if (api != null) {
+      final updated = await api.saveAccountRelay(value ?? '');
+      if (!identical(api, _api)) return;
+      if (updated != null) {
+        clientConfig = updated;
+        notifyListeners();
+        return;
+      }
+    }
     final prefs = await SharedPreferences.getInstance();
     if (value == null) {
       await prefs.remove('custom_p2p_relay_url');
     } else {
       await prefs.setString('custom_p2p_relay_url', value);
     }
-    customP2pRelayUrl = value;
+    _deviceRelayUrl = value;
     notifyListeners();
   }
 
@@ -177,7 +191,7 @@ class DropDrawerController extends ChangeNotifier {
       autoCloudThresholdBytes = savedThresholdMb * 1024 * 1024;
     }
     defaultTtlHours = prefs.getInt('default_ttl_hours') ?? 0;
-    customP2pRelayUrl =
+    _deviceRelayUrl =
         validatedP2pRelayUrl(prefs.getString('custom_p2p_relay_url'));
     customDownloadDir = prefs.getString('custom_download_dir');
     if (customDownloadDir != null && customDownloadDir!.trim().isEmpty) {
@@ -345,9 +359,22 @@ class DropDrawerController extends ChangeNotifier {
   bool get hasActiveTransfers => activeTransferCount > 0;
   @visibleForTesting
   int get pendingCloudUploadCount => _pendingCloudUploads.length;
-  bool canDownloadP2p(DrawerItem item) => item.canP2p ||
-      (item.transferMode != 'cloud_cached' && devices.any((d) =>
-          d.id != deviceId && d.online && d.replicaItems.contains(item.id)));
+  DeviceInfo? _ownerOf(DrawerItem item) =>
+      devices.where((d) => d.id == item.ownerDeviceId).firstOrNull;
+
+  bool _ownerOnline(DrawerItem item) => _ownerOf(item)?.online ?? item.ownerOnline;
+
+  bool canDownloadP2p(DrawerItem item) {
+    if (item.transferMode == 'cloud_cached') return false;
+    final owner = _ownerOf(item);
+    final fromOwner = owner == null ? item.canP2p :
+        owner.online && (owner.irohNodeId?.isNotEmpty ?? false);
+    return fromOwner || devices.any((d) =>
+        d.id != deviceId && d.online && d.replicaItems.contains(item.id));
+  }
+
+  String unavailableSourceLabel(DrawerItem item) =>
+      _ownerOnline(item) ? l10n.waitingForDownloadSource : l10n.sourceOffline;
 
   int get onlineDeviceCount => displayedDevices.where((d) => d.online).length;
 
@@ -712,15 +739,7 @@ class DropDrawerController extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     deviceName = prefs.getString('device_name') ?? await _defaultDeviceName();
     if (!identical(_api, api)) return;
-    final dev = await api.registerDevice(
-      deviceId: deviceId,
-      name: deviceName,
-      platform: _platformName(),
-      irohNodeId: localNodeInfo?.nodeId,
-      irohRelayUrl: localNodeInfo?.relayUrl,
-      directAddrs: localNodeInfo?.directAddrs ?? const [],
-      appVersion: await _appVersion(),
-    );
+    final dev = await _registerLocalDevice(api);
     if (!identical(_api, api)) return;
     deviceId = dev.id;
     unawaited(_syncPushRegistration(api, clientConfig));
@@ -788,6 +807,11 @@ class DropDrawerController extends ChangeNotifier {
       }
       return;
     }
+    final api = _api!;
+    if (!p2pReady) {
+      try { await _recoverP2pNode(api); } catch (_) {}
+      if (!identical(_api, api)) return;
+    }
     final channel = _ws;
     if (wsConnected && channel != null) _publishNodeAddress(channel);
     await manualRefresh();
@@ -840,7 +864,41 @@ class DropDrawerController extends ChangeNotifier {
     );
   }
 
-  Future<void> _startLocalP2pNode() async {
+  Future<DeviceInfo> _registerLocalDevice(ApiClient api) async {
+    return api.registerDevice(
+      deviceId: deviceId,
+      name: deviceName,
+      platform: _platformName(),
+      irohNodeId: localNodeInfo?.nodeId,
+      irohRelayUrl: localNodeInfo?.relayUrl,
+      directAddrs: localNodeInfo?.directAddrs ?? const [],
+      appVersion: await _appVersion(),
+    );
+  }
+
+  Future<void>? _recoveringP2p;
+  Future<void> _recoverP2pNode(ApiClient api) {
+    return _recoveringP2p ??= _recoverAndRegisterP2p(api).whenComplete(() => _recoveringP2p = null);
+  }
+
+  Future<void> _recoverAndRegisterP2p(ApiClient api) async {
+    await _startLocalP2pNode();
+    if (!p2pReady || !identical(api, _api)) return;
+    // Publish the recovered identity before the server binds any new pull token.
+    await _registerLocalDevice(api);
+    if (!identical(api, _api)) return;
+    final channel = _ws;
+    if (channel != null && wsConnected) _advertiseP2p(channel);
+  }
+
+  Future<void>? _startingP2p;
+  Future<void> _startLocalP2pNode() {
+    if (p2pReady) return Future.value();
+    return _startingP2p ??= _initializeLocalP2pNode().whenComplete(() => _startingP2p = null);
+  }
+
+  Future<void> _initializeLocalP2pNode() async {
+    final api = _api;
     if (!p2p.loadLibrary()) {
       p2pReady = false;
       statusBanner = 'P2P native lib not loaded — running in Cloud/Relay mode';
@@ -848,6 +906,7 @@ class DropDrawerController extends ChangeNotifier {
     }
     try {
       final supportDir = await getApplicationSupportDirectory();
+      if (api == null || !identical(api, _api)) return;
       final p2pDir = p.join(supportDir.path, 'iroh_node');
       localNodeInfo = p2p.start(
         dataDir: p2pDir,
@@ -1003,8 +1062,12 @@ class DropDrawerController extends ChangeNotifier {
     _wsReconnectAttempt = 0;
     _publishPushVisibility(channel);
     notifyListeners();
-    if (!p2pReady) return;
+    _advertiseP2p(channel);
+  }
 
+  void _advertiseP2p(WebSocketChannel channel) {
+    if (!p2pReady || !identical(_ws, channel)) return;
+    _nodeAddressTimer?.cancel();
     _publishNodeAddress(channel, force: true);
     _nodeAddressTimer = Timer.periodic(const Duration(seconds: 3), (_) {
       _publishNodeAddress(channel);
@@ -1202,20 +1265,29 @@ class DropDrawerController extends ChangeNotifier {
         }
         break;
       case 'authorize_p2p_token':
-        if (p2pReady) {
-          final authMap = payload as Map<String, dynamic>;
-          try {
-            p2p.authorizeToken(
-              itemId: authMap['item_id'] as String,
-              token: authMap['token'] as String,
-              expiresAtIso: authMap['expires_at'] as String,
-              requesterNodeId: authMap['requester_node_id'] as String?,
-            );
-          } catch (_) {}
-        }
+        unawaited(_authorizePull(payload as Map<String, dynamic>));
         break;
     }
     notifyListeners();
+  }
+
+  Future<void> _authorizePull(Map<String, dynamic> payload) async {
+    final api = _api;
+    if (api == null) return;
+    try {
+      if (!p2pReady) {
+        await _startLocalP2pNode();
+        if (!identical(api, _api) || !p2pReady) return;
+        final channel = _ws;
+        if (channel != null && wsConnected) _advertiseP2p(channel);
+      }
+      p2p.authorizeToken(
+        itemId: payload['item_id'] as String,
+        token: payload['token'] as String,
+        expiresAtIso: payload['expires_at'] as String,
+        requesterNodeId: payload['requester_node_id'] as String?,
+      );
+    } catch (_) {}
   }
 
   /// Drops one or more local files or folders into the cross-device drawer.
@@ -1293,14 +1365,12 @@ class DropDrawerController extends ChangeNotifier {
     } else if (defaultDropPolicy == 'p2p_only') {
       shouldRegisterP2p = p2pReady;
       shouldAutoCloud = !p2pReady;
-      mode = p2pReady ? 'p2p_only' : 'cloud_cached';
+      mode = p2pReady ? 'p2p_only' : 'hybrid';
     } else {
       // smart: <= threshold caches to cloud in addition to P2P; larger files stay P2P-only.
       shouldRegisterP2p = p2pReady;
       shouldAutoCloud = (size <= autoCloudThresholdBytes) || !p2pReady;
-      mode = shouldAutoCloud
-          ? (p2pReady ? 'hybrid' : 'cloud_cached')
-          : 'p2p_only';
+      mode = shouldAutoCloud ? 'hybrid' : 'p2p_only';
     }
     if (shouldAutoCloud && !canUploadToCloud) {
       // The administrator turned cloud uploads off: fall back to P2P only.
@@ -1645,11 +1715,22 @@ class DropDrawerController extends ChangeNotifier {
         _downloadFileName(item.name),
         previousPath: localFilePaths[item.id],
       );
-      final plan = await _api!.getDownloadPlan(
-        item.id,
-        requesterDeviceId: deviceId!,
-        preferReplica: preferReplica && !cloudOnly,
-      );
+      final api = _api!;
+      if (!cloudOnly && item.transferMode != 'cloud_cached' &&
+          (!p2pReady || _recoveringP2p != null)) {
+        await _recoverP2pNode(api);
+        if (cancel.isCancelled || !identical(_api, api)) return;
+      }
+      Future<DownloadPlan> fetchPlan() => api.getDownloadPlan(item.id,
+          requesterDeviceId: deviceId!, preferReplica: preferReplica && !cloudOnly);
+      var plan = await fetchPlan();
+      // Presence can briefly disappear while the source WebSocket reconnects.
+      if (!cancel.isCancelled && !cloudOnly && p2pReady && _ownerOnline(item) &&
+          item.transferMode != 'cloud_cached' && plan.p2p == null && plan.cloud == null) {
+        await Future<void>.delayed(const Duration(seconds: 4));
+        if (cancel.isCancelled || !identical(_api, api)) return;
+        plan = await fetchPlan();
+      }
       if (cancel.isCancelled) return;
 
       if (!cloudOnly && plan.p2p != null && p2pReady &&
@@ -1691,7 +1772,10 @@ class DropDrawerController extends ChangeNotifier {
         return;
       }
 
-      throw StateError(l10n.theSourceDeviceIsOfflineAnd);
+      if (!cloudOnly && !p2pReady && item.transferMode != 'cloud_cached') {
+        throw StateError(l10n.p2pLocalNotReady);
+      }
+      throw StateError(l10n.noDownloadSource);
     } catch (e) {
       if (_activeCancelTokens[item.id] != cancel) return;
       activeTransfers.remove(item.id);

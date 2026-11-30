@@ -113,7 +113,7 @@ abstract class AppLocalizations {
   /// No description provided for @p2pRelayRestartHint.
   ///
   /// In zh, this message translates to:
-  /// **'留空使用自动中继，重新登录或重启后生效。'**
+  /// **'支持账号同步的服务器会将中继设置用于同账号设备。留空使用自动中继，重新登录或重启后生效。'**
   String get p2pRelayRestartHint;
 
   /// No description provided for @p2pRelayInvalidUrl.
@@ -1081,6 +1081,24 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'取消下载失败：{e}'**
   String cancelDownloadFailed(Object e);
+
+  /// No description provided for @p2pLocalNotReady.
+  ///
+  /// In zh, this message translates to:
+  /// **'本机 P2P 节点未能启动，可再次点下载重试。'**
+  String get p2pLocalNotReady;
+
+  /// No description provided for @waitingForDownloadSource.
+  ///
+  /// In zh, this message translates to:
+  /// **'等待可用下载来源'**
+  String get waitingForDownloadSource;
+
+  /// No description provided for @noDownloadSource.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂时没有可用的 P2P 来源或已完成的云端副本。'**
+  String get noDownloadSource;
 
   /// No description provided for @theSourceDeviceIsOfflineAnd.
   ///

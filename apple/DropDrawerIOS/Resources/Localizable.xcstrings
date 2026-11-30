@@ -11,12 +11,12 @@
         }
       }
     },
-    "留空使用自动中继，重新登录或重启后生效。": {
+    "支持账号同步的服务器会将中继设置用于同账号设备。留空使用自动中继，重新登录或重启后生效。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Leave blank for automatic relay selection. Restart or sign in again to apply."
+            "value": "On supported servers this setting syncs across your account. Leave blank for automatic selection. Restart or sign in again to apply."
           }
         }
       }

@@ -16,7 +16,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get p2pRelayRestartHint =>
-      'Leave blank for automatic relay selection. Restart or sign in again to apply.';
+      'On supported servers this setting syncs across your account. Leave blank for automatic selection. Restart or sign in again to apply.';
 
   @override
   String get p2pRelayInvalidUrl => 'Enter a valid HTTPS relay address.';
@@ -609,6 +609,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String cancelDownloadFailed(Object e) {
     return 'Couldn\'t cancel the download: $e';
   }
+
+  @override
+  String get p2pLocalNotReady =>
+      'P2P could not start on this device. Tap download to retry.';
+
+  @override
+  String get waitingForDownloadSource => 'Waiting for a download source';
+
+  @override
+  String get noDownloadSource =>
+      'No P2P source or completed cloud copy is available yet.';
 
   @override
   String get theSourceDeviceIsOfflineAnd =>

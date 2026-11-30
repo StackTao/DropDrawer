@@ -208,6 +208,11 @@ impl Database {
                  created_at TEXT NOT NULL
              );
 
+             CREATE TABLE IF NOT EXISTS user_relay_preferences (
+                 user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+                 relay_url TEXT NOT NULL
+             );
+
              CREATE TABLE IF NOT EXISTS google_accounts (
                  subject TEXT PRIMARY KEY,
                  user_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE
@@ -708,6 +713,22 @@ impl Database {
             None => true,
             Some(d) => d != 0,
         })
+    }
+
+    pub fn account_relay(&self, user_id: &str) -> anyhow::Result<Option<String>> {
+        Ok(self.lock_conn().query_row(
+            "SELECT relay_url FROM user_relay_preferences WHERE user_id = ?1",
+            [user_id], |row| row.get(0),
+        ).optional()?)
+    }
+
+    pub fn set_account_relay(&self, user_id: &str, relay: &str) -> anyhow::Result<()> {
+        self.lock_conn().execute(
+            "INSERT INTO user_relay_preferences (user_id, relay_url) VALUES (?1, ?2)
+             ON CONFLICT(user_id) DO UPDATE SET relay_url = excluded.relay_url",
+            [user_id, relay],
+        )?;
+        Ok(())
     }
 
     pub fn set_user_disabled(&self, user_id: &str, disabled: bool) -> anyhow::Result<bool> {

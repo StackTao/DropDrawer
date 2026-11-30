@@ -62,6 +62,20 @@ struct DropDrawerCoreTests {
         let decoder = JSONDecoder()
         let legacy = try decoder.decode(ClientConfig.self, from: Data("{}".utf8))
         #expect(legacy.p2pRelayUrl == nil)
+        let suite = "relay-test-\(UUID().uuidString)"
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let storage = SessionStorage(suiteName: suite, keychainService: suite)
+        storage.customP2pRelayUrl = "https://old.example"
+        let store = DropDrawerStore(storage: storage)
+        store.clientConfig = legacy
+        #expect(store.preferredP2pRelayUrl == "https://old.example")
+        store.clientConfig = try decoder.decode(ClientConfig.self, from: Data(
+            #"{"account_p2p_relay_url":"https://account.example","p2p_relay_url":"https://account.example"}"#.utf8))
+        #expect(store.preferredP2pRelayUrl == "https://account.example")
+        store.clientConfig = try decoder.decode(ClientConfig.self, from: Data(
+            #"{"account_p2p_relay_url":"","p2p_relay_url":"https://default.example"}"#.utf8))
+        #expect(store.customP2pRelayUrl == nil)
+        #expect(store.preferredP2pRelayUrl == "https://default.example")
 
         let configured = try decoder.decode(
             ClientConfig.self,

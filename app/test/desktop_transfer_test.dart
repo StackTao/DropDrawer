@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:dropdrawer_app/services/drawer_window_service.dart';
 import 'package:dropdrawer_app/models/models.dart';
+import 'package:dropdrawer_app/l10n/l10n.dart';
 import 'package:dropdrawer_app/services/p2p_ffi.dart';
 import 'package:dropdrawer_app/state/drawer_controller.dart';
 import 'package:flutter/services.dart';
@@ -23,8 +24,9 @@ class Bridge extends P2pFfiBridge {
   final events = <Map<String, dynamic>>[];
   int sequence = 0;
   bool skippedLegacyResume = false;
+  bool available = true;
   @override
-  bool loadLibrary() => true;
+  bool loadLibrary() => available;
   @override
   LocalNodeInfo start({
     required String dataDir,
@@ -137,6 +139,7 @@ void main() {
         final root = 'http://127.0.0.1:${server.port}';
         var plans = 0;
         var offerReplica = false;
+        String? accountRelay;
         final preferences = <String?>[];
         WebSocket? socket;
         final addresses = <List<dynamic>>[];
@@ -152,7 +155,7 @@ void main() {
             });
             return;
           }
-          await r.drain<void>();
+          final requestBody = await utf8.decoder.bind(r).join();
           dynamic body;
           if (path == '/api/devices') {
             body = {
@@ -161,6 +164,13 @@ void main() {
               'name': 'test',
               'platform': 'macos',
             };
+          } else if (path == '/api/client/relay' || path == '/api/client/config') {
+            if (r.method == 'PUT') {
+              accountRelay = jsonDecode(requestBody)['relay_url'] as String;
+            }
+            body = {'account_p2p_relay_url': accountRelay,
+              'p2p_relay_url': accountRelay == null || accountRelay!.isEmpty
+                  ? 'https://default.example' : accountRelay};
           } else if (path.endsWith('download-plan')) {
             plans++;
             preferences.add(r.uri.queryParameters['prefer_replica']);
@@ -173,11 +183,7 @@ void main() {
                 if (offerReplica && preferences.last == 'true')
                   'replica_hash': 'fixture-hash',
               },
-              'cloud': {
-                'url': '/data',
-                'is_direct_url': false,
-                'backend_name': 'test',
-              },
+              'cloud': null,
             };
           } else {
             body = [];
@@ -202,12 +208,21 @@ void main() {
           });
           await ctrl.bootstrap();
           expect(ctrl.p2pReady, true);
+          await ctrl.setCustomP2pRelayUrl('https://account.example');
+          expect(accountRelay, 'https://account.example');
+          expect(ctrl.preferredP2pRelayUrl, accountRelay);
+          accountRelay = ''; // Another device selects the deployment default.
+          await ctrl.refreshClientConfig();
+          expect(ctrl.customP2pRelayUrl, isNull);
+          expect(ctrl.preferredP2pRelayUrl, 'https://default.example');
           final item = DrawerItem.fromJson({
             'id': 'item',
             'user_id': 'u',
             'owner_device_id': 'src',
             'name': 'test.bin',
-            'cloud_ready': true,
+            'cloud_ready': false,
+            'size': 5 * 1024 * 1024 * 1024,
+            'owner_online': true,
           });
           ctrl.items = [
             item,
@@ -226,7 +241,29 @@ void main() {
             fail('missing expected state');
           }
 
+          final pending = DrawerItem.fromJson({
+            'id': 'pending', 'user_id': 'u', 'owner_device_id': 'src',
+            'owner_online': true, 'name': 'pending.bin', 'cloud_ready': false,
+          });
+          expect(ctrl.canDownloadP2p(pending), false);
+          expect(ctrl.unavailableSourceLabel(pending), l10n.waitingForDownloadSource);
+          ctrl.devices = [DeviceInfo.fromJson({
+            'id': 'src', 'user_id': 'u', 'name': 'source', 'platform': 'macos',
+            'online': true, 'iroh_node_id': 'source-node',
+          })];
+          expect(ctrl.canDownloadP2p(pending), true);
+
+          // The source is online but the receiving node failed to initialize.
+          // With no cloud copy, the first attempt must diagnose the local failure,
+          // then a fresh tap must recover the node and use the P2P plan.
+          ctrl.p2pReady = false;
+          ctrl.p2p.available = false;
           await ctrl.downloadItem(item);
+          expect(ctrl.p2p.sequence, 0);
+          expect(ctrl.statusBanner, contains(l10n.p2pLocalNotReady));
+          ctrl.p2p.available = true;
+          await ctrl.downloadItem(item);
+          expect(ctrl.p2pReady, true);
           expect(ctrl.p2p.skippedLegacyResume, true);
           final dest = File('${dir.path}/test.bin');
           await dest.writeAsString('finished');
@@ -239,20 +276,21 @@ void main() {
           // Native download has already saved the file, before the next 220 ms UI poll.
           ctrl.cancelTransfer(item.id);
           await ctrl.downloadItem(item);
-          expect(plans, 1);
+          expect(plans, 2);
           await until(() => ctrl.p2p.events.isEmpty);
           expect(await dest.exists(), true);
           expect(ctrl.localFilePaths[item.id], dest.path);
           expect(ctrl.activeTransfers[item.id]?.finished, true);
 
           await until(() => addresses.isNotEmpty);
-          expect(addresses.single, isEmpty);
+          expect(addresses.last, isEmpty);
+          final previousAddresses = addresses.length;
           ctrl.p2p.address = LocalNodeInfo(
             nodeId: 'local',
             relayUrl: 'https://relay.example',
             directAddrs: ['192.0.2.5:1234'],
           );
-          await until(() => addresses.length == 2);
+          await until(() => addresses.length > previousAddresses);
           expect(addresses.last, ['192.0.2.5:1234']);
 
           offerReplica = true;
@@ -262,7 +300,7 @@ void main() {
             'finished': true, 'error': 'LAN replica unreachable',
           });
           await until(() => ctrl.p2p.sequence == 3);
-          expect(preferences, ['true', 'true', 'false']);
+          expect(preferences, ['true', 'true', 'true', 'false']);
         } finally {
           await ctrl.logout();
           await socket?.close();

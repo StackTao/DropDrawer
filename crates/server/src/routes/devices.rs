@@ -119,6 +119,27 @@ pub(super) async fn client_config(
     policy::client_config(&state, &auth.user_id).map(Json)
 }
 
+#[derive(Deserialize)]
+pub(super) struct RelayPreference {
+    relay_url: String,
+}
+
+pub(super) async fn set_account_relay(
+    auth: AuthUser,
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<RelayPreference>,
+) -> Result<Json<protocol::ClientConfig>, (StatusCode, String)> {
+    let raw = req.relay_url.trim();
+    let relay = if raw.is_empty() {
+        String::new()
+    } else {
+        AppState::parse_p2p_relay_url(raw).map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?
+    };
+    state.db.set_account_relay(&auth.user_id, &relay).map_err(internal_err)?;
+    state.broadcast_user(&auth.user_id, WsEvent::ConfigChanged);
+    policy::client_config(&state, &auth.user_id).map(Json)
+}
+
 pub(super) async fn list_devices(
     auth: AuthUser,
     State(state): State<Arc<AppState>>,

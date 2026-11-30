@@ -303,6 +303,31 @@ async fn same_account_lan_replica_requires_original_digest_and_a_live_session() 
                 .p2p
         }
     };
+    // An incomplete cloud upload holds the item's write lock. The receiving
+    // phone must still be able to obtain fresh P2P grants before and after abort.
+    let (_, upload): (_, UploadPlan) = send_json(&app, "POST",
+        &format!("/api/drawer/items/{}/upload-plan", item.id), token, Some(json!({}))).await;
+    let UploadPlan::ServerStreamPut { url, .. } = upload else { panic!("expected stream upload") };
+    let (started, reading) = tokio::sync::oneshot::channel();
+    let (abort, aborted) = tokio::sync::oneshot::channel();
+    let body = futures_util::stream::once(async { Ok(bytes::Bytes::from_static(b"x")) })
+        .chain(futures_util::stream::once(async move {
+            started.send(()).unwrap();
+            aborted.await.unwrap();
+            Err(std::io::Error::from(std::io::ErrorKind::ConnectionAborted))
+        }));
+    let put = Request::put(url).header(header::AUTHORIZATION, format!("Bearer {}", auth.token))
+        .header(header::CONTENT_LENGTH, 4).body(Body::from_stream(body)).unwrap();
+    let uploading = tokio::spawn(app.clone().oneshot(put));
+    tokio::time::timeout(std::time::Duration::from_secs(3), reading).await.unwrap().unwrap();
+    let during = tokio::time::timeout(std::time::Duration::from_secs(3), get(true)).await.unwrap().unwrap();
+    assert_eq!(during.device_id, peers[0].0);
+    abort.send(()).unwrap();
+    assert!(!uploading.await.unwrap().unwrap().status().is_success());
+    let after = get(true).await.unwrap();
+    assert_eq!(after.device_id, peers[0].0);
+    assert_ne!(during.transfer_token, after.transfer_token);
+
     let hash = "a".repeat(64);
     let advertise = |hash: &str| {
         Message::text(
@@ -3633,6 +3658,37 @@ async fn test_admin_can_revoke_user_and_admin_sessions() {
     assert_eq!(st, StatusCode::OK);
     let (st, _) = send_raw(&app, "GET", "/admin/assets/../Cargo.toml", None, None).await;
     assert_ne!(st, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn relay_preference_is_account_scoped_and_can_be_cleared() {
+    let (app, state, _tmp) = admin_test_server();
+    let a = register_user(&app, "relay-a").await;
+    let b = register_user(&app, "relay-b").await;
+    state.set_p2p_relay_url("https://default.example").unwrap();
+    let route = "/api/client/relay";
+    let (status, _) = send_raw(&app, "PUT", route, None, Some(json!({"relay_url": ""}))).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    for (input, expected) in [
+        ("https://account.example", "https://account.example/"),
+        ("", "https://default.example/"),
+    ] {
+        let (status, config): (_, protocol::ClientConfig) = send_json(&app, "PUT", route,
+            Some(&a.token), Some(json!({"relay_url": input}))).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(config.p2p_relay_url.as_deref(), Some(expected));
+        let (status, _) = send_raw(&app, "PUT", route, Some(&a.token),
+            Some(json!({"relay_url": "http://invalid.example"}))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let (_, synced): (_, protocol::ClientConfig) = send_json(&app, "GET", "/api/client/config",
+            Some(&a.token), None).await;
+        assert_eq!(synced.account_p2p_relay_url, config.account_p2p_relay_url);
+        assert_eq!(synced.p2p_relay_url, config.p2p_relay_url);
+        let (_, other): (_, protocol::ClientConfig) = send_json(&app, "GET", "/api/client/config",
+            Some(&b.token), None).await;
+        assert!(other.account_p2p_relay_url.is_none());
+        assert_eq!(other.p2p_relay_url.as_deref(), Some("https://default.example/"));
+    }
 }
 
 #[tokio::test]

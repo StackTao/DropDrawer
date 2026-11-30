@@ -731,6 +731,16 @@ public final class APIClient: @unchecked Sendable {
         }
     }
 
+    public func saveAccountRelay(_ url: String) async throws -> ClientConfig? {
+        let request = try makeRequest("/api/client/relay", method: "PUT", jsonBody: ["relay_url": url])
+        do {
+            let data = try await perform(request)
+            return try JSONDecoder().decode(ClientConfig.self, from: data)
+        } catch APIError.httpStatus(let code, _) where code == 404 || code == 405 {
+            return nil
+        }
+    }
+
     /// Registers this device's APNs token so the server can notify it while the
     /// app is in the background. `sandbox` matches the app's provisioning profile.
     public func registerPushToken(deviceId: String, token: String, sandbox: Bool) async throws {

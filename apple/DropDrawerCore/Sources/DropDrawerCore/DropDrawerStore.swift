@@ -14,7 +14,11 @@ public final class DropDrawerStore {
     // MARK: - Published state
 
     public var serverUrl: String
-    public private(set) var customP2pRelayUrl: String?
+    private var deviceRelayUrl: String?
+    public var customP2pRelayUrl: String? {
+        if let account = clientConfig?.accountP2pRelayUrl { return Self.validatedP2pRelayUrl(account) }
+        return deviceRelayUrl
+    }
 
     public static func validatedP2pRelayUrl(_ raw: String?) -> String? {
         guard let value = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -33,11 +37,24 @@ public final class DropDrawerStore {
         customP2pRelayUrl ?? Self.validatedP2pRelayUrl(clientConfig?.p2pRelayUrl)
     }
 
-    public func setCustomP2pRelayUrl(_ raw: String) {
+    public func setCustomP2pRelayUrl(_ raw: String) async {
         let value = Self.validatedP2pRelayUrl(raw)
         guard value != nil || raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        if let api {
+            do {
+                let updated = try await api.saveAccountRelay(value ?? "")
+                guard self.api === api else { return }
+                if let updated {
+                    clientConfig = updated
+                    return
+                }
+            } catch {
+                showToast(error.localizedDescription)
+                return
+            }
+        }
         storage.customP2pRelayUrl = value
-        customP2pRelayUrl = value
+        deviceRelayUrl = value
     }
     public var user: UserProfile?
     public var accountInfo: AccountInfo?
@@ -231,7 +248,7 @@ public final class DropDrawerStore {
         } else {
             self.serverUrl = savedServerUrl
         }
-        self.customP2pRelayUrl = Self.validatedP2pRelayUrl(storage.customP2pRelayUrl)
+        self.deviceRelayUrl = Self.validatedP2pRelayUrl(storage.customP2pRelayUrl)
         self.user = savedUser
         self.deviceId = savedDeviceId
         self.dropPolicy = storage.dropPolicy
@@ -597,6 +614,10 @@ public final class DropDrawerStore {
         }
         if isSceneActive {
             wsReconnectAttempt = 0
+            if !p2pReady {
+                startP2P()
+                if p2pReady { await registerCurrentDevice() }
+            }
             if p2pReady {
                 startP2PPoller()
             }
@@ -1068,6 +1089,11 @@ public final class DropDrawerStore {
                 ])
             }
         case "authorize_p2p_token":
+            if !p2pReady {
+                startP2P()
+                reRegisterLocalFilesForP2P()
+                if let wsTask { publishNodeAddress(task: wsTask, force: true) }
+            }
             guard p2pReady,
                   let dict = payload as? [String: Any],
                   let itemId = dict["item_id"] as? String,
@@ -1349,6 +1375,15 @@ public final class DropDrawerStore {
         )
 
         do {
+            if !cloudOnly, item.transferMode != "cloud_cached", !p2pReady {
+                startP2P()
+                if p2pReady {
+                    await registerCurrentDevice()
+                    guard self.api === api, !cancelToken.isCancelled else { return }
+                    reRegisterLocalFilesForP2P()
+                    if let wsTask { publishNodeAddress(task: wsTask, force: true) }
+                }
+            }
             let plan = try await api.getDownloadPlan(
                 itemId: item.id,
                 requesterDeviceId: deviceId,
@@ -1380,7 +1415,9 @@ public final class DropDrawerStore {
             guard let cloud = plan.cloud else {
                 activeTransfers.removeValue(forKey: item.id)
                 activeCancelTokens.removeValue(forKey: item.id)
-                showToast(String(localized: "来源设备离线且未缓存到云盘", bundle: Bundle.module))
+                showToast(!cloudOnly && !p2pReady && item.transferMode != "cloud_cached"
+                    ? String(localized: "本机 P2P 节点未能启动，可再次点下载重试。", bundle: Bundle.module)
+                    : String(localized: "暂时没有可用的 P2P 来源或已完成的云端副本。", bundle: Bundle.module))
                 return
             }
 

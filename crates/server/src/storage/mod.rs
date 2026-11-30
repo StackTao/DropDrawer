@@ -14,21 +14,12 @@ use protocol::StorageBackendConfig;
 
 pub type ByteStream = Pin<Box<dyn Stream<Item = Result<Bytes, anyhow::Error>> + Send + 'static>>;
 
-/// Default upper bound on temporary spool files for providers that must hash
-/// the full upload before forwarding (Quark, Baidu). Override with
-/// `DROPDRAWER_MAX_SPOOL_BYTES` if larger proxy uploads are needed.
-pub const DEFAULT_MAX_SPOOL_BYTES: u64 = 10 * 1024 * 1024 * 1024;
-
 static MAX_SPOOL_BYTES: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
 
 /// Sets the spool limit once at startup (from the environment or the env
 /// file, like every other setting).
 pub fn set_max_spool_bytes(bytes: u64) {
     let _ = MAX_SPOOL_BYTES.set(bytes);
-}
-
-fn max_spool_bytes() -> u64 {
-    MAX_SPOOL_BYTES.get().copied().unwrap_or(DEFAULT_MAX_SPOOL_BYTES)
 }
 
 /// Temporary copy of an upload for providers that must hash the whole file
@@ -50,8 +41,7 @@ impl SpoolFile {
     }
 
     /// Writes `stream` into the spool file, calling `inspect` on every chunk.
-    /// Enforces both `declared_len` (when present) and the server spool limit
-    /// so chunked or oversized bodies can never exhaust the temp directory.
+    /// Enforces the declared length and any explicitly configured spool limit.
     pub(crate) async fn fill(
         &self,
         mut stream: ByteStream,
@@ -61,8 +51,8 @@ impl SpoolFile {
         use futures_util::StreamExt;
         use tokio::io::AsyncWriteExt;
 
-        let cap = max_spool_bytes();
-        if let Some(len) = declared_len.filter(|&len| len > cap) {
+        let cap = MAX_SPOOL_BYTES.get().copied();
+        if let (Some(len), Some(cap)) = (declared_len, cap) && len > cap {
             anyhow::bail!("upload exceeds server spool limit ({len} > {cap} bytes)");
         }
 
@@ -75,7 +65,7 @@ impl SpoolFile {
         while let Some(chunk) = stream.next().await {
             let chunk = chunk?;
             total += chunk.len() as u64;
-            if total > cap {
+            if let Some(cap) = cap && total > cap {
                 anyhow::bail!("upload exceeds server spool limit ({cap} bytes)");
             }
             if declared_len.is_some_and(|len| total > len) {

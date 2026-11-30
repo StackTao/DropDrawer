@@ -13,7 +13,7 @@
 | `DROPDRAWER_LOCAL_STORAGE` | `./data/blobs` | 服务端本地盘目录。 |
 | `DROPDRAWER_LOCAL_MAX_FILE_BYTES` | 空 | 本地盘单文件上限，单位为字节。空表示未配置上限，`10485760` 表示 10 MiB。 |
 | `DROPDRAWER_LOCAL_USER_QUOTA_BYTES` | 空 | 默认每用户本地盘配额，单位为字节。空表示未配置默认配额。可在控制台设置用户上限。 |
-| `DROPDRAWER_MAX_SPOOL_BYTES` | `10737418240` | 夸克、百度上传时单个文件在系统临时目录暂存的上限，单位为字节，默认 10 GiB。超过的上传会被拒绝；需要更大的文件时调高，并为临时目录留出相应空间。 |
+| `DROPDRAWER_MAX_SPOOL_BYTES` | 留空 | 夸克、百度上传的可选暂存上限，单位为字节。默认按可用临时磁盘空间暂存；显式设置正整数可限制单个暂存文件。 |
 | `DROPDRAWER_TTL_CLEANUP_SECS` | `300` | 过期条目、云端缓存和临时 Drive 授权会话的清理间隔，单位为秒，最小为 10。 |
 | `DROPDRAWER_CORS_ORIGINS` | 空 | 允许的 API 来源，以逗号分隔。空或 `*` 允许任意来源。管理端 API 仅供同源页面使用。 |
 | `DROPDRAWER_TRUST_PROXY` | `false` | 设为 `true` 后，服务端才使用来自私有网络对端的 `X-Forwarded-For` 或 `X-Real-IP` 识别请求来源。只在后端端口仅对可信反向代理开放时开启。`X-Forwarded-For` 只取最后一项（即代理自己追加的地址），前面的项可由客户端伪造，一律忽略；没有该请求头时才读 `X-Real-IP`。代理前面还有 CDN 时，要在代理上把 CDN 传来的真实 IP 还原出来（例如 nginx `real_ip_header`），否则限流会按 CDN 节点的 IP 计算。 |
@@ -21,7 +21,7 @@
 
 客户端的「P2P 中继」设置留空时采用自动模式，优先使用登录服务器下发的中继。也可为本机填写一个 HTTPS 中继地址覆盖它，重新登录或重启后生效。本机连接首选中继持续失败时，本次运行改用公共中继，重启时会再试首选中继。浏览器外链沿用 WebRTC。
 
-宝塔生产站点可用 [独立 Iroh Compose 配置](../deploy/relay/compose.baota.yml)。将 `deploy/relay/` 放在 `/srv/dropdrawer/relay/`，为 Compose 设置 `DROPDRAWER_RELAY_CERT_DIR` 指向现有 DropDrawer 站点证书目录，并把 `dropdrawer-relay.conf` 装到该站点的 Nginx 扩展目录中。HTTPS 入口使用原站点，中继转发到 `127.0.0.1:13340`。HTTP `/generate_204` 门户探测转发到 `127.0.0.1:13341`。UDP `7842` 提供 QUIC 地址发现。中继自动重载证书文件。先确认 `https://你的站点/healthz` 和实际中继连接可用，再在 API 的 `.env` 设置 `DROPDRAWER_P2P_RELAY_URL` 为站点的 HTTPS 地址。
+宝塔生产站点可用 [独立 Iroh Compose 配置](../deploy/relay/compose.baota.yml)。将 `deploy/relay/` 放在 `/srv/dropdrawer/relay/`，为 Compose 设置 `DROPDRAWER_RELAY_CERT_DIR` 指向现有 DropDrawer 站点证书目录，并把 `dropdrawer-relay.conf` 装到该站点的 Nginx 扩展目录中。HTTPS 入口使用原站点，中继转发到 `127.0.0.1:13340`。HTTP `/generate_204` 门户探测转发到 `127.0.0.1:13341`。UDP `7842` 提供 QUIC 地址发现。中继自动重载证书文件。先确认 `https://你的站点/healthz` 和实际中继连接可用，再在 API 的 `.env` 设置 `DROPDRAWER_P2P_RELAY_URL` 为站点的 HTTPS 地址。用户在客户端保存的中继地址可覆盖此默认值，并同步到同账号设备；清空地址会恢复部署默认值。重启客户端或重新登录后，P2P 节点使用新的中继。
 
 客户端选择「跟随服务器」时，服务端采用控制台配置的默认保留期，并遵守最长保留期。未配置默认值时采用 7 天。
 

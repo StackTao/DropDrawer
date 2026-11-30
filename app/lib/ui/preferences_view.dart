@@ -293,7 +293,11 @@ class _PreferencesViewState extends State<PreferencesView> {
         ),
       );
       if (result != null && mounted) {
-        await c.setCustomP2pRelayUrl(result);
+        try {
+          await c.setCustomP2pRelayUrl(result);
+        } catch (error) {
+          c.setBanner(l10n.saveFailedColon(error));
+        }
         if (mounted) setState(() {});
       }
     });

@@ -107,6 +107,7 @@ pub fn build_router_with_cors(state: Arc<AppState>, allowed_origins: Option<&[St
             put(register_push_token).delete(delete_push_token),
         )
         .route("/api/client/config", get(client_config))
+        .route("/api/client/relay", put(set_account_relay))
         // Storage backends & built-in OAuth helpers
         .route(
             "/api/storage",

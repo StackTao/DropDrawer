@@ -434,6 +434,18 @@ class ApiClient {
     return ClientConfig.fromJson(jsonDecode(resp.body) as Map<String, dynamic>);
   }
 
+  /// Older servers only support a device-local preference.
+  Future<ClientConfig?> saveAccountRelay(String relayUrl) async {
+    final response = await http.put(
+      Uri.parse('$_cleanBase/api/client/relay'),
+      headers: _headers(),
+      body: jsonEncode({'relay_url': relayUrl}),
+    ).timeout(const Duration(seconds: 10));
+    if (response.statusCode == 404 || response.statusCode == 405) return null;
+    _check(response);
+    return ClientConfig.fromJson(jsonDecode(response.body) as Map<String, dynamic>);
+  }
+
   /// Registers this device's push token so the server can notify it while the
   /// app is in the background.
   Future<void> registerPushToken({

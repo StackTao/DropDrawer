@@ -84,6 +84,7 @@ pub fn ensure_client_version(state: &AppState, app_version: Option<&str>) -> Res
 pub fn client_config(state: &AppState, user_id: &str) -> Result<protocol::ClientConfig, PolicyError> {
     let settings = state.runtime_settings();
     let user = state.db.user_policy(user_id).map_err(internal)?;
+    let relay = state.db.account_relay(user_id).map_err(internal)?;
     let f = &settings.features;
     Ok(protocol::ClientConfig {
         server_version: env!("CARGO_PKG_VERSION").to_string(),
@@ -100,7 +101,8 @@ pub fn client_config(state: &AppState, user_id: &str) -> Result<protocol::Client
         announcement: settings.client_announcement(),
         min_client_version: settings.client_policy.min_version.clone(),
         push: state.push().map(|push| push.client_config()),
-        p2p_relay_url: state.p2p_relay_url().map(str::to_owned),
+        p2p_relay_url: relay.as_deref().filter(|s| !s.is_empty()).or(state.p2p_relay_url()).map(str::to_owned),
+        account_p2p_relay_url: relay,
     })
 }
 

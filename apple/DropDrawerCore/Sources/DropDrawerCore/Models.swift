@@ -870,6 +870,7 @@ public struct ClientConfig: Codable, Sendable, Equatable {
     /// Push services the server can deliver to; `nil` when it has none configured.
     public var push: PushClientConfig?
     public var p2pRelayUrl: String?
+    public var accountP2pRelayUrl: String?
 
     enum CodingKeys: String, CodingKey {
         case serverVersion = "server_version"
@@ -878,6 +879,7 @@ public struct ClientConfig: Codable, Sendable, Equatable {
         case minClientVersion = "min_client_version"
         case push
         case p2pRelayUrl = "p2p_relay_url"
+        case accountP2pRelayUrl = "account_p2p_relay_url"
     }
 
     public init(
@@ -903,6 +905,7 @@ public struct ClientConfig: Codable, Sendable, Equatable {
         announcement = try c.decodeIfPresent(ClientAnnouncement.self, forKey: .announcement)
         minClientVersion = try c.decodeIfPresent(String.self, forKey: .minClientVersion)
         push = try? c.decodeIfPresent(PushClientConfig.self, forKey: .push)
+        accountP2pRelayUrl = try c.decodeIfPresent(String.self, forKey: .accountP2pRelayUrl)
         p2pRelayUrl = try? c.decodeIfPresent(String.self, forKey: .p2pRelayUrl)
     }
 }

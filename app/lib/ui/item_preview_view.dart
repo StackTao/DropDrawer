@@ -191,7 +191,7 @@ class ItemPreviewView extends StatelessWidget {
                   ? l10n.p2pDirectOnly
                   : (item.cloudReady
                       ? (item.storageBackendName ?? l10n.savedToCloud)
-                      : l10n.sourceOffline)),
+                      : controller.unavailableSourceLabel(item))),
         ),
         (l10n.expires, item.expiresAt != null ? _formatDateTime(item.expiresAt!) : l10n.neverExpires),
         if (localPath != null)
@@ -536,7 +536,7 @@ class ItemPreviewView extends StatelessWidget {
                 ? l10n.p2pEndToEndOnly
                 : (item.cloudReady
                     ? (item.storageBackendName ?? l10n.savedToCloud)
-                    : l10n.sourceOffline)),
+                    : controller.unavailableSourceLabel(item))),
       ),
       (l10n.expires, item.expiresAt != null ? _formatDateTime(item.expiresAt!) : l10n.neverExpires),
       if (localPath != null) (l10n.localPath, localPath),

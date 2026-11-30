@@ -52,7 +52,7 @@ class _DrawerItemTileState extends State<_DrawerItemTile> {
             if (hasDevice) l10n.fromDevice(cleanDeviceName),
             // Text lives on the server, so it never depends on the source device.
             if (item.kind == 'file' && !c.canDownloadP2p(item) && !item.cloudReady)
-              l10n.sourceOffline,
+              c.unavailableSourceLabel(item),
           ]
         : <String>[
             formatBytes(item.size),
@@ -63,7 +63,7 @@ class _DrawerItemTileState extends State<_DrawerItemTile> {
             else if (item.cloudReady)
               item.storageBackendName ?? l10n.savedToCloud
             else
-              l10n.sourceOffline,
+              c.unavailableSourceLabel(item),
             if (hasDevice) cleanDeviceName,
           ];
     final textPreview = isMobile && item.kind == 'text'
@@ -765,7 +765,7 @@ class _PhoneItemRow extends StatelessWidget {
       if (device != null && device.isNotEmpty) l10n.fromDeviceName(device),
       // Text lives on the server, so it never depends on the source device.
       if (item.kind == 'file' && !c.canDownloadP2p(item) && !item.cloudReady)
-        l10n.sourceOffline,
+        c.unavailableSourceLabel(item),
     ];
     final textPreview =
         item.kind == 'text' ? (item.textContent ?? '').trim() : '';
