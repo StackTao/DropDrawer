@@ -5,6 +5,7 @@ import 'dart:math' as math;
 
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:mime/mime.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path/path.dart' as p;
@@ -584,6 +585,7 @@ class DropDrawerController extends ChangeNotifier {
   Future<void> authenticateWithGoogle({
     required String url,
     required bool Function() isCancelled,
+    required bool Function() canPoll,
     required void Function() onBrowserOpened,
     String? inviteCode,
   }) async {
@@ -598,15 +600,28 @@ class DropDrawerController extends ChangeNotifier {
     onBrowserOpened();
     final expires = Duration(seconds: attempt.expiresIn);
     while (!isCancelled() && clock.elapsed < expires) {
-      final session = await api.pollGoogleSignIn(
-        state: attempt.state,
-        pollKey: attempt.pollKey,
-      );
-      if (isCancelled()) return;
-      if (session != null) {
-        final (tok, profile) = session;
-        await _finishAuthentication(api, tok, profile);
-        return;
+      if (canPoll()) {
+        // Switching back from the browser can interrupt an in-flight request.
+        // Keep polling the same attempt until it expires or the user cancels.
+        (String, UserProfile)? session;
+        try {
+          session = await api.pollGoogleSignIn(
+            state: attempt.state,
+            pollKey: attempt.pollKey,
+          );
+        } catch (error) {
+          if (error is! SocketException &&
+              error is! http.ClientException &&
+              error is! TimeoutException) {
+            rethrow;
+          }
+        }
+        if (isCancelled()) return;
+        if (session != null) {
+          final (tok, profile) = session;
+          await _finishAuthentication(api, tok, profile);
+          return;
+        }
       }
       await Future<void>.delayed(const Duration(seconds: 1));
     }

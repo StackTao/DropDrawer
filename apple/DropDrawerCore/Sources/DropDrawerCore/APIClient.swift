@@ -669,6 +669,26 @@ public final class APIClient: @unchecked Sendable {
         return result
     }
 
+    func waitForGoogleSignIn(start: GoogleSignInStart) async throws -> AuthResult {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(max(30, min(start.expiresIn, 300))))
+        while ContinuousClock.now < deadline {
+            try Task.checkCancellation()
+            do {
+                if let auth = try await pollGoogleSignIn(state: start.state, pollKey: start.pollKey) {
+                    try Task.checkCancellation()
+                    return auth
+                }
+            } catch let error as URLError where [
+                .networkConnectionLost, .notConnectedToInternet, .timedOut,
+                .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed,
+            ].contains(error.code) {
+                // A dropped connection does not cancel the browser authorization.
+            }
+            try await Task.sleep(for: .seconds(1.5))
+        }
+        throw APIError.message(String(localized: "Google 登录已超时，请重试。", bundle: Bundle.module))
+    }
+
     // MARK: - Devices
 
     public func registerDevice(

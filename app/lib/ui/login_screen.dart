@@ -210,6 +210,11 @@ class _LoginScreenState extends State<LoginScreen> {
         url: _serverCtrl.text,
         inviteCode: inviteCode,
         isCancelled: () => !mounted || _cancelGoogle,
+        canPoll: () {
+          final window = widget.controller.windowService;
+          return !(window.isAndroid || window.isIOS) ||
+              WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+        },
         onBrowserOpened: () => setState(() => _waitingForGoogle = true),
       );
     } catch (e) {

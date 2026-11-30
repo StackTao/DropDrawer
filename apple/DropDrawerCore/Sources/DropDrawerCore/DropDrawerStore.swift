@@ -459,22 +459,15 @@ public final class DropDrawerStore {
         authError = nil
         defer { authLoading = false }
         let client = APIClient(baseUrl: serverUrl)
-        let deadline = Date().addingTimeInterval(TimeInterval(max(30, min(start.expiresIn, 300))))
-        while Date() < deadline && !Task.isCancelled {
-            do {
-                if let auth = try await client.pollGoogleSignIn(state: start.state, pollKey: start.pollKey) {
-                    applyAuth(client: client, auth: auth)
-                    await finishSignInSetup()
-                    return
-                }
-            } catch {
+        do {
+            let auth = try await client.waitForGoogleSignIn(start: start)
+            try Task.checkCancellation()
+            applyAuth(client: client, auth: auth)
+            await finishSignInSetup()
+        } catch {
+            if !Task.isCancelled {
                 authError = error.localizedDescription
-                return
             }
-            try? await Task.sleep(for: .seconds(1.5))
-        }
-        if authError == nil && !isLoggedIn {
-            authError = String(localized: "Google 登录已超时，请重试。", bundle: Bundle.module)
         }
     }
 

@@ -4,13 +4,22 @@ import Testing
 @testable import DropDrawerCore
 
 private final class StubURLProtocol: URLProtocol, @unchecked Sendable {
-    nonisolated(unsafe) static var handler: ((URLRequest) throws -> (HTTPURLResponse, Data))?
+    private typealias Handler = (URLRequest) throws -> (HTTPURLResponse, Data)
+    private static let handlerLock = NSLock()
+    nonisolated(unsafe) private static var handlers: [String: Handler] = [:]
+
+    static func setHandler(
+        for host: String, _ handler: ((URLRequest) throws -> (HTTPURLResponse, Data))?
+    ) {
+        handlerLock.withLock { handlers[host] = handler }
+    }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
-        guard let handler = Self.handler else {
+        let handler = Self.handlerLock.withLock { request.url?.host.flatMap { Self.handlers[$0] } }
+        guard let handler else {
             client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
             return
         }
@@ -315,7 +324,7 @@ struct DropDrawerCoreTests {
         }
         let capture = Capture()
 
-        StubURLProtocol.handler = { req in
+        StubURLProtocol.setHandler(for: "drop.example.com") { req in
             let bodyData: Data? = {
                 if let direct = req.httpBody { return direct }
                 guard let stream = req.httpBodyStream else { return nil }
@@ -361,7 +370,7 @@ struct DropDrawerCoreTests {
             """
             return (resp, Data(respJson.utf8))
         }
-        defer { StubURLProtocol.handler = nil }
+        defer { StubURLProtocol.setHandler(for: "drop.example.com", nil) }
 
         let cfg = URLSessionConfiguration.ephemeral
         cfg.protocolClasses = [StubURLProtocol.self]
@@ -374,6 +383,51 @@ struct DropDrawerCoreTests {
         #expect(capture.requestCount == 1)
         #expect(capture.planBody?["content_sha256"] as? String == expectedHash)
         #expect(capture.planBody?["size"] as? Int == payload.count)
+    }
+
+    @Test("Google sign-in polling resumes after the network connection drops")
+    func googlePollingRetriesConnectionLoss() async throws {
+        final class Requests: @unchecked Sendable {
+            private let lock = NSLock()
+            private var count = 0
+
+            func increment() -> Int {
+                lock.withLock {
+                    count += 1
+                    return count
+                }
+            }
+        }
+
+        let requests = Requests()
+        let host = "google-auth.example.com"
+        StubURLProtocol.setHandler(for: host) { req in
+            #expect(req.httpMethod == "POST")
+            #expect(req.url?.path == "/api/auth/google/poll")
+            let attempt = requests.increment()
+            if attempt == 1 { throw URLError(.networkConnectionLost) }
+            let response = try #require(HTTPURLResponse(
+                url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil
+            ))
+            let body = #"{"token":"fixture-session","user":{"id":"u1","username":"test"}}"#
+            return (response, Data(body.utf8))
+        }
+        defer { StubURLProtocol.setHandler(for: host, nil) }
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.protocolClasses = [StubURLProtocol.self]
+        let session = URLSession(configuration: cfg)
+        defer { session.invalidateAndCancel() }
+        let api = APIClient(baseUrl: "https://\(host)", session: session)
+        let start = GoogleSignInStart(
+            url: URL(string: "https://accounts.google.com")!,
+            state: "fixture-state",
+            pollKey: "fixture-key",
+            expiresIn: 300
+        )
+        let auth = try await api.waitForGoogleSignIn(start: start)
+        #expect(auth.token == "fixture-session")
+        #expect(auth.user.id == "u1")
+        #expect(api.token == auth.token)
     }
 
     @Test("AuthPublicConfig decodes registration mode, email rules, and enabled providers")
