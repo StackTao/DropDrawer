@@ -262,7 +262,6 @@ DrawerWindow::DrawerWindow(GtkApplication* application, GtkWindow* window,
   RegisterShortcut();
   AddTray();
   UpdateTaskbarHint();
-  linux_update_cleanup();
   if (tray_added_) {
     // FlView turns the window's close button into an app-exit request (and
     // stops the signal). With a tray icon, closing hides the window instead,

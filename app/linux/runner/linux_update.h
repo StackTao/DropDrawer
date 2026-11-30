@@ -10,9 +10,8 @@
 //
 // - AppImage (APPIMAGE is set): the new .AppImage replaces the running one
 //   (atomic rename in its folder).
-// - Folder install (install.sh, ~/.local/share/dropdrawer): the .tar.gz is
-//   unpacked next to the app folder and swapped in; the old folder is removed
-//   on the next start.
+// - Folder install (install.sh, ~/.local/lib/dropdrawer): the .tar.gz is
+//   unpacked next to the app folder and atomically exchanged with the program folder.
 //
 // Either way DropDrawer then quits and starts again from the new files once
 // this process is gone (it runs as a single instance).
@@ -21,8 +20,5 @@
 // "unavailable".
 std::string linux_update_install(const std::string& package,
                                  GApplication* application);
-
-// Removes what an earlier folder update left behind.
-void linux_update_cleanup();
 
 #endif  // RUNNER_LINUX_UPDATE_H_

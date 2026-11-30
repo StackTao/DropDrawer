@@ -2,6 +2,7 @@
 
 #include <ftw.h>
 #include <glib/gstdio.h>
+#include <fcntl.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -11,8 +12,6 @@
 
 namespace {
 
-// <app folder>.old-<seconds>: the folder an update replaced.
-constexpr char kOldInfix[] = ".old-";
 // Where a folder update unpacks, next to the app folder.
 constexpr char kStagingPrefix[] = ".dropdrawer-update-";
 // Gives Dart time to receive "installing" before the app quits.
@@ -160,29 +159,33 @@ std::string InstallBundle(const std::string& package, GApplication* application)
     return "unavailable";
   }
 
-  g_autofree gchar* stamp =
-      g_strdup_printf("%" G_GINT64_FORMAT, g_get_real_time() / G_USEC_PER_SEC);
-  const std::string old = bundle + kOldInfix + stamp;
-  if (g_rename(bundle.c_str(), old.c_str()) != 0) {
+  // The old installer's XDG directory can contain credentials, the node
+  // identity and user files. Never rotate that directory, even when empty.
+  const std::string legacy = std::string(g_get_user_data_dir()) + "/dropdrawer";
+  g_autofree gchar* legacy_path = realpath(legacy.c_str(), nullptr);
+  g_autoptr(GDir) contents = g_dir_open(bundle.c_str(), 0, nullptr);
+  if (bundle == legacy || (legacy_path != nullptr && bundle == legacy_path) ||
+      contents == nullptr) {
     RemoveTree(staging);
     return "not_writable";
   }
-  if (g_rename(replacement.c_str(), bundle.c_str()) != 0) {
-    g_rename(old.c_str(), bundle.c_str());
+  while (const gchar* entry = g_dir_read_name(contents)) {
+    if (!g_str_equal(entry, "dropdrawer") && !g_str_equal(entry, "lib") &&
+        !g_str_equal(entry, "data")) {
+      RemoveTree(staging);
+      return "not_writable";
+    }
+  }
+  // One atomic exchange leaves the old program at our exact staging path.
+  // A failed exchange leaves the running installation intact.
+  if (renameat2(AT_FDCWD, replacement.c_str(), AT_FDCWD, bundle.c_str(),
+                RENAME_EXCHANGE) != 0) {
     RemoveTree(staging);
-    return "unavailable";
+    return "not_writable";
   }
   RemoveTree(staging);
   return RelaunchAfterExit(bundle + "/dropdrawer", application) ? "installing"
-                                                                : "unavailable";
-}
-
-bool AllDigits(const char* text) {
-  if (text == nullptr || *text == '\0') return false;
-  for (const char* c = text; *c != '\0'; ++c) {
-    if (!g_ascii_isdigit(*c)) return false;
-  }
-  return true;
+                                                               : "unavailable";
 }
 
 }  // namespace
@@ -198,40 +201,4 @@ std::string linux_update_install(const std::string& package,
     return InstallBundle(package, application);
   }
   return "unavailable";
-}
-
-void linux_update_cleanup() {
-  const gchar* appimage = g_getenv("APPIMAGE");
-  if (appimage != nullptr && g_path_is_absolute(appimage)) {
-    // A copy left behind by an update that failed half way.
-    const std::string dir = Dirname(appimage);
-    const std::string prefix = "." + Basename(appimage) + ".update-";
-    g_autoptr(GDir) entries = g_dir_open(dir.c_str(), 0, nullptr);
-    if (entries == nullptr) return;
-    while (const gchar* entry = g_dir_read_name(entries)) {
-      if (g_str_has_prefix(entry, prefix.c_str())) {
-        g_unlink((dir + "/" + entry).c_str());
-      }
-    }
-    return;
-  }
-
-  const std::string exe = ExecutablePath();
-  if (exe.empty()) return;
-  const std::string bundle = Dirname(exe);
-  const std::string parent = Dirname(bundle);
-  if (!Writable(parent)) return;
-  const std::string old_prefix = Basename(bundle) + kOldInfix;
-  g_autoptr(GDir) entries = g_dir_open(parent.c_str(), 0, nullptr);
-  if (entries == nullptr) return;
-  std::vector<std::string> stale;
-  while (const gchar* entry = g_dir_read_name(entries)) {
-    // Only exact leftovers: "<app folder>.old-<digits>" and the staging folders.
-    if ((g_str_has_prefix(entry, old_prefix.c_str()) &&
-         AllDigits(entry + old_prefix.size())) ||
-        g_str_has_prefix(entry, kStagingPrefix)) {
-      stale.push_back(parent + "/" + entry);
-    }
-  }
-  for (const auto& path : stale) RemoveTree(path);
 }

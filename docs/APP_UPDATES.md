@@ -26,6 +26,10 @@ Only **release builds** take part. A release build embeds its tag with `--dart-d
 
 4. Create a public, non-draft GitHub release for the tag and attach the assets under exactly these names. GitHub records each asset's SHA-256 digest, which clients check after downloading. Assets without a digest are ignored.
 
+### Upgrading a Linux preview installation
+
+Run the new tarball's `install.sh` once when upgrading from the preview that installed the executable in `$XDG_DATA_HOME/dropdrawer` (normally `~/.local/share/dropdrawer`). Do this before using the old preview's built-in updater. The installer puts the program in `~/.local/lib/dropdrawer` and leaves preferences, node keys and shared files at their original paths. Subsequent releases can update in the app.
+
 ### Android distribution key
 
 Set these repository Actions secrets for tagged Android builds:

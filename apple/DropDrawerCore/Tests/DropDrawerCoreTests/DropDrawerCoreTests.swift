@@ -640,22 +640,23 @@ struct DropDrawerCoreTests {
         #expect(waiting.progressSummary == nil)
     }
 
-    @Test("WebSocket item_added from this device clears matching pendingDrop")
+    @Test("A delayed item_added leaves the next same-named import pending")
     @MainActor
-    func wsItemAddedClearsMatchingPendingDrop() {
+    func wsItemAddedPreservesOtherPendingDrop() {
         let suite = "test.pending-dedup.\(UUID().uuidString)"
         let storage = SessionStorage(suiteName: suite, keychainService: suite)
         storage.deviceId = "dev-self"
         defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
 
         let store = DropDrawerStore(storage: storage)
-        store.pendingDrops = [PendingDrop(name: "clip.mp4")]
+        let next = PendingDrop(name: "clip.mp4")
+        store.pendingDrops = [next]
 
         store.handleWSMessage("""
         {"type": "item_added", "payload": {"id": "i-clip", "user_id": "u1", "owner_device_id": "dev-self", "owner_online": true, "kind": "file", "name": "clip.mp4", "size": 1024, "transfer_mode": "hybrid", "cloud_ready": false, "created_at": "2026-11-29T00:00:00Z"}}
         """)
 
-        #expect(store.pendingDrops.isEmpty)
+        #expect(store.pendingDrops == [next])
         #expect(store.items.map(\.id) == ["i-clip"])
     }
 }

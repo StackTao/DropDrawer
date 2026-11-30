@@ -17,7 +17,7 @@ enum LinuxInstall {
   appImage,
 
   /// The unpacked tarball in a folder of the user's own (`install.sh` puts it
-  /// in ~/.local/share/dropdrawer): swapped for the new tarball's folder.
+  /// in ~/.local/lib/dropdrawer): swapped for the new tarball's folder.
   bundle,
 
   /// Anywhere else (a system package, a read-only location): no in-app update.
@@ -189,7 +189,7 @@ class AppUpdateService {
 
   AppUpdateService({http.Client? client, Future<Directory> Function()? tempDir})
       : _http = client ?? http.Client(),
-        _tempDir = tempDir ?? getTemporaryDirectory;
+        _tempDir = tempDir ?? (Platform.isLinux ? getApplicationCacheDirectory : getTemporaryDirectory);
 
   void close() => _http.close();
 

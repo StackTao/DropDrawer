@@ -1065,14 +1065,7 @@ public final class DropDrawerStore: ObservableObject {
             else { return }
             items.removeAll { $0.id == item.id }
             items.insert(item, at: 0)
-            // The event carries no link to the placeholder, only the name. With
-            // two same-named files in flight the wrong row could go, so leave
-            // that case to `addFiles`, which removes its own row by id.
-            if item.ownerDeviceId == deviceId,
-               pendingDrops.filter({ $0.name == item.name }).count == 1,
-               let pendingIdx = pendingDrops.firstIndex(where: { $0.name == item.name }) {
-                pendingDrops.remove(at: pendingIdx)
-            }
+            // Only addFiles knows which local placeholder this request owns.
         case "item_updated":
             guard let payload,
                   let pData = try? JSONSerialization.data(withJSONObject: payload),

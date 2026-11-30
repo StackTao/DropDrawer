@@ -245,7 +245,7 @@ class DrawerWindowService {
     final normalized = count < 0 ? 0 : count;
     if (normalized == _lastActiveTransferCount) return;
     _lastActiveTransferCount = normalized;
-    if (!supportsEdgeDrawer) return;
+    if (!hasDesktopChannel) return;
     try {
       await _channel.invokeMethod('setActiveTransferCount', {'count': normalized});
     } catch (_) {}

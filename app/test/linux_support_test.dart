@@ -4,6 +4,7 @@ import 'package:dropdrawer_app/services/app_update_service.dart';
 import 'package:dropdrawer_app/services/drawer_window_service.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 
 /// A Linux desktop without X11: the native runner answers the desktop
 /// channel, but there is no edge drawer.
@@ -26,9 +27,11 @@ void main() {
 
   test('Linux uses Ctrl shortcuts and the desktop channel, but no edge drawer calls', () async {
     final calls = <String>[];
+    final counts = <int>[];
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(channel, (call) async {
       calls.add(call.method);
+      if (call.method == 'setActiveTransferCount') counts.add(call.arguments['count'] as int);
       return switch (call.method) {
         'copyFilesToClipboard' || 'copyFileToClipboard' || 'setLaunchAtLogin' => true,
         'getSystemSettings' => {'launchAtLogin': true},
@@ -53,15 +56,20 @@ void main() {
     // Edge drawer, hotkey and dock calls stay macOS / Windows only.
     await window.setHotkeyEnabled(false);
     await window.setShowDockIcon(true);
+    await window.setActiveTransferCount(2);
+    await window.setActiveTransferCount(0);
     await window.expandDrawer();
     await window.setWindowsBackdrop(false);
 
+    expect(counts, [2, 0]);
     expect(calls, [
       'revealInFinder',
       'copyFileToClipboard',
       'copyFilesToClipboard',
       'getSystemSettings',
       'setLaunchAtLogin',
+      'setActiveTransferCount',
+      'setActiveTransferCount',
     ]);
   });
 
@@ -86,6 +94,26 @@ void main() {
   group('Linux updates', () {
     tearDown(() => LinuxInstall.debugOverride = null);
 
+    test('installer cleanup uses the per-user cache on Linux', () async {
+      final root = await Directory.systemTemp.createTemp('dropdrawer-update-test');
+      final paths = _UpdatePaths(root.path);
+      final original = PathProviderPlatform.instance;
+      PathProviderPlatform.instance = paths;
+      final service = AppUpdateService();
+      addTearDown(() async {
+        service.close();
+        PathProviderPlatform.instance = original;
+        await root.delete(recursive: true);
+      });
+      final shared = Directory('${paths.temp}/${AppUpdateService.cacheFolder}');
+      final owned = Directory('${paths.cache}/${AppUpdateService.cacheFolder}');
+      await shared.create(recursive: true);
+      await owned.create(recursive: true);
+      await service.clearDownloads();
+      expect(await shared.exists(), Platform.isLinux);
+      expect(await owned.exists(), !Platform.isLinux);
+    });
+
     test('an AppImage updates from the AppImage asset', () {
       expect(
         LinuxInstall.detect(
@@ -103,7 +131,7 @@ void main() {
     test('a folder install in the home folder updates from the tarball', () async {
       final home = await Directory.systemTemp.createTemp('dd_home');
       addTearDown(() => home.delete(recursive: true));
-      final app = Directory('${home.path}/.local/share/dropdrawer');
+      final app = Directory('${home.path}/.local/lib/dropdrawer');
       await Directory('${app.path}/data').create(recursive: true);
       await File('${app.path}/data/icudtl.dat').writeAsString('icu');
       expect(
@@ -180,4 +208,17 @@ class _MacWindow extends DrawerWindowService {
   bool get isAndroid => false;
   @override
   bool get supportsEdgeDrawer => true;
+}
+
+class _UpdatePaths extends PathProviderPlatform {
+  final String root;
+  _UpdatePaths(this.root);
+
+  String get temp => '$root/shared-tmp';
+  String get cache => '$root/user-cache';
+
+  @override
+  Future<String?> getTemporaryPath() async => temp;
+  @override
+  Future<String?> getApplicationCachePath() async => cache;
 }
