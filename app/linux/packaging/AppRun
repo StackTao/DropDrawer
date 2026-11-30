@@ -1,0 +1,5 @@
+#!/bin/sh
+# AppImage entry point: the Flutter bundle lives in usr/lib/dropdrawer and
+# finds its data/ and lib/ next to the executable.
+HERE="$(dirname "$(readlink -f "$0")")"
+exec "$HERE/usr/lib/dropdrawer/dropdrawer" "$@"

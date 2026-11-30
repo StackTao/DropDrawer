@@ -1,9 +1,12 @@
+import 'dart:io';
+
+import 'package:dropdrawer_app/services/app_update_service.dart';
 import 'package:dropdrawer_app/services/drawer_window_service.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// A Linux desktop: the native runner answers the desktop channel, but there
-/// is no edge drawer, global hotkey or dock icon yet.
+/// A Linux desktop without X11: the native runner answers the desktop
+/// channel, but there is no edge drawer.
 class _LinuxWindow extends DrawerWindowService {
   @override
   bool get isLinux => true;
@@ -78,6 +81,73 @@ void main() {
     expect(window.supportsEdgeDrawer, isTrue);
     expect(window.isWindowsLike, isTrue);
     expect(window.hotkeyEngine, 'xgrabkey');
+  });
+
+  group('Linux updates', () {
+    tearDown(() => LinuxInstall.debugOverride = null);
+
+    test('an AppImage updates from the AppImage asset', () {
+      expect(
+        LinuxInstall.detect(
+          environment: {'APPIMAGE': '/home/a/Apps/DropDrawer.AppImage', 'HOME': '/home/a'},
+          executable: '/tmp/.mount_DropDr/usr/lib/dropdrawer/dropdrawer',
+        ),
+        LinuxInstall.appImage,
+      );
+      LinuxInstall.debugOverride = LinuxInstall.appImage;
+      expect(UpdatePlatform.linuxX64.assetNames, ['DropDrawer-Linux-x64.AppImage']);
+      expect(UpdatePlatform.linuxArm64.assetNames, ['DropDrawer-Linux-arm64.AppImage']);
+      expect(UpdatePlatform.linuxX64.isDesktop, isTrue);
+    });
+
+    test('a folder install in the home folder updates from the tarball', () async {
+      final home = await Directory.systemTemp.createTemp('dd_home');
+      addTearDown(() => home.delete(recursive: true));
+      final app = Directory('${home.path}/.local/share/dropdrawer');
+      await Directory('${app.path}/data').create(recursive: true);
+      await File('${app.path}/data/icudtl.dat').writeAsString('icu');
+      expect(
+        LinuxInstall.detect(
+          environment: {'HOME': home.path},
+          executable: '${app.path}/dropdrawer',
+        ),
+        LinuxInstall.bundle,
+      );
+      // Not a Flutter bundle, or outside the home folder: no in-app update.
+      expect(
+        LinuxInstall.detect(
+          environment: {'HOME': home.path},
+          executable: '${home.path}/elsewhere/dropdrawer',
+        ),
+        LinuxInstall.none,
+      );
+      expect(
+        LinuxInstall.detect(
+          environment: {'HOME': home.path},
+          executable: '/opt/dropdrawer/dropdrawer',
+        ),
+        LinuxInstall.none,
+      );
+      LinuxInstall.debugOverride = LinuxInstall.bundle;
+      expect(UpdatePlatform.linuxX64.assetNames, ['DropDrawer-Linux-x64.tar.gz']);
+      LinuxInstall.debugOverride = LinuxInstall.none;
+      expect(UpdatePlatform.linuxX64.assetNames, isEmpty);
+    });
+
+    test('Linux sends installUpdate and the manual fallback to the runner', () async {
+      final calls = <String>[];
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call.method);
+        return call.method == 'installUpdate' ? 'installing' : 'opened';
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final window = _LinuxWindow();
+      expect(await window.installUpdate('/tmp/DropDrawer-Linux-x64.AppImage'),
+          UpdateInstallResult.installing);
+      expect(await window.openUpdatePackage('/tmp/DropDrawer-Linux-x64.AppImage'), isTrue);
+      expect(calls, ['installUpdate', 'openUpdatePackage']);
+    });
   });
 
   test('macOS keeps the Command shortcut label', () {

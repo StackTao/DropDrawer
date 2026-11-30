@@ -76,6 +76,14 @@ jobs:
           DROPDRAWER_RELEASE_TAG: ${{ inputs.release_tag }}
         run: scripts/build_linux_release.sh
 
+      - name: Check the AppImage
+        run: |
+          appimage=dist/DropDrawer-Linux-x64.AppImage
+          test -x "$appimage"
+          # ELF with the AppImage type 2 magic at offset 8.
+          test "$(head -c 4 "$appimage" | tail -c 3)" = ELF
+          test "$(od -An -tx1 -j8 -N3 "$appimage" | tr -d ' ')" = 414902
+
       - name: Check the bundled P2P engine
         run: |
           lib=app/build/linux/x64/release/bundle/lib/libdropdrawer_p2p.so
@@ -99,5 +107,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: DropDrawer-Linux-x64
-          path: dist/DropDrawer-Linux-x64.tar.gz
+          path: |
+            dist/DropDrawer-Linux-x64.AppImage
+            dist/DropDrawer-Linux-x64.tar.gz
           if-no-files-found: error

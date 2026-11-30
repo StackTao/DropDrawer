@@ -11,11 +11,11 @@
   - Rust P2P 核心（`crates/p2p-core`：`iroh` QUIC、断点续传、BLAKE3、实时路径、中继打洞重试、送达回执、双向取消）
   - Flutter **macOS 桌面端**（原生贴边抽屉、展开态/折叠态可拖拽停靠、`NSMenu`、`CGEventTap` 全局热键、签名与 DMG 打包）
   - Flutter **Windows 桌面端**（Win32 贴边抽屉、展开态/折叠态可拖拽停靠、托盘单实例、Inno Setup 覆盖升级/卸载清理、GitHub Actions 端到端烟测）
-  - Flutter **Linux 桌面端（预览）**：GTK 3（`app/linux`，单实例），X11（含 XWayland）下与 Windows 相同的贴边抽屉（XShape 隐藏 / 圆角、XFixes 监听 `XdndSelection` 弹出拖拽引导、`XGrabKey` 全局热键）、托盘（运行时 `dlopen` libayatana-appindicator）、关闭进托盘、`--background` 开机自启；文件管理器定位、剪贴板文件读写；`scripts/build_linux_release.sh` 打包 `DropDrawer-Linux-x64.tar.gz`（含 `install.sh`），`linux-desktop.yml` 编译并做启动烟测。暂无软件内更新
+  - Flutter **Linux 桌面端（预览）**：GTK 3（`app/linux`，单实例），X11（含 XWayland）下与 Windows 相同的贴边抽屉（XShape 隐藏 / 圆角、XFixes 监听 `XdndSelection` 弹出拖拽引导、`XGrabKey` 全局热键）、托盘（运行时 `dlopen` libayatana-appindicator）、关闭进托盘、`--background` 开机自启；文件管理器定位、剪贴板文件读写；`scripts/build_linux_release.sh` 打包 `DropDrawer-Linux-<arch>.AppImage` 与 `.tar.gz`（含 `install.sh`；AppImage 工具按 SHA-256 固定版本下载），`linux-desktop.yml` 编译并做启动烟测；AppImage 与家目录文件夹安装支持软件内更新
   - Flutter **桌面端（macOS / Windows）与 Android 移动端**：macOS/Windows 原生贴边抽屉、展开态/折叠态可拖拽停靠、托盘与安装包；Android 触控 UI（Material 3）、`ACTION_SEND` + `FileProvider` + `MediaStore` + `android-apk.yml` CI
   - **原生 Swift / SwiftUI iOS 客户端（`apple/`）**：`DropDrawerCore`（REST / WebSocket / `DropDrawerP2P.xcframework` / Keychain + App Group 存储）、`DropDrawerIOS`（iOS 16.2+/26 Liquid Glass 原生导航、QuickLook、相册流式导入、降采样缩略图缓存、本地缓存清理）与 `DropDrawerShareExtension`（`group.com.dropdrawer.shared`），由 `apple/project.yml` + `scripts/build_apple_p2p.sh` 构建
 - **后续增强方向**：
-  - Linux：AppImage 打包与软件内更新；Wayland 原生会话下的全局热键（XDG GlobalShortcuts 门户）。
+  - Linux：Wayland 原生会话下的全局热键（XDG GlobalShortcuts 门户）。
   - iOS 真机 Apple Developer App Group 签名 / TestFlight 与 Android 正式 Release 签名密钥配置。
 
 ---
@@ -64,7 +64,7 @@
 
 17. **界面配色只用 `MacPalette`，且它不是常量**：手机端跟随系统浅色/深色（`MacPalette.use` + `main.dart` 全量重建），桌面端固定深色（macOS 窗口强制 `darkAqua`）。`MacPalette.*` 是运行时 getter，不能放进 `const` 表达式或参数默认值；不要新增 `Colors.white/black.withValues(...)` 或深色十六进制字面量，改用 `MacPalette.fill()`（中性叠加）、`shade()`（凹陷区域）、`group()`（分组面板）、`background`、`onTextPrimary` 等语义色。Material 3 的分隔线和描边颜色取自 `colorScheme.outlineVariant` / `outline`，不是 `dividerColor`。
 18. **Windows 毛玻璃需要 DWM 确认后才半透明**：`ApplyBackdrop()` 用 `DWMWA_SYSTEMBACKDROP_TYPE`（常规窗口 Mica、边缘抽屉 Acrylic，Windows 11 22H2+）并 `DwmExtendFrameIntoClientArea`；只有原生回报 `backdrop: true` 时 Flutter 才画半透明底色，否则保持不透明 `#202020`。偏好设置里可关闭（注册表 `Backdrop`）。
-19. **应用内更新只给打了发布标签的构建**：`DROPDRAWER_RELEASE_TAG` 必须与 `app/pubspec.yaml` 版本一致（`scripts/check_release_tag.sh`，macOS 打包脚本和两个 CI 工作流都会调用）；未打标签的构建是开发版，不检查更新。原生安装入口 `installUpdate` 需同步 `drawer_window_service.dart`、`MainFlutterWindow.swift`（挂载 DMG、校验新包满足当前应用的指定签名要求后退出替换并重启）、`drawer_files.cpp`（`/SILENT /UPDATE=1` 运行安装器，`DropDrawer.iss` 据此重启应用）与 `MainActivity.kt`（比对签名证书）。macOS 发布版必须始终用同一张证书签名，不要给 Windows 更新包加 Mark-of-the-Web。
+19. **应用内更新只给打了发布标签的构建**：`DROPDRAWER_RELEASE_TAG` 必须与 `app/pubspec.yaml` 版本一致（`scripts/check_release_tag.sh`，macOS 打包脚本和两个 CI 工作流都会调用）；未打标签的构建是开发版，不检查更新。原生安装入口 `installUpdate` 需同步 `drawer_window_service.dart`、`MainFlutterWindow.swift`（挂载 DMG、校验新包满足当前应用的指定签名要求后退出替换并重启）、`drawer_files.cpp`（`/SILENT /UPDATE=1` 运行安装器，`DropDrawer.iss` 据此重启应用）、`linux_update.cc`（AppImage 原子替换自身；`install.sh` 装在家目录下的文件夹解压新 tarball 后整体换入，旧文件夹下次启动删除；都在本进程退出后再启动新版，因为是单实例）与 `MainActivity.kt`（比对签名证书）。Linux 的安装方式由 `LinuxInstall` 在 Dart 里判断，决定下载 `.AppImage` 还是 `.tar.gz`，其它安装方式不提供软件内更新。macOS 发布版必须始终用同一张证书签名，不要给 Windows 更新包加 Mark-of-the-Web。
 20. **macOS Release 构建要点**：
     - 使用 `./scripts/build_macos_release.sh`（已处理 `ARCHS=arm64`、`super_native_extensions` 预编译 `CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_PANIC=unwind` 与 Apple Development 证书签名，避免 TCC 辅助功能权限重建后失效）。
     - 若更改过项目目录路径，需先清理 `app/build/macos` 避免 Xcode stale file 报错。

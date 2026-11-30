@@ -487,13 +487,11 @@ class DrawerWindowService {
   }
 
   /// Installs a verified update package: macOS replaces the app bundle and
-  /// relaunches, Windows runs the installer silently and relaunches, Android
-  /// opens the system installer.
+  /// relaunches, Windows runs the installer silently and relaunches, Linux
+  /// replaces the AppImage or the app folder and relaunches, Android opens the
+  /// system installer.
   Future<UpdateInstallResult> installUpdate(String path) async {
-    // Linux builds do not update themselves yet.
-    if (isLinux || (!isAndroid && !supportsEdgeDrawer)) {
-      return UpdateInstallResult.unavailable;
-    }
+    if (!isAndroid && !hasDesktopChannel) return UpdateInstallResult.unavailable;
     final channel = isAndroid ? _mobileChannel : _channel;
     final result = await channel.invokeMethod<String>(
       'installUpdate',
@@ -509,9 +507,11 @@ class DrawerWindowService {
     };
   }
 
-  /// macOS: opens a downloaded disk image in Finder for a manual install.
+  /// Manual install fallback: macOS opens the downloaded disk image, Linux
+  /// shows the downloaded file in the file manager.
   Future<bool> openUpdatePackage(String path) async {
-    if (!supportsEdgeDrawer || isWindows || isLinux) return false;
+    // macOS opens the disk image; Linux shows the downloaded file.
+    if (!hasDesktopChannel || isWindows) return false;
     final result = await _channel.invokeMethod<String>(
       'openUpdatePackage',
       {'path': path},

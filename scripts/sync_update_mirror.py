@@ -22,6 +22,7 @@ ASSET_NAMES = frozenset({
     "DropDrawer-Windows-x64-Setup.exe",
     "DropDrawer-Android-arm64.apk",
     "DropDrawer-Android-universal.apk",
+    "DropDrawer-Linux-x64.AppImage",
     "DropDrawer-Linux-x64.tar.gz",
     "DropDrawer-iOS-native-arm64-unsigned.ipa",
     "SHA256SUMS.txt",

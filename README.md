@@ -94,11 +94,11 @@ The iPhone drawer offers quick access to files, photos, and the clipboard. Synce
 | --- | --- |
 | macOS (Apple silicon) | Run the [macOS packaging script](scripts/build_macos_release.sh) to create `dist/DropDrawer-macOS.dmg`. Open the DMG and drag DropDrawer to Applications. |
 | Windows (x64) | Download the `DropDrawer-Windows-x64` artifact from a successful [Windows installer](https://github.com/StackTao/DropDrawer/actions/workflows/windows-installer.yml) run. Unzip it and run the installer. |
-| Linux (x64, preview) | Download the `DropDrawer-Linux-x64` artifact from a successful [Linux desktop](https://github.com/StackTao/DropDrawer/actions/workflows/linux-desktop.yml) run, unpack it, and run `./install.sh`. On X11 (and XWayland) it has the same edge drawer, global shortcut, and tray icon as Windows; in-app updates are not available on Linux yet. |
+| Linux (x64, preview) | Download the `DropDrawer-Linux-x64` artifact from a successful [Linux desktop](https://github.com/StackTao/DropDrawer/actions/workflows/linux-desktop.yml) run. Run the `.AppImage` directly, or unpack the `.tar.gz` and run `./install.sh`. On X11 (and XWayland) it has the same edge drawer, global shortcut, and tray icon as Windows. |
 | Android | Download the `DropDrawer-Android-APK` artifact from a successful [Android APK](https://github.com/StackTao/DropDrawer/actions/workflows/android-apk.yml) run. Unzip it and install the appropriate APK. |
 | iOS 16.2+ | [Build from source](#build-from-source) on macOS with native SwiftUI (`apple/`) and Xcode. Installing on a physical device requires code signing. |
 
-Release builds of DropDrawer check for updates once a day and update with one click; on macOS and Windows the app relaunches as the new version. See the [app update guide](docs/APP_UPDATES.md) for platform details and release packaging.
+Release builds of DropDrawer check for updates once a day and update with one click; on macOS, Windows, and Linux the app relaunches as the new version. See the [app update guide](docs/APP_UPDATES.md) for platform details and release packaging.
 
 Windows, Android, and Linux build artifacts are kept for 30 days. Repository members with the required permissions can run the workflows manually to generate fresh installers.
 
@@ -158,7 +158,7 @@ cargo build --release -p p2p-core
 (cd app && flutter pub get --enforce-lockfile && flutter run -d linux)
 ```
 
-Run `./scripts/build_linux_release.sh` to create `dist/DropDrawer-Linux-x64.tar.gz`.
+Run `./scripts/build_linux_release.sh` to create `dist/DropDrawer-Linux-<arch>.AppImage` and `.tar.gz`.
 
 ### iOS (Native SwiftUI)
 

@@ -7,6 +7,7 @@
 #include <cstdint>
 
 #include "desktop_files.h"
+#include "linux_update.h"
 
 // X11 headers come last: they #define names such as None, Status and Bool.
 #include <gdk/gdkx.h>
@@ -261,6 +262,7 @@ DrawerWindow::DrawerWindow(GtkApplication* application, GtkWindow* window,
   RegisterShortcut();
   AddTray();
   UpdateTaskbarHint();
+  linux_update_cleanup();
   if (tray_added_) {
     // FlView turns the window's close button into an app-exit request (and
     // stops the signal). With a tray icon, closing hides the window instead,
@@ -368,6 +370,14 @@ void DrawerWindow::HandleCall(FlMethodCall* call) {
     return;  // Answered by FinishRecording.
   } else if (method == "cancelHotkeyRecording") {
     FinishRecording(false, false);
+  } else if (method == "installUpdate") {
+    const std::string outcome = linux_update_install(
+        ArgString(args, "path"), G_APPLICATION(application_));
+    result = fl_value_new_string(outcome.c_str());
+  } else if (method == "openUpdatePackage") {
+    // No installer to open on Linux: show the downloaded file instead.
+    g_object_unref(desktop_files_handle("revealInFinder", args));
+    result = fl_value_new_string("opened");
   } else if (method == "setLaunchAtLogin") {
     const bool ok = desktop_set_launch_at_login(ArgBool(args, "enabled"));
     NotifyState();
