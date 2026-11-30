@@ -185,7 +185,42 @@ section { position: relative; padding-block: clamp(84px, 9.5vw, 136px); }
 .nav-gh { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 10px; border-radius: 8px; font-size: 13px; font-weight: 500; color: rgba(255, 255, 255, 0.68); transition: color 0.16s; }
 .nav-gh:hover { color: #fff; }
 .nav-lang { background: none; border: 0; font-family: inherit; cursor: pointer; }
-@media (max-width: 780px) { .nav-links { display: none; } .nav-right { margin-left: auto; } .nav-gh span { display: none; } }
+#nav-dl-ico:empty { display: none; }
+/* Narrow screens: the section links move into a menu under the bar. */
+.nav-menu-btn { display: none; width: 38px; height: 38px; padding: 0; border: 0; border-radius: 9px; background: rgba(255, 255, 255, 0.06); color: #fff; cursor: pointer; place-items: center; }
+.nav-menu-btn svg path { transition: transform 0.2s, opacity 0.2s; transform-origin: center; }
+.nav-menu-btn[aria-expanded="true"] .nm-top { transform: translateY(5px) rotate(45deg); }
+.nav-menu-btn[aria-expanded="true"] .nm-mid { opacity: 0; }
+.nav-menu-btn[aria-expanded="true"] .nm-bot { transform: translateY(-5px) rotate(-45deg); }
+.nav-menu {
+  pointer-events: auto;
+  max-width: 1060px;
+  margin: 8px auto 0;
+  padding: 8px;
+  border-radius: 14px;
+  display: grid;
+  gap: 2px;
+  background: rgba(11, 12, 16, 0.94);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.105), 0 0 0 1px rgba(255, 255, 255, 0.075), 0 24px 48px -16px rgba(0, 0, 0, 0.95);
+  animation: menu-in 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes menu-in { from { opacity: 0; transform: translateY(-6px); } }
+.nav-menu a, .nav-menu button { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 0 14px; border: 0; border-radius: 9px; background: none; font: 500 15px/1 var(--font-sans); color: rgba(255, 255, 255, 0.82); text-align: left; cursor: pointer; }
+.nav-menu a:active, .nav-menu button:active { background: rgba(255, 255, 255, 0.07); }
+.nav-menu-extra { display: flex; gap: 4px; margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--line); }
+.nav-menu-extra > * { flex: 1; color: rgba(255, 255, 255, 0.62) !important; font-size: 14px !important; }
+@media (max-width: 780px) {
+  .nav { gap: 8px; padding: 0 8px 0 14px; }
+  .nav-links { display: none; }
+  .nav-right { margin-left: auto; gap: 6px; }
+  .nav-gh span { display: none; }
+  .nav-menu-btn { display: grid; }
+}
+@media (min-width: 781px) { .nav-menu { display: none !important; } }
+/* The language switch and GitHub link live in the menu on small phones. */
+@media (max-width: 440px) { .nav-right > .nav-gh { display: none; } }
 
 /* =========================================================
    SECTION 1: FULL-SCREEN HERO WITH ORIGINAL VERTICAL FLUTED GLASS SHADER
@@ -364,7 +399,7 @@ html[lang="en"] .hero-sub { max-width: 600px; }
 .finder-toolbar { height: 34px; padding: 0 12px; display: flex; align-items: center; gap: 8px; border-bottom: 1px solid rgba(255, 255, 255, 0.065); font-size: 11.5px; font-weight: 600; color: rgba(255, 255, 255, 0.88); }
 .finder-hint { margin-left: auto; font: 500 10px/1 var(--font-mono); color: rgba(255, 255, 255, 0.38); }
 .finder-list { padding: 7px; display: grid; gap: 4px; }
-.drag-file { width: 100%; display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 7px 9px; border-radius: 8px; border: 0; background: transparent; color: var(--text); text-align: left; cursor: grab; touch-action: none; transition: background 0.14s, box-shadow 0.14s, opacity 0.2s; }
+.drag-file { width: 100%; display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 7px 9px; border-radius: 8px; border: 0; background: transparent; color: var(--text); text-align: left; cursor: grab; touch-action: pan-y; transition: background 0.14s, box-shadow 0.14s, opacity 0.2s; }
 .drag-file:hover { background: rgba(255, 255, 255, 0.075); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08); }
 .drag-file[aria-disabled="true"] { opacity: 0.36; cursor: default; }
 .drag-file b { display: block; font-size: 12px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -503,6 +538,21 @@ html[lang="en"] .hero-sub { max-width: 600px; }
   .finder-hint, .drag-cta { display: none; }
   .mac-drawer { width: 48%; right: 6px; top: 34px; bottom: 8px; }
   .md-badge, .md-tools, .md-seg { display: none; }
+  /* Room for two-line file names on both sides of the desk. */
+  .desk { aspect-ratio: 1 / 1; }
+  .finder-toolbar { height: 30px; padding: 0 10px; }
+  .finder-toolbar > span:first-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .finder-list { padding: 5px; gap: 2px; }
+  .drag-file { grid-template-columns: 24px minmax(0, 1fr); gap: 7px; padding: 6px; }
+  .drag-file .fthumb { width: 24px; height: 24px; border-radius: 6px; }
+  .drag-file b, .md-item b { font-size: 11px; line-height: 1.3; white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .md-head { padding: 4px 10px 7px; }
+  .md-drop { margin: 8px 8px 6px; padding: 7px 8px; gap: 8px; }
+  .md-plus { width: 22px; height: 22px; }
+  .md-list { padding: 0 8px; gap: 5px; }
+  .md-item { grid-template-columns: 24px minmax(0, 1fr); gap: 7px; padding: 7px; }
+  .md-item .fthumb { width: 24px; height: 24px; border-radius: 6px; }
+  .md-act, .md-foot, .md-item > span:last-child:empty { display: none; }
 }
 
 /* =========================================================
@@ -667,6 +717,14 @@ html[lang="en"] .hero-sub { max-width: 600px; }
 .em-arena[data-step="3"] .em-handle { opacity: 0; }
 .em-arena[data-step="3"] .em-drawer { opacity: 1; transform: translateX(0) scale(1); }
 .em-arena[data-step="3"] .em-drag-card { transform: translate(220px, 4px) scale(0.9); opacity: 0.2; }
+@media (max-width: 560px) {
+  .em-drag-card { left: 18px; top: 60px; }
+  .em-arena[data-step="2"] .em-drag-card { transform: translate(min(60px, 12vw), 14px) rotate(-4deg); }
+  .em-arena[data-step="3"] .em-drag-card { transform: translate(min(100px, 20vw), 4px) scale(0.9); }
+  .em-drawer { width: auto; left: 16px; }
+  .em-tabs { left: 10px; right: 10px; bottom: 10px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .em-tabs button { padding: 7px 4px; font-size: 11px; line-height: 1.25; min-height: 34px; }
+}
 
 /* --- Visual 2: Sculpted Cropped iPhone + Floating Share Pill --- */
 .mob-hero-frame {
@@ -749,6 +807,11 @@ html[lang="en"] .hero-sub { max-width: 600px; }
   font: 600 11.5px/1 var(--font-sans); cursor: pointer;
 }
 .sf-copy:hover { opacity: 0.92; }
+@media (max-width: 420px) {
+  .share-float { width: calc(100% - 28px); padding: 16px; grid-template-columns: minmax(0, 1fr); }
+  .sf-bar { flex-wrap: wrap; gap: 8px; }
+  .mob-hero-pill { left: -8px; right: -8px; }
+}
 
 /* --- Visual 4: Raycast-Style Glossy App-Icon Cloud Constellation --- */
 .cloud-constellation {
@@ -777,6 +840,12 @@ html[lang="en"] .hero-sub { max-width: 600px; }
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 0 0 1px rgba(56, 189, 248, 0.45), 0 22px 40px -10px rgba(56, 189, 248, 0.3);
 }
 .cc-item span { font-size: 11.5px; font-weight: 500; color: var(--text-2); white-space: nowrap; }
+/* Phones: four narrower columns whose names may wrap onto two lines. */
+@media (max-width: 560px) {
+  .cloud-constellation { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 6px; padding: 16px 10px; width: 100%; }
+  .cc-squircle { width: 48px; height: 48px; border-radius: 13px; }
+  .cc-item span:not(.cc-squircle) { font-size: 11px; line-height: 1.25; white-space: normal; text-align: center; overflow-wrap: anywhere; }
+}
 
 /* --- Visual 5: Oversized 3D Machined Mac Keyboard Plate --- */
 .kb-plate {
@@ -851,6 +920,15 @@ html[lang="en"] .hero-sub { max-width: 600px; }
 .res-chunks i.verified { background: linear-gradient(180deg, #6ee7b7, #10b981); box-shadow: 0 0 12px -2px rgba(52, 211, 153, 0.75); }
 .inst-foot { display: flex; justify-content: space-between; gap: 8px; padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, 0.065); font: 500 11px/1 var(--font-mono); color: var(--text-3); }
 .inst-foot .ok { color: var(--green); } .inst-foot .warn { color: var(--amber); }
+/* Phones: name, speed and the two status lines each get a row of their own. */
+@media (max-width: 560px) {
+  .inst-card { width: calc(100% - 28px); padding: 16px; }
+  .inst-top { flex-direction: column; align-items: flex-start; }
+  .inst-file, .inst-file > div { min-width: 0; max-width: 100%; }
+  .inst-file b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .res-chunks { gap: 3px; }
+  .inst-foot { flex-direction: column; gap: 7px; line-height: 1.3; }
+}
 
 /* =========================================================
    SECTION 4: OPTICAL TRANSPORT CONSOLE (No More Visio Boxes!)
@@ -905,6 +983,24 @@ html[lang="en"] .hero-sub { max-width: 600px; }
   .console-steps { grid-template-columns: 1fr; }
   .cstep + .cstep { border-left: 0; border-top: 1px solid var(--line); }
 }
+/* Phones: the three scenarios stack instead of running off the card, and the
+   diagram switches to a vertical layout that shows only the chosen path
+   (the script moves the shapes; see layoutDiagram). */
+@media (max-width: 620px) {
+  .console-bar { flex-direction: column; align-items: stretch; padding: 14px; }
+  .seg-tabs { display: grid; grid-template-columns: 1fr; }
+  .seg-tabs button { min-height: 42px; white-space: normal; text-align: left; padding: 8px 14px; }
+  .console-telemetry { font-size: 11px; overflow-wrap: anywhere; }
+  .console-stage { padding: 18px 12px 14px; }
+  .console-stage svg.compact { max-width: 340px; }
+  .console-stage svg.compact .dg-title { font-size: 15px; }
+  .console-stage svg.compact .dg-sub { font-size: 11.5px; }
+  .console-stage svg.compact[data-route="lan"] .dg-node,
+  .console-stage svg.compact[data-route="wan"] .dg-node[data-node="cloud"],
+  .console-stage svg.compact[data-route="cloud"] .dg-node[data-node="wan"] { display: none; }
+  .console-stage svg.compact .dg-wire:not(.on) { display: none; }
+  .cstep { padding: 18px; }
+}
 
 /* =========================================================
    SECTION 5: POLICY + SELF-HOST (Clean Editorial Split)
@@ -927,9 +1023,10 @@ html[lang="en"] .hero-sub { max-width: 600px; }
 .p-seg { display: grid; grid-template-columns: repeat(3, 1fr); padding: 4px; gap: 3px; border-radius: 11px; background: rgba(0, 0, 0, 0.45); box-shadow: inset 0 0 0 1px var(--line); }
 .p-seg button { border: 0; background: transparent; color: var(--text-2); font-size: 13.5px; font-weight: 500; padding: 9px 6px; border-radius: 8px; cursor: pointer; transition: all 0.16s; }
 .p-seg button[aria-pressed="true"] { background: rgba(255, 255, 255, 0.12); color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16); }
-input[type="range"].precision-range { -webkit-appearance: none; appearance: none; width: 100%; height: 6px; border-radius: 99px; background: linear-gradient(90deg, var(--cyan) 0%, var(--cyan) var(--pct, 38%), rgba(255, 255, 255, 0.12) var(--pct, 38%)); outline: none; cursor: pointer; }
+/* The visible track is 6px, but the control is 30px tall so a finger can grab it. */
+input[type="range"].precision-range { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 30px; margin: 0; padding: 12px 0; box-sizing: border-box; border-radius: 99px; background: linear-gradient(90deg, var(--cyan) 0%, var(--cyan) var(--pct, 38%), rgba(255, 255, 255, 0.12) var(--pct, 38%)) content-box; outline: none; cursor: pointer; touch-action: pan-y; }
 input[type="range"].precision-range::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 20px; height: 20px; border-radius: 50%; background: linear-gradient(180deg, #ffffff 0%, #dce2ee 100%); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45), 0 4px 12px rgba(0, 0, 0, 0.65), 0 0 0 5px rgba(56, 189, 248, 0.18); }
-.ticks { display: flex; justify-content: space-between; margin-top: 8px; font: 500 11px/1 var(--font-mono); color: var(--text-3); }
+.ticks { display: flex; justify-content: space-between; margin-top: 0; font: 500 11px/1 var(--font-mono); color: var(--text-3); }
 .outcome-pills { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding-top: 16px; border-top: 1px solid var(--line); }
 .opill { padding: 13px 12px; border-radius: 12px; background: rgba(255, 255, 255, 0.025); box-shadow: inset 0 0 0 1px var(--line); display: grid; gap: 5px; transition: all 0.2s; }
 .opill.yes { background: rgba(52, 211, 153, 0.075); box-shadow: inset 0 0 0 1px rgba(52, 211, 153, 0.32); }
@@ -946,7 +1043,15 @@ input[type="range"].precision-range::-webkit-slider-thumb { -webkit-appearance: 
 .term-tabs button[aria-selected="true"] { background: rgba(255, 255, 255, 0.09); color: #fff; }
 .copy-btn { margin-left: auto; border: 0; background: rgba(255, 255, 255, 0.07); box-shadow: inset 0 0 0 1px var(--line); color: var(--text); font-size: 12px; font-weight: 500; padding: 6px 12px; border-radius: 8px; cursor: pointer; }
 .copy-btn:hover { background: rgba(255, 255, 255, 0.13); }
-.term-body { margin: 0; padding: 22px 24px 24px; font: 400 13.5px/1.9 var(--font-mono); color: #e2e8f0; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Commands never break mid-word: long lines scroll sideways instead. */
+.term-body { margin: 0; padding: 22px 24px 24px; font: 400 13.5px/1.9 var(--font-mono); color: #e2e8f0; white-space: pre; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.18) transparent; }
+@media (max-width: 560px) {
+  .term-head { flex-wrap: wrap; row-gap: 8px; padding: 10px 12px; }
+  .term-head > .tl { display: none; }
+  .term-tabs { margin-left: 0; }
+  .term-tabs button, .copy-btn { white-space: nowrap; min-height: 34px; }
+  .term-body { padding: 18px 16px 20px; font-size: 12.5px; }
+}
 .t-p { color: var(--cyan); user-select: none; } .t-ok { color: var(--green); }
 
 .env-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; margin-top: 28px; padding-top: 24px; border-top: 1px solid var(--line); }
@@ -1005,6 +1110,20 @@ footer { border-top: 1px solid var(--line); padding-block: 30px calc(30px + env(
 .foot-links a { color: var(--text-2); transition: color 0.16s; }
 .foot-links a:hover { color: var(--text); }
 
+/* Phones: text links get a finger-sized tap area without changing how they look. */
+@media (max-width: 780px) {
+  .hero-footnote-links a, .dl-release-links a, .foot-links a { display: inline-flex; align-items: center; min-height: 40px; padding-inline: 4px; }
+  .hero-footnote-links { gap: 0 10px; }
+  .foot-links { gap: 0 14px; }
+  .dl-release-links { gap: 4px 16px; }
+}
+/* The hotkey card is a desktop feature: keep it, but smaller, on phones. */
+@media (max-width: 620px) {
+  .bcard-stage:has(.kb-plate) { height: 210px; }
+  .hw-key { width: 62px; height: 58px; font-size: 21px; border-radius: 12px; }
+  .kb-recess { gap: 10px; padding: 12px 14px 16px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
@@ -1050,8 +1169,29 @@ footer { border-top: 1px solid var(--line); padding-block: 30px calc(30px + env(
         <span id="nav-dl-ico" aria-hidden="true"></span>
         <span>下载</span>
       </a>
+      <button type="button" class="nav-menu-btn" id="nav-menu-btn" aria-expanded="false" aria-controls="nav-menu" aria-label="打开菜单">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path class="nm-top" d="M4 7h16"/><path class="nm-mid" d="M4 12h16"/><path class="nm-bot" d="M4 17h16"/></svg>
+      </button>
     </div>
   </header>
+  <nav class="nav-menu" id="nav-menu" aria-label="主导航" hidden>
+    <a href="#demo">演示</a>
+    <a href="#features">特性</a>
+    <a href="#transfer">架构</a>
+    <a href="#policy">策略</a>
+    <a href="#selfhost">自托管</a>
+    <a href="#download">下载</a>
+    <div class="nav-menu-extra">
+      <button type="button" data-lang-switch>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3Z"/></svg>
+        <span>English</span>
+      </button>
+      <a href="https://github.com/StackTao/DropDrawer" target="_blank" rel="noopener">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.23.83 1.23.83.71 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.78-.2-3.65-.89-3.65-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.28.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 8 0Z"/></svg>
+        GitHub
+      </a>
+    </div>
+  </nav>
 </div>
 
 <main id="top">
@@ -1421,14 +1561,18 @@ footer { border-top: 1px solid var(--line); padding-block: 30px calc(30px + env(
             <text class="dg-sub" x="660" y="149" text-anchor="middle">RECEIVER · BLAKE3</text>
 
             <!-- Relay -->
-            <rect class="dg-mid" x="304" y="14" width="152" height="56" rx="13"/>
-            <text class="dg-title" x="380" y="38" text-anchor="middle">加密中继</text>
-            <text class="dg-sub" x="380" y="56" text-anchor="middle">仅转发密文 · 6s 打洞</text>
+            <g class="dg-node" data-node="wan">
+              <rect class="dg-mid" x="304" y="14" width="152" height="56" rx="13"/>
+              <text class="dg-title" x="380" y="38" text-anchor="middle">加密中继</text>
+              <text class="dg-sub" x="380" y="56" text-anchor="middle">仅转发密文 · 6s 打洞</text>
+            </g>
 
             <!-- Cloud -->
-            <rect class="dg-mid" x="284" y="194" width="192" height="56" rx="13"/>
-            <text class="dg-title" x="380" y="218" text-anchor="middle">自托管服务端 + 云盘</text>
-            <text class="dg-sub" x="380" y="236" text-anchor="middle">S3 · R2 · 网盘 · 本地</text>
+            <g class="dg-node" data-node="cloud">
+              <rect class="dg-mid" x="284" y="194" width="192" height="56" rx="13"/>
+              <text class="dg-title" x="380" y="218" text-anchor="middle">自托管服务端 + 云盘</text>
+              <text class="dg-sub" x="380" y="236" text-anchor="middle">S3 · R2 · 网盘 · 本地</text>
+            </g>
 
             <circle class="dg-dot" id="pulse" r="5"/>
           </svg>
@@ -1458,7 +1602,7 @@ footer { border-top: 1px solid var(--line); padding-block: 30px calc(30px + env(
         </div>
         <div>
           <div class="p-head"><label for="size">文件体积</label><output id="size-out" for="size">6 MB</output></div>
-          <div style="padding-top:12px"><input id="size" class="precision-range" type="range" min="0" max="100" value="38"></div>
+          <div style="padding-top:4px"><input id="size" class="precision-range" type="range" min="0" max="100" value="38"></div>
           <div class="ticks" aria-hidden="true"><span>100 KB</span><span>20 MB 阈值</span><span>4 GB</span></div>
         </div>
         <div class="outcome-pills" aria-live="polite">
@@ -1539,7 +1683,7 @@ footer { border-top: 1px solid var(--line); padding-block: 30px calc(30px + env(
         <article class="dl-card" id="ios-download" data-plat="ios">
           <div class="dl-medallion" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="6" y="2.5" width="12" height="19" rx="3"/><path d="M10.5 18h3" stroke-linecap="round"/></svg></div>
           <div class="dl-head"><h3>iOS / iPadOS</h3><span class="dl-tag">IPA</span></div>
-          <p>适用于 iOS / iPadOS 18 及以上。下载后请自行签名安装。</p>
+          <p>适用于 iOS / iPadOS 16.2 及以上。下载后请自行签名安装。</p>
           <a class="btn btn-ghost btn-sm" href="https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-iOS-native-arm64-unsigned.ipa">下载原生 IPA</a>
         </article>
       </div>
@@ -1722,7 +1866,7 @@ footer { border-top: 1px solid var(--line); padding-block: 30px calc(30px + env(
     "原生系统相册、系统分享接收、零权限存相册与 P2P。": "Native photo library, system share sheet, saving to Photos without extra permissions, and P2P.",
     "下载 ARM64 APK": "Download ARM64 APK",
     "下载通用 APK": "Download universal APK",
-    "适用于 iOS / iPadOS 18 及以上。下载后请自行签名安装。": "For iOS / iPadOS 18 and later. Sign it yourself before installing.",
+    "适用于 iOS / iPadOS 16.2 及以上。下载后请自行签名安装。": "For iOS / iPadOS 16.2 and later. Sign it yourself before installing.",
     "下载原生 IPA": "Download native IPA",
     "版本发布说明": "Release notes",
     "SHA-256 校验清单": "SHA-256 checksums",
@@ -1796,6 +1940,9 @@ footer { border-top: 1px solid var(--line); padding-block: 30px calc(30px + env(
     "请手动复制": "Copy it manually",
     "正在加入抽屉…": "Adding to drawer…",
     "拖入 →": "Drag in →",
+    "打开菜单": "Open menu",
+    "关闭菜单": "Close menu",
+    "点击按键试试": "Tap the keys to try",
     "14:32": "2:32"
   };
   const store = (v) => { try { localStorage.setItem(KEY, v); } catch { /* private mode */ } };
@@ -2052,6 +2199,21 @@ footer { border-top: 1px solid var(--line); padding-block: 30px calc(30px + env(
     addEventListener('resize', draw2d, { passive: true });
   })();
 
+  /* ---------- Phone menu ---------- */
+  (() => {
+    const btn = $('#nav-menu-btn'), menu = $('#nav-menu');
+    const setOpen = (open) => {
+      menu.hidden = !open;
+      btn.setAttribute('aria-expanded', String(open));
+      btn.setAttribute('aria-label', open ? t("关闭菜单") : t("打开菜单"));
+    };
+    btn.addEventListener('click', () => setOpen(menu.hidden));
+    menu.addEventListener('click', (e) => { if (e.target.closest('a')) setOpen(false); });
+    addEventListener('keydown', (e) => { if (e.key === 'Escape' && !menu.hidden) { setOpen(false); btn.focus(); } });
+    document.addEventListener('pointerdown', (e) => { if (!menu.hidden && !e.target.closest('.nav-wrap')) setOpen(false); });
+    matchMedia('(min-width: 781px)').addEventListener('change', (e) => { if (e.matches) setOpen(false); });
+  })();
+
   /* ---------- OS-aware primary CTA, Nav & Download Highlight ---------- */
   const ua = navigator.userAgent || '';
   const ctaLabel = $('#hero-cta-label'), ctaIco = $('#hero-cta-ico'), navDlIco = $('#nav-dl-ico');
@@ -2082,6 +2244,8 @@ footer { border-top: 1px solid var(--line); padding-block: 30px calc(30px + env(
     const button = $('.btn', card);
     card.classList.add('featured');
     button.classList.replace('btn-ghost', 'btn-primary');
+    // Visitors see their own platform first; on a phone the grid is one column.
+    card.parentElement.prepend(card);
     const downloadTarget = isIOS ? '#ios-download' : button.href;
     $('#hero-primary-cta').href = downloadTarget;
     $('#nav-dl-btn').href = downloadTarget;
@@ -2268,7 +2432,14 @@ footer { border-top: 1px solid var(--line); padding-block: 30px calc(30px + env(
     if (dropped) deliver(d.f);
   };
   filesEl.addEventListener('pointerup', endDrag);
-  filesEl.addEventListener('pointercancel', endDrag);
+  // Files allow vertical panning on touch screens, so a swipe that starts on a
+  // file scrolls the page. The browser then cancels the pointer: drop the drag
+  // without treating it as a tap.
+  filesEl.addEventListener('pointercancel', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    drag.ghost?.remove(); drag = null;
+    desk.dataset.hover = ''; desk.dataset.mode = 'open';
+  });
   document.querySelectorAll('[data-demo-policy]').forEach((btn) => btn.addEventListener('click', () => {
     demoPolicy = btn.dataset.demoPolicy;
     document.querySelectorAll('[data-demo-policy]').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
@@ -2295,6 +2466,8 @@ footer { border-top: 1px solid var(--line); padding-block: 30px calc(30px + env(
 
   /* ---------- Keyboard Plate ---------- */
   const caps = [...document.querySelectorAll('.hw-key')], hkStatus = $('#hk-status');
+  // Without a keyboard the shortcut can't be pressed; just invite a tap.
+  if (matchMedia('(hover: none) and (pointer: coarse)').matches) hkStatus.textContent = t("点击按键试试");
   const capFor = (e) => caps.find((c) => c.dataset.key === (e.code === 'KeyD' ? 'KeyD' : e.key));
   function triggerChord() {
     const open = desk.dataset.mode !== 'open';
@@ -2362,8 +2535,50 @@ footer { border-top: 1px solid var(--line); padding-block: 30px calc(30px + env(
     },
   };
   const stepsEl = $('#steps'), pulseDot = $('#pulse'), routeTel = $('#route-telemetry');
-  let pulseAnim = null;
+  const diagram = $('.console-stage svg');
+  let pulseAnim = null, currentRoute = 'lan';
+  /* Phones get a vertical diagram: sender on top, receiver at the bottom and
+     the chosen middle hop (none, relay or cloud) between them, so the labels
+     stay readable. The wide layout's attributes are kept to switch back. */
+  const COMPACT = {
+    viewBox: '0 0 300 330',
+    '.dg-dev:nth-of-type(1)': { x: 40, y: 8, width: 220, height: 70 },
+    '.dg-dev:nth-of-type(2)': { x: 40, y: 252, width: 220, height: 70 },
+    '.dg-node[data-node="wan"] rect': { x: 30, y: 133, width: 240, height: 64 },
+    '.dg-node[data-node="cloud"] rect': { x: 30, y: 133, width: 240, height: 64 },
+  };
+  const COMPACT_TEXT = [[150, 40], [150, 61], [150, 284], [150, 305]];
+  const COMPACT_NODE_TEXT = [[150, 161], [150, 181]];
+  const wideAttrs = new Map();
+  const setAttrs = (el, attrs) => {
+    if (!wideAttrs.has(el)) wideAttrs.set(el, Object.fromEntries(Object.keys(attrs).map((k) => [k, el.getAttribute(k)])));
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  };
+  function layoutDiagram(compact) {
+    if (compact) {
+      setAttrs(diagram, { viewBox: COMPACT.viewBox });
+      for (const [sel, attrs] of Object.entries(COMPACT)) if (sel !== 'viewBox') setAttrs(diagram.querySelector(sel), attrs);
+      const devTexts = [...diagram.querySelectorAll(':scope > text')];
+      devTexts.forEach((el, i) => setAttrs(el, { x: COMPACT_TEXT[i][0], y: COMPACT_TEXT[i][1] }));
+      diagram.querySelectorAll('.dg-node').forEach((g) => g.querySelectorAll('text').forEach((el, i) => setAttrs(el, { x: COMPACT_NODE_TEXT[i][0], y: COMPACT_NODE_TEXT[i][1] })));
+      diagram.querySelectorAll('.dg-wire').forEach((p) => setAttrs(p, { d: 'M150 78 V252' }));
+    } else {
+      for (const [el, attrs] of wideAttrs) for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    }
+    diagram.classList.toggle('compact', compact);
+  }
+  const compactQuery = matchMedia('(max-width: 620px)');
+  layoutDiagram(compactQuery.matches);
+  // Some browsers skip the media-query change event on rotation; check on resize too.
+  const syncDiagram = () => {
+    if (compactQuery.matches === diagram.classList.contains('compact')) return;
+    layoutDiagram(compactQuery.matches); showRoute(currentRoute);
+  };
+  compactQuery.addEventListener('change', syncDiagram);
+  addEventListener('resize', syncDiagram, { passive: true });
   function showRoute(key) {
+    currentRoute = key;
+    diagram.dataset.route = key;
     document.querySelectorAll('[data-route]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.route === key)));
     ['lan', 'wan', 'cloud'].forEach((k) => $('#p-' + k).classList.toggle('on', k === key));
     routeTel.textContent = ROUTES[key].tel;
