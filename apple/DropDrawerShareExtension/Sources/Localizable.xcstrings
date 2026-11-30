@@ -51,16 +51,6 @@
         }
       }
     },
-    "当前签名未包含 App Group 权限，无法接收分享。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This signing profile has no App Group entitlement to receive shares."
-          }
-        }
-      }
-    },
     "当前自签证书未含 App Group，超过 25 MB 的文件请在 DropDrawer 内选择发送。": {
       "localizations": {
         "en": {
@@ -77,6 +67,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Unable to read the selected item(s)."
+          }
+        }
+      }
+    },
+    "已交给 DropDrawer": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Handed to DropDrawer"
+          }
+        }
+      }
+    },
+    "请在 2 分钟内打开 DropDrawer，确认后加入抽屉": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open DropDrawer within 2 minutes and confirm to add it."
           }
         }
       }

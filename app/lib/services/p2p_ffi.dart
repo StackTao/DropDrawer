@@ -119,6 +119,17 @@ class P2pFfiBridge {
         p.normalize(p.join(Directory.current.path, '..', 'target', 'debug', 'dropdrawer_p2p.dll')),
       ];
     }
+    if (Platform.isLinux) {
+      final exeDir = p.dirname(Platform.resolvedExecutable);
+      return [
+        // Flutter's Linux bundle keeps shared libraries in `lib/` next to the
+        // executable; dlopen by bare name would not look there.
+        p.join(exeDir, 'lib', 'libdropdrawer_p2p.so'),
+        'libdropdrawer_p2p.so',
+        p.normalize(p.join(Directory.current.path, '..', 'target', 'release', 'libdropdrawer_p2p.so')),
+        p.normalize(p.join(Directory.current.path, '..', 'target', 'debug', 'libdropdrawer_p2p.so')),
+      ];
+    }
     return [
       'libdropdrawer_p2p.so',
       p.normalize(p.join(Directory.current.path, '..', 'target', 'release', 'libdropdrawer_p2p.so')),

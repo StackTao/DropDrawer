@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=DropDrawer
+GenericName=File drawer
+GenericName[zh_CN]=跨端文件抽屉
+Comment=Drop files in, pick them up on any device
+Comment[zh_CN]=文件拖进抽屉，全端即刻取走
+Exec=dropdrawer
+Icon=com.dropdrawer.DropDrawer
+Terminal=false
+Categories=Network;FileTransfer;Utility;
+Keywords=share;transfer;p2p;clipboard;
+StartupWMClass=com.dropdrawer.DropDrawer
+StartupNotify=true

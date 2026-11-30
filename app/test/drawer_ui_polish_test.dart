@@ -18,6 +18,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:super_drag_and_drop/super_drag_and_drop.dart';
 
 class _FakeWindowService extends DrawerWindowService {
+  // Linux CI runs these tests; keep the fake on the platform it models.
+  @override
+  bool get isLinux => false;
   final bool mobile;
   final bool windows;
 
@@ -209,7 +212,7 @@ void main() {
       await tester.pump();
       // The large app bar becomes a selection bar.
       expect(find.text('已选 1 项'), findsWidgets);
-      expect(find.text('删除(1)'), findsOneWidget);
+      expect(find.text('移出(1)'), findsOneWidget);
     });
 
     testWidgets('swipe to remove asks for confirmation before deleting', (tester) async {
@@ -1237,7 +1240,7 @@ void main() {
     // Select one item and verify batch delete asks for confirmation.
     await tester.tap(find.text(_item('a').name));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('删除(1)'));
+    await tester.tap(find.text('移出(1)'));
     await tester.pumpAndSettle();
     expect(find.text('移出已选内容？'), findsOneWidget);
 
@@ -1245,9 +1248,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(ctrl.deleted, isEmpty);
 
-    await tester.tap(find.text('删除(1)'));
+    await tester.tap(find.text('移出(1)'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('删除(1)').last);
+    await tester.tap(find.text('移出(1)').last);
     await tester.pumpAndSettle();
     expect(ctrl.deleted, ['a']);
   });

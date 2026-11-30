@@ -21,8 +21,11 @@ import 'app_update_controller.dart';
 import '../l10n/l10n.dart';
 
 class DropDrawerController extends ChangeNotifier {
-  static final bool _tracksLiveP2pPath =
-      Platform.isWindows || Platform.isMacOS || Platform.isIOS || Platform.isAndroid;
+  static final bool _tracksLiveP2pPath = Platform.isWindows ||
+      Platform.isMacOS ||
+      Platform.isLinux ||
+      Platform.isIOS ||
+      Platform.isAndroid;
 
   final DrawerWindowService windowService = DrawerWindowService();
   final P2pFfiBridge p2p = P2pFfiBridge();
@@ -2289,16 +2292,33 @@ class DropDrawerController extends ChangeNotifier {
       return outZip;
     }
 
-    // Fallback for other platforms using standard zip CLI if available.
+    // Linux and other platforms: the zip CLI when installed, otherwise
+    // Python's zipfile module, which most Linux desktops ship and many lack
+    // `zip`.
     final parentDir = p.dirname(folderPath);
     // A folder named like "-T…" must not be read as a zip option.
     final source = folderName.startsWith('-') ? './$folderName' : folderName;
-    final res = await Process.run(
-      'zip',
-      ['-r', '-q', outZip, source],
-      workingDirectory: parentDir,
-    );
+    ProcessResult res;
+    try {
+      res = await Process.run(
+        'zip',
+        ['-r', '-q', outZip, source],
+        workingDirectory: parentDir,
+      );
+    } on ProcessException {
+      try {
+        res = await Process.run(
+          'python3',
+          ['-I', '-m', 'zipfile', '-c', outZip, source],
+          workingDirectory: parentDir,
+        );
+      } on ProcessException {
+        throw StateError('Neither zip nor python3 is available to pack the folder');
+      }
+    }
     if (res.exitCode != 0) {
+      final partial = File(outZip);
+      if (await partial.exists()) await partial.delete();
       throw StateError('zip failed: ${res.stderr}');
     }
     return outZip;
@@ -2339,6 +2359,13 @@ class DropDrawerController extends ChangeNotifier {
     final dl = await getDownloadsDirectory();
     if (dl != null) {
       return p.join(dl.path, 'DropDrawer');
+    }
+    // Linux finds both folders through the xdg-user-dir tool; without it
+    // (minimal installs) the documents lookup throws. ~/Downloads is the XDG
+    // default either way.
+    final home = Platform.environment['HOME'];
+    if (Platform.isLinux && home != null && home.isNotEmpty) {
+      return p.join(home, 'Downloads', 'DropDrawer');
     }
     final doc = await getApplicationDocumentsDirectory();
     return p.join(doc.path, 'DropDrawer');

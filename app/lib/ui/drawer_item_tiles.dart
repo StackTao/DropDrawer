@@ -219,12 +219,14 @@ class _DrawerItemTileState extends State<_DrawerItemTile> {
                         boxSize: actionBox,
                         onPressed: () => c.cacheItemToCloud(item.id, localPath),
                       ),
-                    if (localPath != null && c.windowService.supportsEdgeDrawer) ...[
+                    if (localPath != null && c.windowService.hasDesktopChannel) ...[
                       MacIconButton(
                         icon: CupertinoIcons.doc_on_doc,
                         tooltip: c.windowService.isWindows
                             ? l10n.copyFilePasteIntoFileExplorer
-                            : l10n.copyFilePasteIntoFinderOr,
+                            : c.windowService.isLinux
+                                ? l10n.copyFilePasteIntoFileManager
+                                : l10n.copyFilePasteIntoFinderOr,
                         size: 14,
                         onPressed: () async {
                           final ok = await c.windowService
@@ -236,7 +238,9 @@ class _DrawerItemTileState extends State<_DrawerItemTile> {
                         icon: CupertinoIcons.folder,
                         tooltip: c.windowService.isWindows
                             ? l10n.showInFileExplorerOrDrag
-                            : l10n.showInFinderOrDragThe,
+                            : c.windowService.isLinux
+                                ? l10n.showInFileManagerOrDrag
+                                : l10n.showInFinderOrDragThe,
                         size: 14.5,
                         onPressed: () => c.windowService.revealInFinder(localPath),
                       ),

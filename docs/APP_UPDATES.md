@@ -22,8 +22,13 @@ Only **release builds** take part. A release build embeds its tag with `--dart-d
    | macOS | `DROPDRAWER_RELEASE_TAG=v0.2.0 ./scripts/build_macos_release.sh`. A release build must be signed with a certificate (set `DROPDRAWER_SIGN_IDENTITY` if needed); always use the same one, or installed apps cannot update themselves. | `DropDrawer-macOS-arm64.dmg`, or the script's own output name `DropDrawer-macOS.dmg` |
    | Windows | Run the **Windows installer** workflow with `release_tag`. | `DropDrawer-Windows-x64-Setup.exe` |
    | Android | Run the **Android APK** workflow with `release_tag`. It signs with the distribution key from the repository secrets below. | `DropDrawer-Android-arm64.apk` and `DropDrawer-Android-universal.apk` |
+   | Linux | Run the **Linux desktop** workflow with `release_tag`. An AppImage replaces itself; a folder install made by `install.sh` (in the home folder) swaps in the tarball's folder. Other installs are not updated in the app. | `DropDrawer-Linux-x64.AppImage` and `DropDrawer-Linux-x64.tar.gz` |
 
 4. Create a public, non-draft GitHub release for the tag and attach the assets under exactly these names. GitHub records each asset's SHA-256 digest, which clients check after downloading. Assets without a digest are ignored.
+
+### Upgrading a Linux preview installation
+
+Run the new tarball's `install.sh` once when upgrading from the preview that installed the executable in `$XDG_DATA_HOME/dropdrawer` (normally `~/.local/share/dropdrawer`). Do this before using the old preview's built-in updater. The installer puts the program in `~/.local/lib/dropdrawer` and leaves preferences, node keys and shared files at their original paths. Subsequent releases can update in the app.
 
 ### Android distribution key
 

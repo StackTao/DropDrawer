@@ -70,11 +70,24 @@ struct DropDrawerIOSApp: App {
     @StateObject private var store = DropDrawerStore(
         storage: SessionStorage(suiteName: SessionStorage.appGroupId)
     )
+    @StateObject private var handoff = PasteboardHandoff()
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
             RootView(store: store)
+                .alert(
+                    String(localized: "加入抽屉？"),
+                    isPresented: $handoff.isPresenting,
+                    presenting: handoff.pending
+                ) { pending in
+                    Button(String(localized: "加入")) {
+                        Task { await acceptPasteboardHandoff(pending) }
+                    }
+                    Button(String(localized: "取消"), role: .cancel) {}
+                } message: { pending in
+                    Text(pending.prompt)
+                }
                 .task {
                     appDelegate.store = store
                     await store.bootstrap()
@@ -121,41 +134,104 @@ struct DropDrawerIOSApp: App {
         }
     }
 
-    /// Fallback handoff for sideloaded builds whose signing certificate lacks an
-    /// App Group entitlement. Checking `contains(pasteboardTypes:)` does not
-    /// trigger iOS's pasteboard permission prompt unless our extension wrote it.
+    /// Fallback handoff for sideloaded builds whose signing lacks an App Group:
+    /// the Share Extension leaves the item on the pasteboard under our own
+    /// types. Any app can write those types, so the item is only taken when
+    /// it was stamped in the last two minutes, and only after the user says
+    /// yes. Checking `contains(pasteboardTypes:)` reads nothing, so it does
+    /// not trigger iOS's paste prompt.
     @MainActor
     private func consumePasteboardShareHandoff() async {
-        guard store.isLoggedIn else { return }
+        guard store.isLoggedIn, handoff.pending == nil else { return }
         let pb = UIPasteboard.general
-        guard pb.contains(pasteboardTypes: [Self.pasteboardMetaType]),
-              let metaData = pb.data(forPasteboardType: Self.pasteboardMetaType),
-              let meta = (try? JSONSerialization.jsonObject(with: metaData)) as? [String: String],
-              let kind = meta["kind"]
+        guard pb.contains(pasteboardTypes: [Self.pasteboardMetaType]) else { return }
+        let metaData = pb.data(forPasteboardType: Self.pasteboardMetaType)
+        let meta = metaData.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: String] }
+        let fileData = meta?["kind"] == "file" ? pb.data(forPasteboardType: Self.pasteboardDataType) : nil
+        // Used up either way: clear it so it neither stays on the user's
+        // pasteboard nor asks again the next time the app comes forward.
+        pb.items = []
+        guard let meta, let pending = PasteboardHandoff.makePending(meta: meta, fileData: fileData, now: Date())
         else { return }
+        handoff.pending = pending
+    }
 
-        if kind == "text", let text = meta["text"] {
-            pb.items = []
+    @MainActor
+    private func acceptPasteboardHandoff(_ pending: PasteboardHandoff.Pending) async {
+        guard store.isLoggedIn else { return }
+        switch pending.content {
+        case .text(let text):
             await store.addText(text)
-            return
-        }
-
-        if kind == "file", let fileData = pb.data(forPasteboardType: Self.pasteboardDataType) {
-            pb.items = []
-            let rawName = (meta["name"] ?? "shared_\(Int(Date().timeIntervalSince1970))")
-                .replacingOccurrences(of: "/", with: "_")
-            let safeName = (rawName == "." || rawName == ".." || rawName.isEmpty) ? "shared_file" : rawName
+        case .file(let name, let data):
             let staging = FileManager.default.temporaryDirectory
                 .appendingPathComponent("dd_pb_\(UUID().uuidString)", isDirectory: true)
-            let dest = staging.appendingPathComponent(safeName)
+            let dest = staging.appendingPathComponent(name)
             do {
                 try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
-                try fileData.write(to: dest, options: .atomic)
+                try data.write(to: dest, options: .atomic)
                 await store.addFiles([dest])
             } catch {
                 store.showToast(String(localized: "读取分享文件失败"))
             }
             try? FileManager.default.removeItem(at: staging)
+        }
+    }
+}
+
+/// A Share Extension item handed over through the pasteboard, waiting for the
+/// user to confirm it.
+@MainActor
+final class PasteboardHandoff: ObservableObject {
+    enum Content {
+        case text(String)
+        case file(name: String, data: Data)
+    }
+
+    struct Pending {
+        let content: Content
+        let prompt: String
+    }
+
+    @Published var pending: Pending?
+
+    var isPresenting: Bool {
+        get { pending != nil }
+        set { if !newValue { pending = nil } }
+    }
+
+    /// Builds the confirmation for a handoff, or nil when it is stale, carries
+    /// no timestamp, or holds nothing usable.
+    nonisolated static func makePending(meta: [String: String], fileData: Data?, now: Date) -> Pending? {
+        // Two minutes, the same as the pasteboard expiry the extension sets.
+        let maxAge: TimeInterval = 120
+        guard let stamp = meta["ts"].flatMap(TimeInterval.init) else { return nil }
+        let age = now.timeIntervalSince1970 - stamp
+        guard age >= -10, age <= maxAge else { return nil }
+
+        switch meta["kind"] {
+        case "text":
+            guard let text = meta["text"],
+                  !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            else { return nil }
+            let preview = text.count > 120 ? String(text.prefix(120)) + "…" : text
+            return Pending(
+                content: .text(text),
+                prompt: String(localized: "剪贴板里有一段待加入的文字：\n\(preview)\n\n只有你刚从分享菜单发给 DropDrawer 时才应加入。加入后会同步到你的其他设备。")
+            )
+        case "file":
+            guard let fileData, !fileData.isEmpty else { return nil }
+            let rawName = (meta["name"] ?? "")
+                .replacingOccurrences(of: "/", with: "_")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let name = (rawName.isEmpty || rawName == "." || rawName == "..")
+                ? "shared_\(Int(now.timeIntervalSince1970))"
+                : rawName
+            return Pending(
+                content: .file(name: name, data: fileData),
+                prompt: String(localized: "剪贴板里有一个待加入的文件「\(name)」。\n\n只有你刚从分享菜单发给 DropDrawer 时才应加入。加入后会同步到你的其他设备。")
+            )
+        default:
+            return nil
         }
     }
 }

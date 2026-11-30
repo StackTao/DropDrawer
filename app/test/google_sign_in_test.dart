@@ -9,6 +9,9 @@ import 'package:flutter_test/flutter_test.dart';
 class _LocalHttp extends HttpOverrides {}
 
 class _Browser extends DrawerWindowService {
+  // Linux CI runs these tests; keep the fake on the platform it models.
+  @override
+  bool get isLinux => false;
   @override
   Future<bool> openExternalUrl(String url) async =>
       Uri.parse(url).host == 'accounts.google.com';

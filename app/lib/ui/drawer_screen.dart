@@ -59,7 +59,7 @@ class _DrawerScreenState extends State<DrawerScreen>
   AppLifecycleListener? _windowsMenuLifecycle;
   AppLifecycleListener? _mobileLifecycle;
   int _shownBannerSerial = 0;
-  // Swiped-away items waiting out their undo window before being deleted.
+  // Confirmed removals that have not reached the server yet.
   final Map<String, Timer> _pendingDeletes = {};
   // Phones push secondary pages as routes; they close with this screen.
   NavigatorState? _navigator;
@@ -144,7 +144,7 @@ class _DrawerScreenState extends State<DrawerScreen>
     _dragLeaveTimer?.cancel();
     _dragLeaveTimer = null;
     _glowPulseCtrl.dispose();
-    // Leaving the screen ends the undo window: carry out pending deletions.
+    // Leaving the screen must not drop confirmed removals: carry them out.
     final controller = widget.controller;
     for (final id in _pendingDeletes.keys.toList()) {
       _pendingDeletes.remove(id)?.cancel();
@@ -351,7 +351,7 @@ class _DrawerScreenState extends State<DrawerScreen>
     await widget.controller.windowService.setModalOpen(true);
     try {
       List<String> paths;
-      if (widget.controller.windowService.supportsEdgeDrawer) {
+      if (widget.controller.windowService.hasDesktopChannel) {
         paths = await widget.controller.windowService.pickFilesNative();
       } else {
         final result = await FilePicker.platform.pickFiles(allowMultiple: true);
@@ -435,9 +435,11 @@ class _DrawerScreenState extends State<DrawerScreen>
 
         final isMobile = c.windowService.isMobile;
         final isWindows = c.windowService.isWindows;
-        // Windows 11 rounds edge windows by 8px; macOS uses its own 16px panel.
-        final radius =
-            c.windowService.edgeMode ? (isWindows ? 8.0 : 16.0) : 0.0;
+        // Windows 11 rounds edge windows by 8px, and the Linux runner shapes
+        // its edge window to match; macOS uses its own 16px panel.
+        final radius = c.windowService.edgeMode
+            ? (c.windowService.isWindowsLike ? 8.0 : 16.0)
+            : 0.0;
         if (isMobile) _showNewBannerAsToast(c);
         // Android's back button/gesture steps out of secondary pages, multi-
         // select and search before leaving the app.
@@ -468,11 +470,12 @@ class _DrawerScreenState extends State<DrawerScreen>
                 duration: const Duration(milliseconds: 140),
                 decoration: BoxDecoration(
                   // macOS draws a vibrancy view behind this tint. Windows only
-                  // has a backdrop when Mica/Acrylic is on; otherwise use an
-                  // opaque surface rather than a tint over black.
+                  // has a backdrop when Mica/Acrylic is on, and Linux never
+                  // does; otherwise use an opaque surface rather than a tint
+                  // over black.
                   color: isMobile
                       ? MacPalette.background
-                      : (isWindows
+                      : (isWindows || c.windowService.isLinux
                           ? _windowsSurface(c.windowService)
                           : MacPalette.surfaceTint),
                   borderRadius: BorderRadius.circular(radius),
@@ -582,10 +585,10 @@ class _DrawerScreenState extends State<DrawerScreen>
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
         onTap: () => c.windowService.expandDrawer(),
-        onPanUpdate: c.windowService.isWindows
+        onPanUpdate: c.windowService.isWindowsLike
             ? (_) => unawaited(c.windowService.moveDrawerHandle())
             : null,
-        onPanEnd: c.windowService.isWindows
+        onPanEnd: c.windowService.isWindowsLike
             ? (_) => unawaited(c.windowService.moveDrawerHandle(save: true))
             : null,
         child: AnimatedContainer(
@@ -613,7 +616,7 @@ class _DrawerScreenState extends State<DrawerScreen>
         ),
       ),
     );
-    if (!c.windowService.isWindows) return handle;
+    if (!c.windowService.isWindowsLike) return handle;
     return DropRegion(
       formats: const [Formats.fileUri, Formats.plainText],
       hitTestBehavior: HitTestBehavior.opaque,
@@ -1126,7 +1129,7 @@ class _DrawerScreenState extends State<DrawerScreen>
 
   /// A phone list row: an iOS inset grouped row (rounded group, inset
   /// separators, swipe to remove, long-press menu) or a Material 3 list item
-  /// (swipe to remove with undo, long press selects).
+  /// (swipe to remove after confirming, long press selects).
   Widget _buildPhoneEntry(
     BuildContext context,
     DropDrawerController c,
@@ -1683,7 +1686,7 @@ class _DrawerScreenState extends State<DrawerScreen>
           _batchFooterBtn(
             isMobile: isMobile,
             icon: CupertinoIcons.trash,
-            label: hasSelection ? l10n.deleteCount(selectedItems.length) : l10n.delete,
+            label: hasSelection ? l10n.removeCount(selectedItems.length) : l10n.remove,
             enabled: hasSelection,
             color: MacPalette.red,
             onTap: () async {

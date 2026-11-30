@@ -81,6 +81,9 @@ class _FakeService extends AppUpdateService {
 }
 
 class _FakeWindow extends DrawerWindowService {
+  // Linux CI runs these tests; keep the fake on the platform it models.
+  @override
+  bool get isLinux => false;
   _FakeWindow({this.mobile = false});
 
   final bool mobile;

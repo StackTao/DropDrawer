@@ -559,9 +559,25 @@ public final class DropDrawerStore: ObservableObject {
         for path in pendingCloudUploads.values where fm.fileExists(atPath: path) {
             try? fm.removeItem(atPath: path)
         }
-        if let groupURL = SessionStorage.resolvedAppGroupContainer()?.url {
-            try? fm.removeItem(at: groupURL.appendingPathComponent("pending_shares", isDirectory: true))
+        for group in SessionStorage.allAppGroupContainers() {
+            try? fm.removeItem(at: group.url.appendingPathComponent("pending_shares", isDirectory: true))
         }
+        // Files other apps hand over with "Copy to DropDrawer" land here first.
+        try? fm.removeItem(at: Self.documentsInboxDirectory())
+    }
+
+    /// `Documents/Inbox`, where iOS puts files other apps open in DropDrawer.
+    nonisolated static func documentsInboxDirectory() -> URL {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        return docs.appendingPathComponent("Inbox", isDirectory: true)
+    }
+
+    /// Whether `url` sits inside `Documents/Inbox`. iOS owns that folder, so
+    /// a file there is a copy the app may delete once it has taken it in.
+    nonisolated static func isInDocumentsInbox(_ url: URL) -> Bool {
+        let inbox = documentsInboxDirectory().resolvingSymlinksInPath().standardizedFileURL.path
+        let file = url.resolvingSymlinksInPath().standardizedFileURL.path
+        return file.hasPrefix(inbox.hasSuffix("/") ? inbox : inbox + "/")
     }
 
     /// The app container's path changes when iOS updates or reinstalls the app,
@@ -1049,10 +1065,7 @@ public final class DropDrawerStore: ObservableObject {
             else { return }
             items.removeAll { $0.id == item.id }
             items.insert(item, at: 0)
-            if item.ownerDeviceId == deviceId,
-               let pendingIdx = pendingDrops.firstIndex(where: { $0.name == item.name }) {
-                pendingDrops.remove(at: pendingIdx)
-            }
+            // Only addFiles knows which local placeholder this request owns.
         case "item_updated":
             guard let payload,
                   let pData = try? JSONSerialization.data(withJSONObject: payload),
@@ -1155,6 +1168,11 @@ public final class DropDrawerStore: ObservableObject {
 
             do {
                 let localCopy = try copyIntoManagedDocuments(sourceURL: sourceURL, preferredName: name)
+                // "Copy to DropDrawer" leaves the original in Documents/Inbox,
+                // which the Files app shows; the drawer now has its own copy.
+                if Self.isInDocumentsInbox(sourceURL) {
+                    try? FileManager.default.removeItem(at: sourceURL)
+                }
                 let attrs = try FileManager.default.attributesOfItem(atPath: localCopy.path)
                 let size = (attrs[.size] as? NSNumber)?.int64Value ?? 0
                 let mime = UTType(filenameExtension: localCopy.pathExtension)?.preferredMIMEType
@@ -1717,11 +1735,15 @@ public final class DropDrawerStore: ObservableObject {
 
     public func consumeSharedAppGroupQueue() async {
         guard isLoggedIn else { return }
-        let fm = FileManager.default
-        guard let groupURL = SessionStorage.resolvedAppGroupContainer()?.url else {
-            return
+        for group in SessionStorage.allAppGroupContainers() {
+            await consumeShareQueue(
+                at: group.url.appendingPathComponent("pending_shares", isDirectory: true)
+            )
         }
-        let queueDir = groupURL.appendingPathComponent("pending_shares", isDirectory: true)
+    }
+
+    private func consumeShareQueue(at queueDir: URL) async {
+        let fm = FileManager.default
         guard let entries = try? fm.contentsOfDirectory(
             at: queueDir,
             includingPropertiesForKeys: nil,

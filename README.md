@@ -82,7 +82,7 @@ The iPhone drawer offers quick access to files, photos, and the clipboard. Synce
 
 ## Features
 
-- **Desktop edge drawer**. On macOS and Windows, drag files in and out of the drawer, move it between displays, open it with a global shortcut, paste from the clipboard, and preview images. You can also switch to a standard window.
+- **Desktop edge drawer**. On macOS, Windows, and Linux (X11), drag files in and out of the drawer, move it between displays, open it with a global shortcut, paste from the clipboard, and preview images. You can also switch to a standard window.
 - **Mobile transfers**. Pick files or photos, paste content, use the system share sheet, and save images to your photo library on Android and iOS. Import from the Android share menu or use “Open in DropDrawer” on iOS.
 - **P2P first**. iroh QUIC tries a direct connection over the local network or the internet, with an encrypted relay when needed. Transfers support resuming, BLAKE3 integrity checks, delivery receipts, and cancellation from either device.
 - **Self-hosting and offline access**. The Rust server handles accounts, device presence, and drawer sync. It supports Google Drive, Quark Drive, Baidu Netdisk, S3-compatible storage (including Cloudflare R2), WebDAV, and local server storage.
@@ -94,12 +94,13 @@ The iPhone drawer offers quick access to files, photos, and the clipboard. Synce
 | --- | --- |
 | macOS (Apple silicon) | Run the [macOS packaging script](scripts/build_macos_release.sh) to create `dist/DropDrawer-macOS.dmg`. Open the DMG and drag DropDrawer to Applications. |
 | Windows (x64) | Download the `DropDrawer-Windows-x64` artifact from a successful [Windows installer](https://github.com/StackTao/DropDrawer/actions/workflows/windows-installer.yml) run. Unzip it and run the installer. |
+| Linux (x64, preview) | Download the `DropDrawer-Linux-x64` artifact from a successful [Linux desktop](https://github.com/StackTao/DropDrawer/actions/workflows/linux-desktop.yml) run. Run the `.AppImage` directly, or unpack the `.tar.gz` and run `./install.sh`. On X11 (and XWayland) it has the same edge drawer, global shortcut, and tray icon as Windows. |
 | Android | Download the `DropDrawer-Android-APK` artifact from a successful [Android APK](https://github.com/StackTao/DropDrawer/actions/workflows/android-apk.yml) run. Unzip it and install the appropriate APK. |
 | iOS 16.2+ | [Build from source](#build-from-source) on macOS with native SwiftUI (`apple/`) and Xcode. Installing on a physical device requires code signing. |
 
-Release builds of DropDrawer check for updates once a day and update with one click; on macOS and Windows the app relaunches as the new version. See the [app update guide](docs/APP_UPDATES.md) for platform details and release packaging.
+Release builds of DropDrawer check for updates once a day and update with one click; on macOS, Windows, and Linux the app relaunches as the new version. See the [app update guide](docs/APP_UPDATES.md) for platform details and release packaging.
 
-Windows and Android build artifacts are kept for 30 days. Repository members with the required permissions can run the workflows manually to generate fresh installers.
+Windows, Android, and Linux build artifacts are kept for 30 days. Repository members with the required permissions can run the workflows manually to generate fresh installers.
 
 ### Your first transfer
 
@@ -137,7 +138,7 @@ Set `DROPDRAWER_ADMIN_ENABLED=true`, create an administrator account, and open `
 
 ## Build from source
 
-Install stable Rust and Flutter. macOS and iOS builds require Xcode. For Windows and Android, you can use the GitHub Actions workflows listed above.
+Install stable Rust and Flutter. macOS and iOS builds require Xcode. For Windows, Android, and Linux, you can use the GitHub Actions workflows listed above.
 
 ### macOS
 
@@ -147,6 +148,17 @@ Install stable Rust and Flutter. macOS and iOS builds require Xcode. For Windows
 ```
 
 Run `./scripts/build_macos_release.sh` to create a DMG, or add `--install` to update DropDrawer in Applications. To use the global shortcut, grant Accessibility and Input Monitoring permissions when prompted.
+
+### Linux
+
+Install the GTK build packages (on Ubuntu or Debian: `sudo apt install clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libx11-dev libxfixes-dev`), then run:
+
+```bash
+cargo build --release -p p2p-core
+(cd app && flutter pub get --enforce-lockfile && flutter run -d linux)
+```
+
+Run `./scripts/build_linux_release.sh` to create `dist/DropDrawer-Linux-<arch>.AppImage` and `.tar.gz`.
 
 ### iOS (Native SwiftUI)
 
@@ -163,7 +175,7 @@ Open the generated `apple/DropDrawer.xcodeproj` in Xcode and run the `DropDrawer
 
 | Path | Purpose |
 | --- | --- |
-| [app](app) | Flutter desktop (macOS / Windows) and Android client with native platform bridges |
+| [app](app) | Flutter desktop (macOS / Windows / Linux) and Android client with native platform bridges |
 | [apple](apple) | Native Swift / SwiftUI iOS client (`DropDrawerIOS`, `DropDrawerShareExtension`, `DropDrawerCore`) |
 | [crates/server](crates/server) | Axum, SQLite, WebSocket, storage adapters, and share link downloads |
 | [crates/p2p-core](crates/p2p-core) | iroh QUIC transfer engine and native FFI |

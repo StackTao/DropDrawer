@@ -39,7 +39,8 @@ class DrawerWindowService {
   /// 'left' | 'right'
   String dockSide = 'right';
   bool hotkeyEnabled = true;
-  String hotkeyLabel = Platform.isWindows ? 'Alt+Shift+D' : '⌥⇧D';
+  String hotkeyLabel =
+      Platform.isWindows || Platform.isLinux ? 'Alt+Shift+D' : '⌥⇧D';
   bool hasGlobalHotkeyPermission = false;
   String hotkeyEngine = 'local_only';
   bool launchAtLogin = false;
@@ -49,6 +50,10 @@ class DrawerWindowService {
   /// and whether DWM actually applied it (Windows 11 22H2 and later).
   bool windowsBackdropEnabled = true;
   bool windowsBackdrop = false;
+
+  /// Linux: whether the native runner can show the edge drawer, i.e. it runs
+  /// on an X11 display (XWayland included). Reported with the native state.
+  bool linuxEdgeDrawerSupported = false;
   bool modalOpen = false;
   int _lastActiveTransferCount = 0;
   bool _mobileTransferActive = false;
@@ -61,7 +66,7 @@ class DrawerWindowService {
   bool _drawerDragUpdatePending = false;
 
   DrawerWindowService() {
-    if (supportsEdgeDrawer) {
+    if (hasDesktopChannel) {
       _channel.setMethodCallHandler((call) async {
         if (call.method == 'onDrawerStateChanged') {
           final args = Map<String, dynamic>.from(call.arguments as Map);
@@ -81,6 +86,8 @@ class DrawerWindowService {
           windowsBackdrop = args['backdrop'] as bool? ?? windowsBackdrop;
           windowsBackdropEnabled =
               args['backdropEnabled'] as bool? ?? windowsBackdropEnabled;
+          linuxEdgeDrawerSupported =
+              args['edgeDrawerSupported'] as bool? ?? linuxEdgeDrawerSupported;
           onStateChanged?.call();
           unawaited(_confirmFrameDrawn(drawerMode));
         } else if (call.method == 'onPasteShortcut') {
@@ -126,15 +133,27 @@ class DrawerWindowService {
   }
 
   bool get isWindows => Platform.isWindows;
+  bool get isLinux => Platform.isLinux;
   bool get isIOS => Platform.isIOS;
   bool get isAndroid => Platform.isAndroid;
   bool get isMobile => isIOS || isAndroid;
-  bool get supportsEdgeDrawer => Platform.isMacOS || isWindows;
+  bool get supportsEdgeDrawer =>
+      Platform.isMacOS || isWindows || (isLinux && linuxEdgeDrawerSupported);
+  /// The native runner answers `com.dropdrawer/drawer_window`. On Linux it
+  /// always handles the file, clipboard, URL and autostart calls, and the
+  /// edge drawer calls only on X11 (`app/linux/runner/drawer_window.cc`).
+  bool get hasDesktopChannel => supportsEdgeDrawer || isLinux;
+  /// Desktop drawers whose chrome Flutter draws itself (drag guide, handle
+  /// dragging, pill style, Ctrl-based shortcuts): Windows and Linux. macOS
+  /// draws those natively.
+  bool get isWindowsLike => isWindows || isLinux;
   bool get needsMacTrafficLightPadding => Platform.isMacOS && !edgeMode;
-  String get pasteShortcutLabel => isWindows ? 'Ctrl+V' : '⌘V';
+  /// Ctrl-based shortcuts everywhere but Apple platforms.
+  bool get usesControlKey => isWindows || isLinux;
+  String get pasteShortcutLabel => usesControlKey ? 'Ctrl+V' : '⌘V';
 
   Future<void> showDragGuide() async {
-    if (!isWindows || drawerMode != 'collapsed' || _dragGuidePending) return;
+    if (!isWindowsLike || drawerMode != 'collapsed' || _dragGuidePending) return;
     _dragGuidePending = true;
     try {
       await _channel.invokeMethod('showDragGuide');
@@ -144,7 +163,7 @@ class DrawerWindowService {
   }
 
   Future<void> moveDrawerHandle({bool save = false}) async {
-    if (!isWindows) return;
+    if (!isWindowsLike) return;
     if (!save && _handleMovePending) return;
     _handleMovePending = true;
     try {
@@ -226,7 +245,7 @@ class DrawerWindowService {
     final normalized = count < 0 ? 0 : count;
     if (normalized == _lastActiveTransferCount) return;
     _lastActiveTransferCount = normalized;
-    if (!supportsEdgeDrawer) return;
+    if (!hasDesktopChannel) return;
     try {
       await _channel.invokeMethod('setActiveTransferCount', {'count': normalized});
     } catch (_) {}
@@ -290,12 +309,12 @@ class DrawerWindowService {
   }
 
   Future<void> revealInFinder(String path) async {
-    if (!supportsEdgeDrawer) return;
+    if (!hasDesktopChannel) return;
     await _channel.invokeMethod('revealInFinder', {'path': path});
   }
 
   Future<List<String>> pickFilesNative() async {
-    if (isWindows || isMobile) {
+    if (isWindows || isLinux || isMobile) {
       final files = await FilePicker.platform.pickFiles(allowMultiple: true);
       return files?.paths.whereType<String>().toList() ?? const [];
     }
@@ -398,9 +417,9 @@ class DrawerWindowService {
 
   /// Reads files, screenshots/images, or text from system clipboard.
   Future<Map<String, dynamic>> readClipboardSmart() async {
-    if (supportsEdgeDrawer) {
+    if (hasDesktopChannel) {
       Map<String, String>? arguments;
-      if (isWindows) {
+      if (isWindows || isLinux) {
         final dir = await getApplicationSupportDirectory();
         final clipDir = Directory(p.join(dir.path, 'clipboard'));
         final name = 'Screenshot-${DateTime.now().microsecondsSinceEpoch}.png';
@@ -438,13 +457,13 @@ class DrawerWindowService {
 
   /// Writes one or more local file URLs to the OS clipboard so the user can ⌘V into Finder/WeChat/etc.
   Future<bool> copyFileToClipboard(String path) async {
-    if (!supportsEdgeDrawer) return false;
+    if (!hasDesktopChannel) return false;
     final ok = await _channel.invokeMethod<bool>('copyFileToClipboard', {'path': path});
     return ok ?? false;
   }
 
   Future<bool> copyFilesToClipboard(List<String> paths) async {
-    if (!supportsEdgeDrawer || paths.isEmpty) return false;
+    if (!hasDesktopChannel || paths.isEmpty) return false;
     final ok = await _channel.invokeMethod<bool>('copyFilesToClipboard', {'paths': paths});
     return ok ?? false;
   }
@@ -462,16 +481,17 @@ class DrawerWindowService {
         return false;
       }
     }
-    if (!supportsEdgeDrawer) return false;
+    if (!hasDesktopChannel) return false;
     final ok = await _channel.invokeMethod<bool>('openExternalUrl', {'url': url});
     return ok ?? false;
   }
 
   /// Installs a verified update package: macOS replaces the app bundle and
-  /// relaunches, Windows runs the installer silently and relaunches, Android
-  /// opens the system installer.
+  /// relaunches, Windows runs the installer silently and relaunches, Linux
+  /// replaces the AppImage or the app folder and relaunches, Android opens the
+  /// system installer.
   Future<UpdateInstallResult> installUpdate(String path) async {
-    if (!isAndroid && !supportsEdgeDrawer) return UpdateInstallResult.unavailable;
+    if (!isAndroid && !hasDesktopChannel) return UpdateInstallResult.unavailable;
     final channel = isAndroid ? _mobileChannel : _channel;
     final result = await channel.invokeMethod<String>(
       'installUpdate',
@@ -487,9 +507,11 @@ class DrawerWindowService {
     };
   }
 
-  /// macOS: opens a downloaded disk image in Finder for a manual install.
+  /// Manual install fallback: macOS opens the downloaded disk image, Linux
+  /// shows the downloaded file in the file manager.
   Future<bool> openUpdatePackage(String path) async {
-    if (!supportsEdgeDrawer || isWindows) return false;
+    // macOS opens the disk image; Linux shows the downloaded file.
+    if (!hasDesktopChannel || isWindows) return false;
     final result = await _channel.invokeMethod<String>(
       'openUpdatePackage',
       {'path': path},
@@ -498,21 +520,21 @@ class DrawerWindowService {
   }
 
   Future<String?> pickDirectoryNative() async {
-    if (isWindows) return FilePicker.platform.getDirectoryPath();
+    if (isWindows || isLinux) return FilePicker.platform.getDirectoryPath();
     if (!supportsEdgeDrawer) return null;
     return _channel.invokeMethod<String>('pickDirectory');
   }
 
   Future<bool> openDirectoryNative(String path) async {
-    if (!supportsEdgeDrawer) return false;
+    if (!hasDesktopChannel) return false;
     final ok = await _channel.invokeMethod<bool>('openDirectory', {'path': path});
     return ok ?? false;
   }
 
   Future<String?> generateThumbnailBase64(String path) async {
-    if (!supportsEdgeDrawer && !isMobile) return null;
+    if (!hasDesktopChannel && !isMobile) return null;
     try {
-      if (isWindows || isMobile) {
+      if (isWindows || isLinux || isMobile) {
         final buffer = await ui.ImmutableBuffer.fromFilePath(path);
         final codec = await ui.instantiateImageCodecWithSize(
           buffer,
@@ -540,7 +562,7 @@ class DrawerWindowService {
   }
 
   Future<void> refreshSystemSettings() async {
-    if (!supportsEdgeDrawer) return;
+    if (!hasDesktopChannel) return;
     try {
       final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('getSystemSettings');
       if (raw != null) {
@@ -556,6 +578,8 @@ class DrawerWindowService {
         windowsBackdrop = raw['backdrop'] as bool? ?? windowsBackdrop;
         windowsBackdropEnabled =
             raw['backdropEnabled'] as bool? ?? windowsBackdropEnabled;
+        linuxEdgeDrawerSupported =
+            raw['edgeDrawerSupported'] as bool? ?? linuxEdgeDrawerSupported;
         onStateChanged?.call();
       }
     } catch (_) {}
@@ -575,7 +599,7 @@ class DrawerWindowService {
   }
 
   Future<void> quitApp() async {
-    if (!supportsEdgeDrawer) return;
+    if (!hasDesktopChannel) return;
     await _channel.invokeMethod('quitApp');
   }
 
@@ -593,7 +617,7 @@ class DrawerWindowService {
   }
 
   Future<void> pruneClipboardFiles(Iterable<String> retainedPaths) async {
-    if (!isWindows && !isMobile) return;
+    if (!isWindows && !isLinux && !isMobile) return;
     try {
       final support = await getApplicationSupportDirectory();
       final dir = Directory(p.join(support.path, 'clipboard'));
@@ -716,9 +740,9 @@ class DrawerWindowService {
 
   Future<bool> setLaunchAtLogin(bool enabled) async {
     launchAtLogin = enabled;
-    if (!supportsEdgeDrawer) return false;
+    if (!hasDesktopChannel) return false;
     final ok = await _channel.invokeMethod<bool>('setLaunchAtLogin', {'enabled': enabled});
-    if (isWindows && ok != true) await refreshSystemSettings();
+    if ((isWindows || isLinux) && ok != true) await refreshSystemSettings();
     onStateChanged?.call();
     return ok ?? false;
   }

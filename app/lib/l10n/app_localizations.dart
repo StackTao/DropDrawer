@@ -734,6 +734,12 @@ abstract class AppLocalizations {
   /// **'复制文件 (可直接 Ctrl+V 粘贴到资源管理器)'**
   String get copyFilePasteIntoFileExplorer;
 
+  /// No description provided for @copyFilePasteIntoFileManager.
+  ///
+  /// In zh, this message translates to:
+  /// **'复制文件 (可直接 Ctrl+V 粘贴到文件管理器)'**
+  String get copyFilePasteIntoFileManager;
+
   /// No description provided for @copyFilePasteIntoFinderOr.
   ///
   /// In zh, this message translates to:
@@ -757,6 +763,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'在资源管理器中显示 (也可直接按住卡片拖出)'**
   String get showInFileExplorerOrDrag;
+
+  /// No description provided for @showInFileManagerOrDrag.
+  ///
+  /// In zh, this message translates to:
+  /// **'在文件管理器中显示 (也可直接按住卡片拖出)'**
+  String get showInFileManagerOrDrag;
 
   /// No description provided for @showInFinderOrDragThe.
   ///
@@ -1499,6 +1511,12 @@ abstract class AppLocalizations {
   /// **'在资源管理器中显示'**
   String get showInFileExplorer;
 
+  /// No description provided for @showInFileManager.
+  ///
+  /// In zh, this message translates to:
+  /// **'在文件管理器中显示'**
+  String get showInFileManager;
+
   /// No description provided for @showInFinder.
   ///
   /// In zh, this message translates to:
@@ -1781,6 +1799,12 @@ abstract class AppLocalizations {
   /// **'窗口与 macOS 集成'**
   String get windowMacosIntegration;
 
+  /// No description provided for @windowLinuxIntegration.
+  ///
+  /// In zh, this message translates to:
+  /// **'桌面集成'**
+  String get windowLinuxIntegration;
+
   /// No description provided for @drawerEdge.
   ///
   /// In zh, this message translates to:
@@ -1846,6 +1870,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'全局快捷键可能已被占用，请换一个组合键'**
   String get theGlobalShortcutMayAlreadyBe;
+
+  /// No description provided for @waylandBlocksGlobalShortcuts.
+  ///
+  /// In zh, this message translates to:
+  /// **'Wayland 会话不允许应用注册全局快捷键；DropDrawer 窗口在前台时快捷键仍然可用'**
+  String get waylandBlocksGlobalShortcuts;
 
   /// No description provided for @dropdrawerNeedsMacosAccessibilityPermissionTo.
   ///
@@ -1936,6 +1966,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'登录 macOS 时自动静默驻留状态栏与屏幕边缘'**
   String get runsQuietlyInTheMenuBar;
+
+  /// No description provided for @startsWhenYouLogInToLinux.
+  ///
+  /// In zh, this message translates to:
+  /// **'登录桌面时自动启动 DropDrawer'**
+  String get startsWhenYouLogInToLinux;
 
   /// No description provided for @launchAtLoginTurnedOn.
   ///
@@ -3328,11 +3364,11 @@ abstract class AppLocalizations {
   /// **'已复制 {localSelectedPathsLength} 个文件，可直接 {pasteShortcutLabel} 粘贴'**
   String copiedFiles(int localSelectedPathsLength, Object pasteShortcutLabel);
 
-  /// No description provided for @deleteCount.
+  /// No description provided for @removeCount.
   ///
   /// In zh, this message translates to:
-  /// **'删除({selectedItemsLength})'**
-  String deleteCount(Object selectedItemsLength);
+  /// **'移出({count})'**
+  String removeCount(Object count);
 
   /// No description provided for @nothingHereYet.
   ///

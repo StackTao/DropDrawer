@@ -65,6 +65,9 @@ class Bridge extends P2pFfiBridge {
 }
 
 class WindowsDrawer extends DrawerWindowService {
+  // Linux CI runs these tests; keep the fake on the platform it models.
+  @override
+  bool get isLinux => false;
   @override
   bool get isWindows => true;
 }

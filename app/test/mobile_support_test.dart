@@ -12,6 +12,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _FakeMobileWindowService extends DrawerWindowService {
+  // Linux CI runs these tests; keep the fake on the platform it models.
+  @override
+  bool get isLinux => false;
   final bool ios;
   _FakeMobileWindowService({this.ios = true});
 

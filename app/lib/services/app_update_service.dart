@@ -4,17 +4,60 @@ import 'dart:ffi';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:pub_semver/pub_semver.dart';
 
+/// How the Linux app was installed, which decides the update package.
+enum LinuxInstall {
+  /// Running from an AppImage (`APPIMAGE` is set): replaced by the new one.
+  appImage,
+
+  /// The unpacked tarball in a folder of the user's own (`install.sh` puts it
+  /// in ~/.local/lib/dropdrawer): swapped for the new tarball's folder.
+  bundle,
+
+  /// Anywhere else (a system package, a read-only location): no in-app update.
+  none;
+
+  @visibleForTesting
+  static LinuxInstall? debugOverride;
+
+  static LinuxInstall get current => debugOverride ?? _detected;
+  static final LinuxInstall _detected = detect(
+    environment: Platform.environment,
+    executable: Platform.resolvedExecutable,
+  );
+
+  @visibleForTesting
+  static LinuxInstall detect({
+    required Map<String, String> environment,
+    required String executable,
+  }) {
+    final appImagePath = environment['APPIMAGE'];
+    if (appImagePath != null && p.isAbsolute(appImagePath)) {
+      return LinuxInstall.appImage;
+    }
+    final home = environment['HOME'];
+    if (home == null || home.isEmpty || !p.isWithin(home, executable)) {
+      return LinuxInstall.none;
+    }
+    // A Flutter bundle keeps its engine data next to the executable.
+    final icu = p.join(p.dirname(executable), 'data', 'icudtl.dat');
+    return File(icu).existsSync() ? LinuxInstall.bundle : LinuxInstall.none;
+  }
+}
+
 /// Platforms that can install an update package themselves. iOS is absent on
 /// purpose: the App Store and TestFlight deliver their own updates.
 enum UpdatePlatform {
   macosArm64,
   windowsX64,
+  linuxX64,
+  linuxArm64,
   androidArm64,
   androidArm,
   unsupported;
@@ -22,16 +65,21 @@ enum UpdatePlatform {
   static UpdatePlatform get current => switch (Abi.current()) {
     Abi.macosArm64 => macosArm64,
     Abi.windowsX64 => windowsX64,
+    Abi.linuxX64 when LinuxInstall.current != LinuxInstall.none => linuxX64,
+    Abi.linuxArm64 when LinuxInstall.current != LinuxInstall.none => linuxArm64,
     Abi.androidArm64 => androidArm64,
     Abi.androidArm => androidArm,
     _ => unsupported,
   };
 
-  bool get isDesktop => this == macosArm64 || this == windowsX64;
+  bool get isDesktop =>
+      this == macosArm64 || this == windowsX64 || this == linuxX64 || this == linuxArm64;
 
   List<String> get assetNames => switch (this) {
     macosArm64 => const ['DropDrawer-macOS-arm64.dmg', 'DropDrawer-macOS.dmg'],
     windowsX64 => const ['DropDrawer-Windows-x64-Setup.exe'],
+    linuxX64 => _linuxAssets('x64'),
+    linuxArm64 => _linuxAssets('arm64'),
     // An arm64 install from the split APK has a higher version code than the
     // universal APK, so it must keep updating from the split APK.
     androidArm64 => const [
@@ -40,6 +88,12 @@ enum UpdatePlatform {
     ],
     androidArm => const ['DropDrawer-Android-universal.apk'],
     unsupported => const [],
+  };
+
+  static List<String> _linuxAssets(String arch) => switch (LinuxInstall.current) {
+    LinuxInstall.appImage => ['DropDrawer-Linux-$arch.AppImage'],
+    LinuxInstall.bundle => ['DropDrawer-Linux-$arch.tar.gz'],
+    LinuxInstall.none => const [],
   };
 }
 
@@ -135,7 +189,7 @@ class AppUpdateService {
 
   AppUpdateService({http.Client? client, Future<Directory> Function()? tempDir})
       : _http = client ?? http.Client(),
-        _tempDir = tempDir ?? getTemporaryDirectory;
+        _tempDir = tempDir ?? (Platform.isLinux ? getApplicationCacheDirectory : getTemporaryDirectory);
 
   void close() => _http.close();
 
