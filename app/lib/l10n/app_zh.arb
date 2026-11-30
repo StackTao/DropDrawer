@@ -696,6 +696,7 @@
     }
   },
   "theGlobalShortcutMayAlreadyBe": "全局快捷键可能已被占用，请换一个组合键",
+  "waylandBlocksGlobalShortcuts": "Wayland 会话不允许应用注册全局快捷键；DropDrawer 窗口在前台时快捷键仍然可用",
   "dropdrawerNeedsMacosAccessibilityPermissionTo": "需要开启 macOS「辅助功能」权限才能在其他应用下响应全局快捷键",
   "openAccessibilitySettings": "前往开启辅助功能",
   "permissionGrantedTheGlobalShortcutWorks": "已检测到权限，全局快捷键立即生效",

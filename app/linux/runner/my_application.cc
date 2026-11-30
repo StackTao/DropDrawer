@@ -5,7 +5,7 @@
 #include <gdk/gdkx.h>
 #endif
 
-#include "desktop_channel.h"
+#include "drawer_window.h"
 #include "flutter/generated_plugin_registrant.h"
 
 struct _MyApplication {
@@ -13,14 +13,20 @@ struct _MyApplication {
   char** dart_entrypoint_arguments;
   // The one main window; a second launch brings it forward instead.
   GtkWindow* window;
-  FlMethodChannel* desktop_channel;
+  DrawerWindow* drawer;
+  // Started with --background (autostart): stay hidden until needed.
+  gboolean background;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 
 // Called when first Flutter frame received.
 static void first_frame_cb(MyApplication* self, FlView* view) {
-  gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
+  if (self->drawer != nullptr) {
+    self->drawer->OnFirstFrame();
+  } else {
+    gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
+  }
 }
 
 // The app icon ships as a Flutter asset inside the bundle.
@@ -39,7 +45,11 @@ static void set_window_icon(GtkWindow* window) {
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
   if (self->window != nullptr) {
-    gtk_window_present(self->window);
+    if (self->drawer != nullptr) {
+      self->drawer->ShowFromLauncher();
+    } else {
+      gtk_window_present(self->window);
+    }
     return;
   }
 
@@ -100,9 +110,9 @@ static void my_application_activate(GApplication* application) {
   gtk_widget_realize(GTK_WIDGET(view));
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
-  g_clear_object(&self->desktop_channel);
-  self->desktop_channel =
-      desktop_channel_new(FL_PLUGIN_REGISTRY(view), application);
+  delete self->drawer;
+  self->drawer = new DrawerWindow(GTK_APPLICATION(application), window, view,
+                                  self->background);
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
@@ -114,6 +124,8 @@ static gboolean my_application_local_command_line(GApplication* application,
   MyApplication* self = MY_APPLICATION(application);
   // Strip out the first argument as it is the binary name.
   self->dart_entrypoint_arguments = g_strdupv(*arguments + 1);
+  self->background =
+      g_strv_contains(const_cast<const gchar* const*>(*arguments), "--background");
 
   g_autoptr(GError) error = nullptr;
   if (!g_application_register(application, nullptr, &error)) {
@@ -123,7 +135,11 @@ static gboolean my_application_local_command_line(GApplication* application,
   }
 
   // When DropDrawer already runs, this asks that instance to show its window
-  // and this process exits.
+  // and this process exits. An autostart launch never pops it open.
+  if (g_application_get_is_remote(application) && self->background) {
+    *exit_status = 0;
+    return TRUE;
+  }
   g_application_activate(application);
   *exit_status = 0;
 
@@ -144,7 +160,8 @@ static void my_application_shutdown(GApplication* application) {
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
-  g_clear_object(&self->desktop_channel);
+  delete self->drawer;
+  self->drawer = nullptr;
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }
 

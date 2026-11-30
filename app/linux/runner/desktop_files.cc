@@ -1,4 +1,4 @@
-#include "desktop_channel.h"
+#include "desktop_files.h"
 
 #include <gio/gio.h>
 #include <glib/gstdio.h>
@@ -7,8 +7,6 @@
 #include <vector>
 
 namespace {
-
-constexpr char kChannelName[] = "com.dropdrawer/drawer_window";
 
 // ---------------------------------------------------------------------------
 // Argument helpers
@@ -22,17 +20,6 @@ const gchar* ArgString(FlValue* args, const char* key) {
     return nullptr;
   }
   return fl_value_get_string(value);
-}
-
-bool ArgBool(FlValue* args, const char* key, bool fallback) {
-  if (args == nullptr || fl_value_get_type(args) != FL_VALUE_TYPE_MAP) {
-    return fallback;
-  }
-  FlValue* value = fl_value_lookup_string(args, key);
-  if (value == nullptr || fl_value_get_type(value) != FL_VALUE_TYPE_BOOL) {
-    return fallback;
-  }
-  return fl_value_get_bool(value);
 }
 
 std::vector<std::string> ArgStringList(FlValue* args, const char* key) {
@@ -312,7 +299,7 @@ bool SetLaunchAtLogin(bool enabled) {
       "[Desktop Entry]\n"
       "Type=Application\n"
       "Name=DropDrawer\n"
-      "Exec=" + QuoteExecArg(target) + "\n"
+      "Exec=" + QuoteExecArg(target) + " --background\n"
       "Icon=" APPLICATION_ID "\n"
       "Terminal=false\n"
       "X-GNOME-Autostart-enabled=true\n";
@@ -324,92 +311,59 @@ bool SetLaunchAtLogin(bool enabled) {
   return true;
 }
 
-FlValue* SystemSettings() {
-  FlValue* result = fl_value_new_map();
-  fl_value_set_string_take(
-      result, "launchAtLogin",
-      fl_value_new_bool(g_file_test(AutostartPath().c_str(), G_FILE_TEST_EXISTS)));
-  return result;
-}
-
-// ---------------------------------------------------------------------------
-// Dispatch
-
 bool IsWebUrl(const gchar* url) {
   return url != nullptr && (g_str_has_prefix(url, "https://") ||
                             g_str_has_prefix(url, "http://"));
 }
 
-void MethodCallCb(FlMethodChannel* channel, FlMethodCall* call,
-                  gpointer user_data) {
-  auto* application = static_cast<GApplication*>(user_data);
-  const gchar* method = fl_method_call_get_name(call);
-  FlValue* args = fl_method_call_get_args(call);
-
-  g_autoptr(FlMethodResponse) response = nullptr;
-  auto success = [&](FlValue* value) {
-    response = FL_METHOD_RESPONSE(fl_method_success_response_new(value));
-  };
-
-  if (g_strcmp0(method, "revealInFinder") == 0) {
-    const gchar* path = ArgString(args, "path");
-    if (path != nullptr) RevealInFileManager(path);
-    success(nullptr);
-  } else if (g_strcmp0(method, "openDirectory") == 0) {
-    const gchar* path = ArgString(args, "path");
-    g_autoptr(FlValue) ok = fl_value_new_bool(
-        path != nullptr && g_file_test(path, G_FILE_TEST_IS_DIR) &&
-        LaunchUri(FileUri(path)));
-    success(ok);
-  } else if (g_strcmp0(method, "openExternalUrl") == 0) {
-    // Only web pages (OAuth, release notes); never file:// or custom schemes.
-    const gchar* url = ArgString(args, "url");
-    g_autoptr(FlValue) ok = fl_value_new_bool(IsWebUrl(url) && LaunchUri(url));
-    success(ok);
-  } else if (g_strcmp0(method, "copyFileToClipboard") == 0) {
-    const gchar* path = ArgString(args, "path");
-    std::vector<std::string> paths;
-    if (path != nullptr) paths.emplace_back(path);
-    g_autoptr(FlValue) ok = fl_value_new_bool(CopyFilesToClipboard(paths));
-    success(ok);
-  } else if (g_strcmp0(method, "copyFilesToClipboard") == 0) {
-    g_autoptr(FlValue) ok =
-        fl_value_new_bool(CopyFilesToClipboard(ArgStringList(args, "paths")));
-    success(ok);
-  } else if (g_strcmp0(method, "readClipboard") == 0) {
-    g_autoptr(FlValue) result = ReadClipboard(ArgString(args, "imagePath"));
-    success(result);
-  } else if (g_strcmp0(method, "getSystemSettings") == 0) {
-    g_autoptr(FlValue) result = SystemSettings();
-    success(result);
-  } else if (g_strcmp0(method, "setLaunchAtLogin") == 0) {
-    g_autoptr(FlValue) ok =
-        fl_value_new_bool(SetLaunchAtLogin(ArgBool(args, "enabled", false)));
-    success(ok);
-  } else if (g_strcmp0(method, "quitApp") == 0) {
-    success(nullptr);
-    g_application_quit(application);
-  } else {
-    response = FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
-  }
-
-  g_autoptr(GError) error = nullptr;
-  if (!fl_method_call_respond(call, response, &error)) {
-    g_warning("Failed to answer %s: %s", method, error->message);
-  }
+FlMethodResponse* Success(FlValue* value) {
+  return FL_METHOD_RESPONSE(fl_method_success_response_new(value));
 }
 
 }  // namespace
 
-FlMethodChannel* desktop_channel_new(FlPluginRegistry* registry,
-                                     GApplication* application) {
-  g_autoptr(FlPluginRegistrar) registrar =
-      fl_plugin_registry_get_registrar_for_plugin(registry, "DropDrawerDesktop");
-  g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
-  FlMethodChannel* channel =
-      fl_method_channel_new(fl_plugin_registrar_get_messenger(registrar),
-                            kChannelName, FL_METHOD_CODEC(codec));
-  fl_method_channel_set_method_call_handler(channel, MethodCallCb, application,
-                                            nullptr);
-  return channel;
+bool desktop_launch_at_login() {
+  return g_file_test(AutostartPath().c_str(), G_FILE_TEST_EXISTS);
+}
+
+bool desktop_set_launch_at_login(bool enabled) {
+  return SetLaunchAtLogin(enabled);
+}
+
+FlMethodResponse* desktop_files_handle(const gchar* method, FlValue* args) {
+  if (g_strcmp0(method, "revealInFinder") == 0) {
+    const gchar* path = ArgString(args, "path");
+    if (path != nullptr) RevealInFileManager(path);
+    return Success(nullptr);
+  }
+  if (g_strcmp0(method, "openDirectory") == 0) {
+    const gchar* path = ArgString(args, "path");
+    g_autoptr(FlValue) ok = fl_value_new_bool(
+        path != nullptr && g_file_test(path, G_FILE_TEST_IS_DIR) &&
+        LaunchUri(FileUri(path)));
+    return Success(ok);
+  }
+  if (g_strcmp0(method, "openExternalUrl") == 0) {
+    // Only web pages (OAuth, release notes); never file:// or custom schemes.
+    const gchar* url = ArgString(args, "url");
+    g_autoptr(FlValue) ok = fl_value_new_bool(IsWebUrl(url) && LaunchUri(url));
+    return Success(ok);
+  }
+  if (g_strcmp0(method, "copyFileToClipboard") == 0) {
+    const gchar* path = ArgString(args, "path");
+    std::vector<std::string> paths;
+    if (path != nullptr) paths.emplace_back(path);
+    g_autoptr(FlValue) ok = fl_value_new_bool(CopyFilesToClipboard(paths));
+    return Success(ok);
+  }
+  if (g_strcmp0(method, "copyFilesToClipboard") == 0) {
+    g_autoptr(FlValue) ok =
+        fl_value_new_bool(CopyFilesToClipboard(ArgStringList(args, "paths")));
+    return Success(ok);
+  }
+  if (g_strcmp0(method, "readClipboard") == 0) {
+    g_autoptr(FlValue) result = ReadClipboard(ArgString(args, "imagePath"));
+    return Success(result);
+  }
+  return nullptr;
 }

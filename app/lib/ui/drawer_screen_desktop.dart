@@ -135,7 +135,8 @@ extension _DesktopLayout on _DrawerScreenState {
 
   /// Stage 1 drag guide pill docked at the drawer's exact right-center position.
   Widget _buildDragGuidePill(DropDrawerController c) {
-    final isWindows = c.windowService.isWindows;
+    // Windows and Linux draw the pill in Flutter; macOS sizes its own.
+    final isWindows = c.windowService.isWindowsLike;
     final pillRadius = isWindows ? 8.0 : 13.0;
     return DropRegion(
       formats: const [Formats.fileUri, Formats.plainText],

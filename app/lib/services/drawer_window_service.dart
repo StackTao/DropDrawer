@@ -50,6 +50,10 @@ class DrawerWindowService {
   /// and whether DWM actually applied it (Windows 11 22H2 and later).
   bool windowsBackdropEnabled = true;
   bool windowsBackdrop = false;
+
+  /// Linux: whether the native runner can show the edge drawer, i.e. it runs
+  /// on an X11 display (XWayland included). Reported with the native state.
+  bool linuxEdgeDrawerSupported = false;
   bool modalOpen = false;
   int _lastActiveTransferCount = 0;
   bool _mobileTransferActive = false;
@@ -82,6 +86,8 @@ class DrawerWindowService {
           windowsBackdrop = args['backdrop'] as bool? ?? windowsBackdrop;
           windowsBackdropEnabled =
               args['backdropEnabled'] as bool? ?? windowsBackdropEnabled;
+          linuxEdgeDrawerSupported =
+              args['edgeDrawerSupported'] as bool? ?? linuxEdgeDrawerSupported;
           onStateChanged?.call();
           unawaited(_confirmFrameDrawn(drawerMode));
         } else if (call.method == 'onPasteShortcut') {
@@ -131,18 +137,23 @@ class DrawerWindowService {
   bool get isIOS => Platform.isIOS;
   bool get isAndroid => Platform.isAndroid;
   bool get isMobile => isIOS || isAndroid;
-  bool get supportsEdgeDrawer => Platform.isMacOS || isWindows;
-  /// The native runner answers `com.dropdrawer/drawer_window`. Linux has no
-  /// edge drawer yet but implements the file, clipboard, URL and autostart
-  /// calls (see `app/linux/runner/desktop_channel.cc`).
+  bool get supportsEdgeDrawer =>
+      Platform.isMacOS || isWindows || (isLinux && linuxEdgeDrawerSupported);
+  /// The native runner answers `com.dropdrawer/drawer_window`. On Linux it
+  /// always handles the file, clipboard, URL and autostart calls, and the
+  /// edge drawer calls only on X11 (`app/linux/runner/drawer_window.cc`).
   bool get hasDesktopChannel => supportsEdgeDrawer || isLinux;
+  /// Desktop drawers whose chrome Flutter draws itself (drag guide, handle
+  /// dragging, pill style, Ctrl-based shortcuts): Windows and Linux. macOS
+  /// draws those natively.
+  bool get isWindowsLike => isWindows || isLinux;
   bool get needsMacTrafficLightPadding => Platform.isMacOS && !edgeMode;
   /// Ctrl-based shortcuts everywhere but Apple platforms.
   bool get usesControlKey => isWindows || isLinux;
   String get pasteShortcutLabel => usesControlKey ? 'Ctrl+V' : '⌘V';
 
   Future<void> showDragGuide() async {
-    if (!isWindows || drawerMode != 'collapsed' || _dragGuidePending) return;
+    if (!isWindowsLike || drawerMode != 'collapsed' || _dragGuidePending) return;
     _dragGuidePending = true;
     try {
       await _channel.invokeMethod('showDragGuide');
@@ -152,7 +163,7 @@ class DrawerWindowService {
   }
 
   Future<void> moveDrawerHandle({bool save = false}) async {
-    if (!isWindows) return;
+    if (!isWindowsLike) return;
     if (!save && _handleMovePending) return;
     _handleMovePending = true;
     try {
@@ -479,7 +490,10 @@ class DrawerWindowService {
   /// relaunches, Windows runs the installer silently and relaunches, Android
   /// opens the system installer.
   Future<UpdateInstallResult> installUpdate(String path) async {
-    if (!isAndroid && !supportsEdgeDrawer) return UpdateInstallResult.unavailable;
+    // Linux builds do not update themselves yet.
+    if (isLinux || (!isAndroid && !supportsEdgeDrawer)) {
+      return UpdateInstallResult.unavailable;
+    }
     final channel = isAndroid ? _mobileChannel : _channel;
     final result = await channel.invokeMethod<String>(
       'installUpdate',
@@ -497,7 +511,7 @@ class DrawerWindowService {
 
   /// macOS: opens a downloaded disk image in Finder for a manual install.
   Future<bool> openUpdatePackage(String path) async {
-    if (!supportsEdgeDrawer || isWindows) return false;
+    if (!supportsEdgeDrawer || isWindows || isLinux) return false;
     final result = await _channel.invokeMethod<String>(
       'openUpdatePackage',
       {'path': path},
@@ -564,6 +578,8 @@ class DrawerWindowService {
         windowsBackdrop = raw['backdrop'] as bool? ?? windowsBackdrop;
         windowsBackdropEnabled =
             raw['backdropEnabled'] as bool? ?? windowsBackdropEnabled;
+        linuxEdgeDrawerSupported =
+            raw['edgeDrawerSupported'] as bool? ?? linuxEdgeDrawerSupported;
         onStateChanged?.call();
       }
     } catch (_) {}

@@ -2360,6 +2360,13 @@ class DropDrawerController extends ChangeNotifier {
     if (dl != null) {
       return p.join(dl.path, 'DropDrawer');
     }
+    // Linux finds both folders through the xdg-user-dir tool; without it
+    // (minimal installs) the documents lookup throws. ~/Downloads is the XDG
+    // default either way.
+    final home = Platform.environment['HOME'];
+    if (Platform.isLinux && home != null && home.isNotEmpty) {
+      return p.join(home, 'Downloads', 'DropDrawer');
+    }
     final doc = await getApplicationDocumentsDirectory();
     return p.join(doc.path, 'DropDrawer');
   }

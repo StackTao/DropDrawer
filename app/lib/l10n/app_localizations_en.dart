@@ -1134,6 +1134,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'The global shortcut may already be in use. Choose another combination';
 
   @override
+  String get waylandBlocksGlobalShortcuts =>
+      'Wayland sessions do not let apps register global shortcuts; the shortcut still works while DropDrawer is focused';
+
+  @override
   String get dropdrawerNeedsMacosAccessibilityPermissionTo =>
       'DropDrawer needs macOS Accessibility permission to respond to the global shortcut in other apps';
 
@@ -1202,7 +1206,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String shareClipboardText(Object url, Object plainPasscode) {
-    return 'Link: $url\\nPasscode: $plainPasscode';
+    return 'Link: $url\nPasscode: $plainPasscode';
   }
 
   @override
@@ -1252,7 +1256,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get noShareLinksYetNclickAn =>
-      'No share links yet\\nClick an item\'s link icon, or use Select to bundle several items into one link';
+      'No share links yet\nClick an item\'s link icon, or use Select to bundle several items into one link';
 
   @override
   String get n1Hour => '1 hour';
@@ -2190,15 +2194,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get tapAddAtTheBottomRight =>
-      'Tap “Add” at the bottom right to choose files or photos, or paste\\nYou can also send from other apps with “Share → DropDrawer”';
+      'Tap “Add” at the bottom right to choose files or photos, or paste\nYou can also send from other apps with “Share → DropDrawer”';
 
   @override
   String get tapAtTheBottomRightTo =>
-      'Tap “+” at the bottom right to choose files or photos, or paste\\nYou can also send from other apps with “Share → DropDrawer”';
+      'Tap “+” at the bottom right to choose files or photos, or paste\nYou can also send from other apps with “Share → DropDrawer”';
 
   @override
   String get dragAFileOrTextNear =>
-      'Drag a file or text near the floating guide\\nClick the edge handle to open · drag it to move it along or across edges';
+      'Drag a file or text near the floating guide\nClick the edge handle to open · drag it to move it along or across edges';
 
   @override
   String get noMatches => 'No matches';

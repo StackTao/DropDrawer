@@ -54,7 +54,7 @@ class _PreferencesViewState extends State<PreferencesView> {
     }
     setState(() {
       _recordingHotkey = true;
-      _hotkeyHint = widget.controller.windowService.isWindows
+      _hotkeyHint = widget.controller.windowService.usesControlKey
           ? l10n.pressACombinationThatIncludesCtrl
           : l10n.pressAKeyCombinationItMust;
     });
@@ -471,7 +471,9 @@ class _PreferencesViewState extends State<PreferencesView> {
 
   Widget _buildContent(BuildContext context) {
     final c = widget.controller;
-    final isWindows = c.windowService.isWindows;
+    final isLinux = c.windowService.isLinux;
+    // Linux shares the Windows shortcuts, presets and taskbar wording.
+    final isWindows = c.windowService.isWindowsLike;
     final thresholdMb = c.autoCloudThresholdBytes ~/ (1024 * 1024);
     if (UiDensity.isTouch(context)) {
       return PhonePage(title: l10n.preferences, body: _buildPhoneBody(c));
@@ -776,7 +778,11 @@ class _PreferencesViewState extends State<PreferencesView> {
               ),
               if (c.windowService.supportsEdgeDrawer) ...[
                 const SizedBox(height: 16),
-                _SectionLabel(isWindows ? l10n.windowWindowsIntegration : l10n.windowMacosIntegration),
+                _SectionLabel(isLinux
+                    ? l10n.windowLinuxIntegration
+                    : isWindows
+                        ? l10n.windowWindowsIntegration
+                        : l10n.windowMacosIntegration),
                 const SizedBox(height: 6),
                 _GroupBox(
                   children: [
@@ -880,7 +886,7 @@ class _PreferencesViewState extends State<PreferencesView> {
                                           children: [
                                             Icon(
                                               // ⌘ is a Mac key; Windows shows a keyboard.
-                                              _recordingHotkey || c.windowService.isWindows
+                                              _recordingHotkey || c.windowService.isWindowsLike
                                                   ? CupertinoIcons.keyboard
                                                   : CupertinoIcons.command,
                                               size: 12,
@@ -1005,7 +1011,9 @@ class _PreferencesViewState extends State<PreferencesView> {
                                           c.windowService
                                                   .hasGlobalHotkeyPermission
                                               ? l10n.hotkeyReady(c.windowService.hotkeyLabel)
-                                              : isWindows
+                                              : c.windowService.hotkeyEngine == 'wayland'
+                                                  ? l10n.waylandBlocksGlobalShortcuts
+                                                  : isWindows
                                                   ? l10n.theGlobalShortcutMayAlreadyBe
                                                   : l10n.dropdrawerNeedsMacosAccessibilityPermissionTo,
                                           style: TextStyle(
@@ -1105,7 +1113,7 @@ class _PreferencesViewState extends State<PreferencesView> {
                       value: c.windowService.showDockIcon,
                       onChanged: (v) => c.windowService.setShowDockIcon(v),
                     ),
-                    if (isWindows) ...[
+                    if (c.windowService.isWindows) ...[
                       const Divider(height: 0.5, thickness: 0.5, indent: 12),
                       _SwitchRow(
                         title: l10n.translucentBackground,
@@ -1123,9 +1131,11 @@ class _PreferencesViewState extends State<PreferencesView> {
                     const Divider(height: 0.5, thickness: 0.5, indent: 12),
                     _SwitchRow(
                       title: l10n.launchAtLogin,
-                      subtitle: isWindows
-                          ? l10n.staysInTheSystemTrayWhen
-                          : l10n.runsQuietlyInTheMenuBar,
+                      subtitle: isLinux
+                          ? l10n.startsWhenYouLogInToLinux
+                          : isWindows
+                              ? l10n.staysInTheSystemTrayWhen
+                              : l10n.runsQuietlyInTheMenuBar,
                       value: c.windowService.launchAtLogin,
                       onChanged: (v) async {
                         final ok = await c.windowService.setLaunchAtLogin(v);

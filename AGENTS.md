@@ -11,11 +11,11 @@
   - Rust P2P 核心（`crates/p2p-core`：`iroh` QUIC、断点续传、BLAKE3、实时路径、中继打洞重试、送达回执、双向取消）
   - Flutter **macOS 桌面端**（原生贴边抽屉、展开态/折叠态可拖拽停靠、`NSMenu`、`CGEventTap` 全局热键、签名与 DMG 打包）
   - Flutter **Windows 桌面端**（Win32 贴边抽屉、展开态/折叠态可拖拽停靠、托盘单实例、Inno Setup 覆盖升级/卸载清理、GitHub Actions 端到端烟测）
-  - Flutter **Linux 桌面端（预览）**：GTK 3 普通窗口（`app/linux`，单实例），文件管理器定位、剪贴板文件读写、开机自启（XDG autostart）；`scripts/build_linux_release.sh` 打包 `DropDrawer-Linux-x64.tar.gz`（含 `install.sh`），`linux-desktop.yml` 编译并做启动烟测。暂无贴边抽屉、全局热键、托盘和软件内更新
+  - Flutter **Linux 桌面端（预览）**：GTK 3（`app/linux`，单实例），X11（含 XWayland）下与 Windows 相同的贴边抽屉（XShape 隐藏 / 圆角、XFixes 监听 `XdndSelection` 弹出拖拽引导、`XGrabKey` 全局热键）、托盘（运行时 `dlopen` libayatana-appindicator）、关闭进托盘、`--background` 开机自启；文件管理器定位、剪贴板文件读写；`scripts/build_linux_release.sh` 打包 `DropDrawer-Linux-x64.tar.gz`（含 `install.sh`），`linux-desktop.yml` 编译并做启动烟测。暂无软件内更新
   - Flutter **桌面端（macOS / Windows）与 Android 移动端**：macOS/Windows 原生贴边抽屉、展开态/折叠态可拖拽停靠、托盘与安装包；Android 触控 UI（Material 3）、`ACTION_SEND` + `FileProvider` + `MediaStore` + `android-apk.yml` CI
   - **原生 Swift / SwiftUI iOS 客户端（`apple/`）**：`DropDrawerCore`（REST / WebSocket / `DropDrawerP2P.xcframework` / Keychain + App Group 存储）、`DropDrawerIOS`（iOS 16.2+/26 Liquid Glass 原生导航、QuickLook、相册流式导入、降采样缩略图缓存、本地缓存清理）与 `DropDrawerShareExtension`（`group.com.dropdrawer.shared`），由 `apple/project.yml` + `scripts/build_apple_p2p.sh` 构建
 - **后续增强方向**：
-  - Linux 第二阶段：X11 / KDE 下的贴边抽屉与全局热键（GNOME Wayland 不允许应用自行定位窗口），AppImage 与软件内更新。
+  - Linux：AppImage 打包与软件内更新；Wayland 原生会话下的全局热键（XDG GlobalShortcuts 门户）。
   - iOS 真机 Apple Developer App Group 签名 / TestFlight 与 Android 正式 Release 签名密钥配置。
 
 ---
@@ -51,10 +51,16 @@
     - 常规窗口顶部左侧 `78px` 留白仅用于 macOS 红绿灯（`windowService.needsMacTrafficLightPadding`），不要加在 Windows/移动端上。
 16. **抽屉模式切换必须等 Flutter 画好再显示**：原生层切换 `collapsed` / `drag_pill` / `expanded` 时先隐藏窗口（macOS `alphaValue = 0`，Windows 空 `SetWindowRgn`），改尺寸后再发 `onDrawerStateChanged`，收到 Dart 回传的 `drawerFrameReady {mode}` 才显示（超时 160ms 兜底）。否则旧模式的布局会被拉伸进新尺寸的窗口里（"变形"）。改动该协议时必须同步 `drawer_window_service.dart`、`MainFlutterWindow.swift` 与 `drawer_window.cpp`；动画只用等比缩放与临界阻尼弹簧，不要再用 `sx ≠ sy` 的变换。
 16a. **`drawer_screen.dart` 按 part 拆分**：手机端和桌面端的构建方法分别在 `drawer_screen_phone.dart` / `drawer_screen_desktop.dart` 的 `extension` 里，小组件在 `drawer_screen_widgets.dart`。extension 里不能调用 `setState`（protected），需要 `setState` 的方法留在 `_DrawerScreenState` 本体；extension 里引用类的静态成员要写 `_DrawerScreenState.xxx`。服务端路由同理按领域拆在 `crates/server/src/routes/{account,devices,storage_backends,items,shares,ws}.rs`，子模块 `use super::*`，供路由表使用的函数标 `pub(super)`。
-16b. **Linux 只实现桌面通道的一部分**：`DrawerWindowService.supportsEdgeDrawer` 仍只有 macOS / Windows；Linux 走 `hasDesktopChannel`，由 `app/linux/runner/desktop_channel.cc` 实现 `revealInFinder`、`openDirectory`、`openExternalUrl`（只放行 http/https）、`copyFile(s)ToClipboard`、`readClipboard`（返回格式与 macOS / Windows 相同）、`getSystemSettings`、`setLaunchAtLogin`、`quitApp`，其余方法回「未实现」。新增桌面方法时：要在 Linux 上用就同时实现 `desktop_channel.cc` 并在 Dart 里改用 `hasDesktopChannel` 判断，否则保持 `supportsEdgeDrawer`。选文件和选文件夹在 Linux 上走 `file_picker`，缩略图走 Dart 解码（与 Windows 相同）。
-    - 平台判断不要用「不是 Windows 就当 macOS」：快捷键文字用 `usesControlKey`（Windows 与 Linux 显示 Ctrl），文件管理器文案分三种（访达 / 资源管理器 / 文件管理器）。
-    - Flutter CI 跑在 Linux 上，`Platform.isLinux` 为真：测试里继承 `DrawerWindowService` 的假对象要覆写 `isLinux => false`（除非就是在测 Linux），否则会走 Linux 分支。
-    - 文件夹打包在 Linux 上先用 `zip`，没有时退回 `python3 -I -m zipfile`。
+16b. **Linux 桌面通道由 `app/linux/runner/drawer_window.cc` 实现，按 Windows 的行为对齐**：
+    - 贴边抽屉只在 X11（含 XWayland）上可用：原生在状态里回报 `edgeDrawerSupported`，Dart 的 `supportsEdgeDrawer` 在 Linux 上取决于它。`main.cc` 默认 `gdk_set_allowed_backends("x11,wayland")`，`DROPDRAWER_PREFER_WAYLAND=1` 时原生 Wayland 运行，只有普通窗口。
+    - 模式切换协议与第 16 条相同：先用空 XShape 隐藏并改尺寸，等窗口管理器的 `configure-event` 确认新尺寸后才发 `onDrawerStateChanged`（120ms 兜底），收到 `drawerFrameReady` 再显示（160ms 兜底）。隐藏期间必须拦住窗口的 `draw`（`OnDraw`）：Flutter GTK 嵌入层画新尺寸时只等 100ms，超时后在非共享 OpenGL 路径上会把旧的小帧缓冲当成新尺寸上传，越界读崩溃（软件渲染必现）。
+    - 窗口管理器可能在缩小完成前就摆放窗口，`configure-event` 里按目标位置再 `gtk_window_move` 一次。
+    - 外部拖拽检测：XFixes 监听 `XdndSelection` 换主人且鼠标按下，等同 Windows 的 OLE 拖拽检测；主人是本进程窗口时算自己拖出，不弹引导也不收起。
+    - 全局热键存的是 Windows 虚拟键码 + MOD_* 位（与 Dart 预设一致），X11 用 `XGrabKey`（含 CapsLock/NumLock 组合）；Wayland 会话（含 XWayland）不注册，回报 `hotkeyEngine: wayland`，只在窗口有焦点时生效。
+    - 托盘用 `dlopen` 加载 libayatana-appindicator（没有则不显示托盘），且只有会话里存在 `org.kde.StatusNotifierWatcher` 时才算有托盘；有托盘时屏蔽 FlView 的 `delete-event`（它会把关闭变成退出请求），关闭改为隐藏。原生偏好存在 `~/.config/dropdrawer/native.ini`。
+    - 文件、剪贴板、URL、开机自启在 `desktop_files.cc`；新增桌面方法要在 Linux 上用就同时实现，否则回「未实现」。Dart 里 Windows 与 Linux 共用的 Flutter 自绘逻辑（拖拽引导、拖动手柄、胶囊样式、Ctrl 快捷键预设）用 `isWindowsLike` 判断，不要再写「不是 Windows 就当 macOS」。
+    - Flutter CI 跑在 Linux 上，`Platform.isLinux` 为真：测试里继承 `DrawerWindowService` 的假对象要覆写 `isLinux => false`（除非就是在测 Linux）。
+    - 文件夹打包在 Linux 上先用 `zip`，没有时退回 `python3 -I -m zipfile`；默认下载目录在没有 `xdg-user-dir` 时退回 `~/Downloads/DropDrawer`。
 
 17. **界面配色只用 `MacPalette`，且它不是常量**：手机端跟随系统浅色/深色（`MacPalette.use` + `main.dart` 全量重建），桌面端固定深色（macOS 窗口强制 `darkAqua`）。`MacPalette.*` 是运行时 getter，不能放进 `const` 表达式或参数默认值；不要新增 `Colors.white/black.withValues(...)` 或深色十六进制字面量，改用 `MacPalette.fill()`（中性叠加）、`shade()`（凹陷区域）、`group()`（分组面板）、`background`、`onTextPrimary` 等语义色。Material 3 的分隔线和描边颜色取自 `colorScheme.outlineVariant` / `outline`，不是 `dividerColor`。
 18. **Windows 毛玻璃需要 DWM 确认后才半透明**：`ApplyBackdrop()` 用 `DWMWA_SYSTEMBACKDROP_TYPE`（常规窗口 Mica、边缘抽屉 Acrylic，Windows 11 22H2+）并 `DwmExtendFrameIntoClientArea`；只有原生回报 `backdrop: true` 时 Flutter 才画半透明底色，否则保持不透明 `#202020`。偏好设置里可关闭（注册表 `Backdrop`）。

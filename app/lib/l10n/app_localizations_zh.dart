@@ -1018,6 +1018,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get theGlobalShortcutMayAlreadyBe => '全局快捷键可能已被占用，请换一个组合键';
 
   @override
+  String get waylandBlocksGlobalShortcuts =>
+      'Wayland 会话不允许应用注册全局快捷键；DropDrawer 窗口在前台时快捷键仍然可用';
+
+  @override
   String get dropdrawerNeedsMacosAccessibilityPermissionTo =>
       '需要开启 macOS「辅助功能」权限才能在其他应用下响应全局快捷键';
 

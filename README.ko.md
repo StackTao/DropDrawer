@@ -94,7 +94,7 @@ DropDrawer는 파일을 전송하고 임시로 보관하는 자체 호스팅 지
 | --- | --- |
 | macOS (Apple silicon) | [macOS 패키징 스크립트](scripts/build_macos_release.sh)로 `dist/DropDrawer-macOS.dmg`를 만듭니다. DMG를 열고 DropDrawer를 응용 프로그램 폴더로 끌어다 놓으세요. |
 | Windows (x64) | 성공한 [Windows installer](https://github.com/StackTao/DropDrawer/actions/workflows/windows-installer.yml) 실행에서 `DropDrawer-Windows-x64` 빌드 결과물을 다운로드합니다. 압축을 풀고 설치 프로그램을 실행하세요. |
-| Linux (x64, 미리보기) | 성공한 [Linux desktop](https://github.com/StackTao/DropDrawer/actions/workflows/linux-desktop.yml) 실행에서 `DropDrawer-Linux-x64` 빌드 결과물을 다운로드합니다. 압축을 풀고 `./install.sh`를 실행하세요. 현재 일반 창으로 실행되며, 가장자리 서랍·전역 단축키·앱 내 업데이트는 아직 지원하지 않습니다. |
+| Linux (x64, 미리보기) | 성공한 [Linux desktop](https://github.com/StackTao/DropDrawer/actions/workflows/linux-desktop.yml) 실행에서 `DropDrawer-Linux-x64` 빌드 결과물을 다운로드합니다. 압축을 풀고 `./install.sh`를 실행하세요. X11(XWayland 포함)에서는 Windows와 같은 가장자리 서랍, 전역 단축키, 트레이 아이콘을 쓸 수 있으며, 앱 내 업데이트는 아직 지원하지 않습니다. |
 | Android | 성공한 [Android APK](https://github.com/StackTao/DropDrawer/actions/workflows/android-apk.yml) 실행에서 `DropDrawer-Android-APK` 빌드 결과물을 다운로드합니다. 압축을 풀고 해당 APK를 설치하세요. |
 | iOS 16.2+ | macOS에서 네이티브 SwiftUI(`apple/`)와 Xcode로 [소스에서 빌드](#소스에서-빌드)합니다. 실제 기기에 설치하려면 코드 서명이 필요합니다. |
 

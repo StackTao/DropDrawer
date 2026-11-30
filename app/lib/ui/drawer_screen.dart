@@ -435,9 +435,11 @@ class _DrawerScreenState extends State<DrawerScreen>
 
         final isMobile = c.windowService.isMobile;
         final isWindows = c.windowService.isWindows;
-        // Windows 11 rounds edge windows by 8px; macOS uses its own 16px panel.
-        final radius =
-            c.windowService.edgeMode ? (isWindows ? 8.0 : 16.0) : 0.0;
+        // Windows 11 rounds edge windows by 8px, and the Linux runner shapes
+        // its edge window to match; macOS uses its own 16px panel.
+        final radius = c.windowService.edgeMode
+            ? (c.windowService.isWindowsLike ? 8.0 : 16.0)
+            : 0.0;
         if (isMobile) _showNewBannerAsToast(c);
         // Android's back button/gesture steps out of secondary pages, multi-
         // select and search before leaving the app.
@@ -583,10 +585,10 @@ class _DrawerScreenState extends State<DrawerScreen>
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
         onTap: () => c.windowService.expandDrawer(),
-        onPanUpdate: c.windowService.isWindows
+        onPanUpdate: c.windowService.isWindowsLike
             ? (_) => unawaited(c.windowService.moveDrawerHandle())
             : null,
-        onPanEnd: c.windowService.isWindows
+        onPanEnd: c.windowService.isWindowsLike
             ? (_) => unawaited(c.windowService.moveDrawerHandle(save: true))
             : null,
         child: AnimatedContainer(
@@ -614,7 +616,7 @@ class _DrawerScreenState extends State<DrawerScreen>
         ),
       ),
     );
-    if (!c.windowService.isWindows) return handle;
+    if (!c.windowService.isWindowsLike) return handle;
     return DropRegion(
       formats: const [Formats.fileUri, Formats.plainText],
       hitTestBehavior: HitTestBehavior.opaque,

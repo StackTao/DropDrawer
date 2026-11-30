@@ -1871,6 +1871,12 @@ abstract class AppLocalizations {
   /// **'全局快捷键可能已被占用，请换一个组合键'**
   String get theGlobalShortcutMayAlreadyBe;
 
+  /// No description provided for @waylandBlocksGlobalShortcuts.
+  ///
+  /// In zh, this message translates to:
+  /// **'Wayland 会话不允许应用注册全局快捷键；DropDrawer 窗口在前台时快捷键仍然可用'**
+  String get waylandBlocksGlobalShortcuts;
+
   /// No description provided for @dropdrawerNeedsMacosAccessibilityPermissionTo.
   ///
   /// In zh, this message translates to:

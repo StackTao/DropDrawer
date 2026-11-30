@@ -62,11 +62,41 @@ void main() {
     ]);
   });
 
+  test('Linux turns on the edge drawer when the runner reports X11', () async {
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      return call.method == 'getSystemSettings'
+          ? {'edgeDrawerSupported': true, 'hotkeyEngine': 'xgrabkey', 'hasGlobalHotkeyPermission': true}
+          : null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    final window = _LinuxX11Window();
+    expect(window.linuxEdgeDrawerSupported, isFalse);
+    await window.refreshSystemSettings();
+    expect(window.linuxEdgeDrawerSupported, isTrue);
+    expect(window.supportsEdgeDrawer, isTrue);
+    expect(window.isWindowsLike, isTrue);
+    expect(window.hotkeyEngine, 'xgrabkey');
+  });
+
   test('macOS keeps the Command shortcut label', () {
     final mac = _MacWindow();
     expect(mac.usesControlKey, isFalse);
     expect(mac.pasteShortcutLabel, '⌘V');
   });
+}
+
+/// Linux whose edge drawer support comes from the runner, as in the app.
+class _LinuxX11Window extends DrawerWindowService {
+  @override
+  bool get isLinux => true;
+  @override
+  bool get isWindows => false;
+  @override
+  bool get isIOS => false;
+  @override
+  bool get isAndroid => false;
 }
 
 class _MacWindow extends DrawerWindowService {

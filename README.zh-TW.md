@@ -94,7 +94,7 @@ DropDrawer 是一款可自行架設的跨平台檔案傳輸與暫存工具。桌
 | --- | --- |
 | macOS（Apple silicon） | 執行 [macOS 打包指令碼](scripts/build_macos_release.sh) 產生 `dist/DropDrawer-macOS.dmg`，開啟後將 DropDrawer 拖進「應用程式」。 |
 | Windows（x64） | 從成功執行的 [Windows installer](https://github.com/StackTao/DropDrawer/actions/workflows/windows-installer.yml) 工作流程下載 `DropDrawer-Windows-x64` 建置產物，解壓縮後執行安裝程式。 |
-| Linux（x64，預覽） | 從成功執行的 [Linux desktop](https://github.com/StackTao/DropDrawer/actions/workflows/linux-desktop.yml) 工作流程下載 `DropDrawer-Linux-x64` 建置產物，解壓縮後執行 `./install.sh`。目前以一般視窗執行，尚不支援貼邊抽屜、全域快捷鍵與應用程式內更新。 |
+| Linux（x64，預覽） | 從成功執行的 [Linux desktop](https://github.com/StackTao/DropDrawer/actions/workflows/linux-desktop.yml) 工作流程下載 `DropDrawer-Linux-x64` 建置產物，解壓縮後執行 `./install.sh`。在 X11（含 XWayland）下與 Windows 一樣有貼邊抽屜、全域快捷鍵與系統匣圖示；尚不支援應用程式內更新。 |
 | Android | 從成功執行的 [Android APK](https://github.com/StackTao/DropDrawer/actions/workflows/android-apk.yml) 工作流程下載 `DropDrawer-Android-APK` 建置產物，解壓縮後安裝對應的 APK。 |
 | iOS 16.2+ | 在 macOS 上使用原生 SwiftUI（`apple/`）和 Xcode [從原始碼建置](#從原始碼建置)。安裝到實體裝置需要設定簽署。 |
 

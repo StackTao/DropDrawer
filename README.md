@@ -82,7 +82,7 @@ The iPhone drawer offers quick access to files, photos, and the clipboard. Synce
 
 ## Features
 
-- **Desktop edge drawer**. On macOS and Windows, drag files in and out of the drawer, move it between displays, open it with a global shortcut, paste from the clipboard, and preview images. You can also switch to a standard window.
+- **Desktop edge drawer**. On macOS, Windows, and Linux (X11), drag files in and out of the drawer, move it between displays, open it with a global shortcut, paste from the clipboard, and preview images. You can also switch to a standard window.
 - **Mobile transfers**. Pick files or photos, paste content, use the system share sheet, and save images to your photo library on Android and iOS. Import from the Android share menu or use “Open in DropDrawer” on iOS.
 - **P2P first**. iroh QUIC tries a direct connection over the local network or the internet, with an encrypted relay when needed. Transfers support resuming, BLAKE3 integrity checks, delivery receipts, and cancellation from either device.
 - **Self-hosting and offline access**. The Rust server handles accounts, device presence, and drawer sync. It supports Google Drive, Quark Drive, Baidu Netdisk, S3-compatible storage (including Cloudflare R2), WebDAV, and local server storage.
@@ -94,7 +94,7 @@ The iPhone drawer offers quick access to files, photos, and the clipboard. Synce
 | --- | --- |
 | macOS (Apple silicon) | Run the [macOS packaging script](scripts/build_macos_release.sh) to create `dist/DropDrawer-macOS.dmg`. Open the DMG and drag DropDrawer to Applications. |
 | Windows (x64) | Download the `DropDrawer-Windows-x64` artifact from a successful [Windows installer](https://github.com/StackTao/DropDrawer/actions/workflows/windows-installer.yml) run. Unzip it and run the installer. |
-| Linux (x64, preview) | Download the `DropDrawer-Linux-x64` artifact from a successful [Linux desktop](https://github.com/StackTao/DropDrawer/actions/workflows/linux-desktop.yml) run, unpack it, and run `./install.sh`. It runs as a standard window; the edge drawer, global shortcut, and in-app updates are not available on Linux yet. |
+| Linux (x64, preview) | Download the `DropDrawer-Linux-x64` artifact from a successful [Linux desktop](https://github.com/StackTao/DropDrawer/actions/workflows/linux-desktop.yml) run, unpack it, and run `./install.sh`. On X11 (and XWayland) it has the same edge drawer, global shortcut, and tray icon as Windows; in-app updates are not available on Linux yet. |
 | Android | Download the `DropDrawer-Android-APK` artifact from a successful [Android APK](https://github.com/StackTao/DropDrawer/actions/workflows/android-apk.yml) run. Unzip it and install the appropriate APK. |
 | iOS 16.2+ | [Build from source](#build-from-source) on macOS with native SwiftUI (`apple/`) and Xcode. Installing on a physical device requires code signing. |
 
@@ -151,7 +151,7 @@ Run `./scripts/build_macos_release.sh` to create a DMG, or add `--install` to up
 
 ### Linux
 
-Install the GTK build packages (on Ubuntu or Debian: `sudo apt install clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev`), then run:
+Install the GTK build packages (on Ubuntu or Debian: `sudo apt install clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libx11-dev libxfixes-dev`), then run:
 
 ```bash
 cargo build --release -p p2p-core

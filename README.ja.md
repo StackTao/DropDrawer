@@ -94,7 +94,7 @@ DropDrawer は、ファイルを転送・一時保管できるセルフホスト
 | --- | --- |
 | macOS（Apple silicon） | [macOS パッケージ作成スクリプト](scripts/build_macos_release.sh)で `dist/DropDrawer-macOS.dmg` を作成します。DMG を開き、DropDrawer を「アプリケーション」にドラッグしてください。 |
 | Windows（x64） | 成功した [Windows installer](https://github.com/StackTao/DropDrawer/actions/workflows/windows-installer.yml) の実行結果から `DropDrawer-Windows-x64` をダウンロードし、展開してインストーラーを実行します。 |
-| Linux（x64、プレビュー） | 成功した [Linux desktop](https://github.com/StackTao/DropDrawer/actions/workflows/linux-desktop.yml) の実行結果から `DropDrawer-Linux-x64` をダウンロードし、展開して `./install.sh` を実行します。現在は通常のウィンドウで動作し、エッジドロワー、グローバルショートカット、アプリ内アップデートにはまだ対応していません。 |
+| Linux（x64、プレビュー） | 成功した [Linux desktop](https://github.com/StackTao/DropDrawer/actions/workflows/linux-desktop.yml) の実行結果から `DropDrawer-Linux-x64` をダウンロードし、展開して `./install.sh` を実行します。X11（XWayland を含む）では Windows と同じエッジドロワー、グローバルショートカット、トレイアイコンを使えます。アプリ内アップデートにはまだ対応していません。 |
 | Android | 成功した [Android APK](https://github.com/StackTao/DropDrawer/actions/workflows/android-apk.yml) の実行結果から `DropDrawer-Android-APK` をダウンロードし、展開して対象の APK をインストールします。 |
 | iOS 16.2+ | macOS 上でネイティブ SwiftUI（`apple/`）と Xcode を使い、[ソースからビルド](#ソースからビルド)します。実機へのインストールにはコード署名が必要です。 |
 

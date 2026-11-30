@@ -32,7 +32,7 @@ if [[ "${1:-}" == "--uninstall" ]]; then
 fi
 
 if [[ ! -x "$HERE/DropDrawer/dropdrawer" ]]; then
-  echo "error: run this script from the unpacked DropDrawer-Linux-x64 folder" >&2
+  echo "error: run this script from the unpacked DropDrawer-Linux-<arch> folder" >&2
   exit 1
 fi
 
