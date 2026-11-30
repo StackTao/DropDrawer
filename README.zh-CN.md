@@ -94,6 +94,7 @@ DropDrawer 是一款可自托管的跨平台文件传输与暂存工具。桌面
 | --- | --- |
 | macOS（Apple silicon） | 运行 [macOS 打包脚本](scripts/build_macos_release.sh) 生成 `dist/DropDrawer-macOS.dmg`，打开后拖入「应用程序」 |
 | Windows（x64） | 在 [Windows installer](https://github.com/StackTao/DropDrawer/actions/workflows/windows-installer.yml) 的成功运行中下载 `DropDrawer-Windows-x64` 构建产物，解压后运行安装程序 |
+| Linux（x64，预览） | 在 [Linux desktop](https://github.com/StackTao/DropDrawer/actions/workflows/linux-desktop.yml) 的成功运行中下载 `DropDrawer-Linux-x64` 构建产物，解压后运行 `./install.sh`。目前以普通窗口运行，暂不支持贴边抽屉、全局快捷键和软件内更新 |
 | Android | 在 [Android APK](https://github.com/StackTao/DropDrawer/actions/workflows/android-apk.yml) 的成功运行中下载 `DropDrawer-Android-APK` 构建产物，解压后安装对应 APK |
 | iOS 16.2+ | 在 macOS 上通过原生 SwiftUI（`apple/`）和 Xcode [从源码构建](#从源码构建)，真机安装需要配置签名 |
 
@@ -148,6 +149,17 @@ curl -fsS http://localhost:8080/health
 
 运行 `./scripts/build_macos_release.sh` 打包 DMG，或加上 `--install` 更新本机「应用程序」中的 DropDrawer。使用全局快捷键时，可按系统提示授予辅助功能和输入监控权限。
 
+### Linux
+
+先安装 GTK 构建依赖（Ubuntu / Debian：`sudo apt install clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev`），然后运行：
+
+```bash
+cargo build --release -p p2p-core
+(cd app && flutter pub get --enforce-lockfile && flutter run -d linux)
+```
+
+运行 `./scripts/build_linux_release.sh` 生成 `dist/DropDrawer-Linux-x64.tar.gz`。
+
 ### iOS（原生 SwiftUI）
 
 ```bash
@@ -163,7 +175,7 @@ curl -fsS http://localhost:8080/health
 
 | 路径 | 用途 |
 | --- | --- |
-| [app](app) | Flutter 桌面端（macOS / Windows）与 Android 客户端及平台原生集成 |
+| [app](app) | Flutter 桌面端（macOS / Windows / Linux）与 Android 客户端及平台原生集成 |
 | [apple](apple) | 原生 Swift / SwiftUI iOS 客户端（`DropDrawerIOS`、`DropDrawerShareExtension`、`DropDrawerCore`） |
 | [crates/server](crates/server) | Axum、SQLite、WebSocket、存储适配器和外链下载 |
 | [crates/p2p-core](crates/p2p-core) | iroh QUIC 传输核心及原生 FFI |

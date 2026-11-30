@@ -380,6 +380,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Copy file (paste into File Explorer with Ctrl+V)';
 
   @override
+  String get copyFilePasteIntoFileManager =>
+      'Copy file (paste into your file manager with Ctrl+V)';
+
+  @override
   String get copyFilePasteIntoFinderOr =>
       'Copy file (paste into Finder or other apps with ⌘V)';
 
@@ -394,6 +398,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get showInFileExplorerOrDrag =>
       'Show in File Explorer (or drag the card out)';
+
+  @override
+  String get showInFileManagerOrDrag =>
+      'Show in file manager (or drag the card out)';
 
   @override
   String get showInFinderOrDragThe => 'Show in Finder (or drag the card out)';
@@ -906,6 +914,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get showInFileExplorer => 'Show in File Explorer';
 
   @override
+  String get showInFileManager => 'Show in file manager';
+
+  @override
   String get showInFinder => 'Show in Finder';
 
   @override
@@ -1081,6 +1092,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get windowMacosIntegration => 'Window & macOS integration';
 
   @override
+  String get windowLinuxIntegration => 'Desktop integration';
+
+  @override
   String get drawerEdge => 'Drawer edge';
 
   @override
@@ -1172,6 +1186,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get runsQuietlyInTheMenuBar =>
       'Runs quietly in the menu bar and at the screen edge when you log in to macOS';
+
+  @override
+  String get startsWhenYouLogInToLinux =>
+      'Starts DropDrawer when you log in to your desktop';
 
   @override
   String get launchAtLoginTurnedOn => 'Launch at login turned on';
@@ -2160,8 +2178,8 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String deleteCount(Object selectedItemsLength) {
-    return 'Delete ($selectedItemsLength)';
+  String removeCount(Object count) {
+    return 'Remove ($count)';
   }
 
   @override

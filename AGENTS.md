@@ -11,9 +11,11 @@
   - Rust P2P 核心（`crates/p2p-core`：`iroh` QUIC、断点续传、BLAKE3、实时路径、中继打洞重试、送达回执、双向取消）
   - Flutter **macOS 桌面端**（原生贴边抽屉、展开态/折叠态可拖拽停靠、`NSMenu`、`CGEventTap` 全局热键、签名与 DMG 打包）
   - Flutter **Windows 桌面端**（Win32 贴边抽屉、展开态/折叠态可拖拽停靠、托盘单实例、Inno Setup 覆盖升级/卸载清理、GitHub Actions 端到端烟测）
+  - Flutter **Linux 桌面端（预览）**：GTK 3 普通窗口（`app/linux`，单实例），文件管理器定位、剪贴板文件读写、开机自启（XDG autostart）；`scripts/build_linux_release.sh` 打包 `DropDrawer-Linux-x64.tar.gz`（含 `install.sh`），`linux-desktop.yml` 编译并做启动烟测。暂无贴边抽屉、全局热键、托盘和软件内更新
   - Flutter **桌面端（macOS / Windows）与 Android 移动端**：macOS/Windows 原生贴边抽屉、展开态/折叠态可拖拽停靠、托盘与安装包；Android 触控 UI（Material 3）、`ACTION_SEND` + `FileProvider` + `MediaStore` + `android-apk.yml` CI
   - **原生 Swift / SwiftUI iOS 客户端（`apple/`）**：`DropDrawerCore`（REST / WebSocket / `DropDrawerP2P.xcframework` / Keychain + App Group 存储）、`DropDrawerIOS`（iOS 16.2+/26 Liquid Glass 原生导航、QuickLook、相册流式导入、降采样缩略图缓存、本地缓存清理）与 `DropDrawerShareExtension`（`group.com.dropdrawer.shared`），由 `apple/project.yml` + `scripts/build_apple_p2p.sh` 构建
 - **后续增强方向**：
+  - Linux 第二阶段：X11 / KDE 下的贴边抽屉与全局热键（GNOME Wayland 不允许应用自行定位窗口），AppImage 与软件内更新。
   - iOS 真机 Apple Developer App Group 签名 / TestFlight 与 Android 正式 Release 签名密钥配置。
 
 ---
@@ -49,6 +51,11 @@
     - 常规窗口顶部左侧 `78px` 留白仅用于 macOS 红绿灯（`windowService.needsMacTrafficLightPadding`），不要加在 Windows/移动端上。
 16. **抽屉模式切换必须等 Flutter 画好再显示**：原生层切换 `collapsed` / `drag_pill` / `expanded` 时先隐藏窗口（macOS `alphaValue = 0`，Windows 空 `SetWindowRgn`），改尺寸后再发 `onDrawerStateChanged`，收到 Dart 回传的 `drawerFrameReady {mode}` 才显示（超时 160ms 兜底）。否则旧模式的布局会被拉伸进新尺寸的窗口里（"变形"）。改动该协议时必须同步 `drawer_window_service.dart`、`MainFlutterWindow.swift` 与 `drawer_window.cpp`；动画只用等比缩放与临界阻尼弹簧，不要再用 `sx ≠ sy` 的变换。
 16a. **`drawer_screen.dart` 按 part 拆分**：手机端和桌面端的构建方法分别在 `drawer_screen_phone.dart` / `drawer_screen_desktop.dart` 的 `extension` 里，小组件在 `drawer_screen_widgets.dart`。extension 里不能调用 `setState`（protected），需要 `setState` 的方法留在 `_DrawerScreenState` 本体；extension 里引用类的静态成员要写 `_DrawerScreenState.xxx`。服务端路由同理按领域拆在 `crates/server/src/routes/{account,devices,storage_backends,items,shares,ws}.rs`，子模块 `use super::*`，供路由表使用的函数标 `pub(super)`。
+16b. **Linux 只实现桌面通道的一部分**：`DrawerWindowService.supportsEdgeDrawer` 仍只有 macOS / Windows；Linux 走 `hasDesktopChannel`，由 `app/linux/runner/desktop_channel.cc` 实现 `revealInFinder`、`openDirectory`、`openExternalUrl`（只放行 http/https）、`copyFile(s)ToClipboard`、`readClipboard`（返回格式与 macOS / Windows 相同）、`getSystemSettings`、`setLaunchAtLogin`、`quitApp`，其余方法回「未实现」。新增桌面方法时：要在 Linux 上用就同时实现 `desktop_channel.cc` 并在 Dart 里改用 `hasDesktopChannel` 判断，否则保持 `supportsEdgeDrawer`。选文件和选文件夹在 Linux 上走 `file_picker`，缩略图走 Dart 解码（与 Windows 相同）。
+    - 平台判断不要用「不是 Windows 就当 macOS」：快捷键文字用 `usesControlKey`（Windows 与 Linux 显示 Ctrl），文件管理器文案分三种（访达 / 资源管理器 / 文件管理器）。
+    - Flutter CI 跑在 Linux 上，`Platform.isLinux` 为真：测试里继承 `DrawerWindowService` 的假对象要覆写 `isLinux => false`（除非就是在测 Linux），否则会走 Linux 分支。
+    - 文件夹打包在 Linux 上先用 `zip`，没有时退回 `python3 -I -m zipfile`。
+
 17. **界面配色只用 `MacPalette`，且它不是常量**：手机端跟随系统浅色/深色（`MacPalette.use` + `main.dart` 全量重建），桌面端固定深色（macOS 窗口强制 `darkAqua`）。`MacPalette.*` 是运行时 getter，不能放进 `const` 表达式或参数默认值；不要新增 `Colors.white/black.withValues(...)` 或深色十六进制字面量，改用 `MacPalette.fill()`（中性叠加）、`shade()`（凹陷区域）、`group()`（分组面板）、`background`、`onTextPrimary` 等语义色。Material 3 的分隔线和描边颜色取自 `colorScheme.outlineVariant` / `outline`，不是 `dividerColor`。
 18. **Windows 毛玻璃需要 DWM 确认后才半透明**：`ApplyBackdrop()` 用 `DWMWA_SYSTEMBACKDROP_TYPE`（常规窗口 Mica、边缘抽屉 Acrylic，Windows 11 22H2+）并 `DwmExtendFrameIntoClientArea`；只有原生回报 `backdrop: true` 时 Flutter 才画半透明底色，否则保持不透明 `#202020`。偏好设置里可关闭（注册表 `Backdrop`）。
 19. **应用内更新只给打了发布标签的构建**：`DROPDRAWER_RELEASE_TAG` 必须与 `app/pubspec.yaml` 版本一致（`scripts/check_release_tag.sh`，macOS 打包脚本和两个 CI 工作流都会调用）；未打标签的构建是开发版，不检查更新。原生安装入口 `installUpdate` 需同步 `drawer_window_service.dart`、`MainFlutterWindow.swift`（挂载 DMG、校验新包满足当前应用的指定签名要求后退出替换并重启）、`drawer_files.cpp`（`/SILENT /UPDATE=1` 运行安装器，`DropDrawer.iss` 据此重启应用）与 `MainActivity.kt`（比对签名证书）。macOS 发布版必须始终用同一张证书签名，不要给 Windows 更新包加 Mark-of-the-Web。
@@ -57,7 +64,7 @@
     - 若更改过项目目录路径，需先清理 `app/build/macos` 避免 Xcode stale file 报错。
 
 21. **手机端二级页面是路由，不是原地切换**：手机上偏好设置、设备、外链、预览、云盘由 `DrawerScreen._pushPhonePage` 推入（iOS `CupertinoPageRoute` 支持边缘右滑返回，Android `MaterialPageRoute`），页面用 `AdaptivePage`（`app/lib/ui/phone_page.dart`）：桌面保留原紧凑标题行，手机换成 iOS 导航栏 / Material 3 顶栏，正文套 `PhoneTypeScaler` 把桌面字号映射到系统字号阶梯。桌面端仍是 `_page` 原地切换。iOS/Android 外观按 `Theme.of(context).platform` 区分（`usesMaterialChrome`）。
-    - 手机首页：iOS 是大标题导航栏 +「+」/「…」下拉菜单、内嵌分组列表、左滑「移出」（无撤销）、长按 `CupertinoContextMenu`、顶部胶囊提示；Android 参照 Files by Google：浮动搜索栏充当顶栏（「更多」菜单在栏内，搜索时出现筛选 chip）、下方设备在线 `ActionChip` + 项目数、悬浮「添加」按钮 + 底部面板、全宽列表项（色调底图标）、滑动删除带撤销 Snackbar、长按进入多选（顶栏换成「已选 N 项」）。
+    - 手机首页：iOS 是大标题导航栏 +「+」/「…」下拉菜单、内嵌分组列表、左滑「移出」先弹确认（不能整行滑到底直接移出）、长按 `CupertinoContextMenu`、顶部胶囊提示；Android 参照 Files by Google：浮动搜索栏充当顶栏（「更多」菜单在栏内，搜索时出现筛选 chip）、下方设备在线 `ActionChip` + 项目数、悬浮「添加」按钮 + 底部面板、全宽列表项（色调底图标）、滑动移出先弹确认、长按进入多选（顶栏换成「已选 N 项」）。两个平台的单项和批量移出都要先确认，确认后立即执行，没有撤销；按钮文字是「移出」（`removeCount`），不是「删除」：本机原文件会保留。
     - iOS 下拉菜单用 `showPullDownMenu`（弹出路由），**不要换回 `CupertinoMenuAnchor`**：它的 `OverlayPortal` 在大标题导航栏收起/转场重排按钮时会触发布局断言。
     - 已按手机尺寸写的组件（`PhoneSection` / `PhoneRow` / `PhoneButton`）用 `NativeTypeScale` 退出 `PhoneTypeScaler`，避免字号被映射两次。
     - iOS 深色用 `MacPalette.use(..., trueBlack: true)`：纯黑底 + `#1C1C1E` 分组行；桌面深色不变。

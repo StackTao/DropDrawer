@@ -569,6 +569,17 @@ struct DropDrawerCoreTests {
         #expect(DropDrawerStore.relocatedToCurrentContainer("/nowhere/x") == "/nowhere/x")
     }
 
+    @Test("Only files inside Documents/Inbox count as iOS hand-over copies")
+    func documentsInboxDetection() {
+        let inbox = DropDrawerStore.documentsInboxDirectory()
+        let docs = inbox.deletingLastPathComponent()
+        #expect(DropDrawerStore.isInDocumentsInbox(inbox.appendingPathComponent("report.pdf")))
+        #expect(DropDrawerStore.isInDocumentsInbox(inbox.appendingPathComponent("sub/a.txt")))
+        #expect(!DropDrawerStore.isInDocumentsInbox(docs.appendingPathComponent("report.pdf")))
+        #expect(!DropDrawerStore.isInDocumentsInbox(docs.appendingPathComponent("Inbox-old/report.pdf")))
+        #expect(!DropDrawerStore.isInDocumentsInbox(URL(fileURLWithPath: "/tmp/Inbox/report.pdf")))
+    }
+
     @Test("App Group candidates prefer provisioning entitlements and sideload bundle IDs")
     func appGroupCandidatesFollowProvisioningProfile() {
         let profile = """

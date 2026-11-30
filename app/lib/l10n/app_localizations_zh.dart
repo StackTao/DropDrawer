@@ -354,6 +354,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get copyFilePasteIntoFileExplorer => '复制文件 (可直接 Ctrl+V 粘贴到资源管理器)';
 
   @override
+  String get copyFilePasteIntoFileManager => '复制文件 (可直接 Ctrl+V 粘贴到文件管理器)';
+
+  @override
   String get copyFilePasteIntoFinderOr => '复制文件 (可直接 ⌘V 粘贴到微信/访达)';
 
   @override
@@ -366,6 +369,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get showInFileExplorerOrDrag => '在资源管理器中显示 (也可直接按住卡片拖出)';
+
+  @override
+  String get showInFileManagerOrDrag => '在文件管理器中显示 (也可直接按住卡片拖出)';
 
   @override
   String get showInFinderOrDragThe => '在访达中显示 (也可直接按住卡片拖出)';
@@ -811,6 +817,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get showInFileExplorer => '在资源管理器中显示';
 
   @override
+  String get showInFileManager => '在文件管理器中显示';
+
+  @override
   String get showInFinder => '访达中显示';
 
   @override
@@ -971,6 +980,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get windowMacosIntegration => '窗口与 macOS 集成';
 
   @override
+  String get windowLinuxIntegration => '桌面集成';
+
+  @override
   String get drawerEdge => '边缘抽屉停靠侧';
 
   @override
@@ -1053,6 +1065,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get runsQuietlyInTheMenuBar => '登录 macOS 时自动静默驻留状态栏与屏幕边缘';
+
+  @override
+  String get startsWhenYouLogInToLinux => '登录桌面时自动启动 DropDrawer';
 
   @override
   String get launchAtLoginTurnedOn => '已开启开机自启动';
@@ -1873,8 +1888,8 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String deleteCount(Object selectedItemsLength) {
-    return '删除($selectedItemsLength)';
+  String removeCount(Object count) {
+    return '移出($count)';
   }
 
   @override

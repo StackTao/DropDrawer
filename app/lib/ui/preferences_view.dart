@@ -1138,6 +1138,29 @@ class _PreferencesViewState extends State<PreferencesView> {
                     ),
                   ],
                 ),
+              ] else if (c.windowService.isLinux) ...[
+                // Linux runs as a normal window for now: no edge drawer,
+                // global hotkey or tray yet, so only autostart applies.
+                const SizedBox(height: 16),
+                _SectionLabel(l10n.windowLinuxIntegration),
+                const SizedBox(height: 6),
+                _GroupBox(
+                  children: [
+                    _SwitchRow(
+                      title: l10n.launchAtLogin,
+                      subtitle: l10n.startsWhenYouLogInToLinux,
+                      value: c.windowService.launchAtLogin,
+                      onChanged: (v) async {
+                        final ok = await c.windowService.setLaunchAtLogin(v);
+                        c.setBanner(
+                          ok
+                              ? (v ? l10n.launchAtLoginTurnedOn : l10n.launchAtLoginTurnedOff)
+                              : l10n.couldnTChangeLaunchAtLogin,
+                        );
+                      },
+                    ),
+                  ],
+                ),
               ],
               // Rarely needed, so last: account security, then version and updates.
               if (username != null) ...[

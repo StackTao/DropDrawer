@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>DropDrawer — 文件拖进边缘，全端即刻取走</title>
-<meta name="description" content="贴边隐身的开源跨端文件抽屉。在线基于 iroh QUIC 端到端直连，离线自动回落到你自己的云盘，支持 macOS、Windows、Android 与 iOS。">
+<meta name="description" content="贴边隐身的开源跨端文件抽屉。在线基于 iroh QUIC 端到端直连，离线自动回落到你自己的云盘，支持 macOS、Windows、Linux、Android 与 iOS。">
 <meta name="theme-color" content="#050507">
 <link rel="canonical" href="https://drop.stacktao.cn/">
 <meta property="og:type" content="website">
@@ -1062,7 +1062,7 @@ input[type="range"].precision-range::-webkit-slider-thumb { -webkit-appearance: 
 /* =========================================================
    SECTION 6: SCULPTED DOWNLOAD SHOWCASE + CLOSING HORIZON
    ========================================================= */
-.dl-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.dl-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; }
 .dl-card {
   position: relative;
   padding: 26px 22px;
@@ -1094,6 +1094,7 @@ input[type="range"].precision-range::-webkit-slider-thumb { -webkit-appearance: 
 .dl-release-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; margin-top: 24px; font-size: 14px; }
 .dl-release-links a { color: var(--sky); text-decoration: underline; text-underline-offset: 4px; }
 #ios-download { scroll-margin-top: 96px; }
+@media (max-width: 1120px) { .dl-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 960px) { .dl-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 560px) { .dl-grid { grid-template-columns: 1fr; } }
 
@@ -1218,7 +1219,7 @@ footer { border-top: 1px solid var(--line); padding-block: 30px calc(30px + env(
         <span id="hero-cta-label">下载 DropDrawer</span>
       </a>
       <div class="hero-footnote">
-        <span><span data-release-version>正式版</span> · macOS / Windows / Android / iOS</span>
+        <span><span data-release-version>正式版</span> · macOS / Windows / Linux / Android / iOS</span>
         <div class="hero-footnote-links">
           <a href="#demo">交互演示</a><i>|</i><a href="#selfhost">自托管服务端</a><i>|</i><a href="https://github.com/StackTao/DropDrawer" target="_blank" rel="noopener">MIT 开源</a>
         </div>
@@ -1671,6 +1672,12 @@ footer { border-top: 1px solid var(--line); padding-block: 30px calc(30px + env(
           <p>Win32 贴边抽屉、托盘常驻，软件内一键静默升级。</p>
           <a class="btn btn-ghost btn-sm" href="https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Windows-x64-Setup.exe">下载安装程序</a>
         </article>
+        <article class="dl-card" data-plat="linux">
+          <div class="dl-medallion" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m7.5 10 2.5 2-2.5 2M12.5 15h4"/></svg></div>
+          <div class="dl-head"><h3>Linux</h3><span class="dl-tag">x64 · 预览</span></div>
+          <p>GTK 普通窗口，支持文件管理器定位、剪贴板与开机自启，附安装脚本。</p>
+          <a class="btn btn-ghost btn-sm" href="https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Linux-x64.tar.gz">下载 tar.gz</a>
+        </article>
         <article class="dl-card" data-plat="android">
           <div class="dl-medallion" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M17.5 9.2 19.3 6a.4.4 0 0 0-.7-.4l-1.8 3.2A10 10 0 0 0 12 7.8a10 10 0 0 0-4.8 1L5.4 5.6a.4.4 0 1 0-.7.4l1.8 3.2A8.6 8.6 0 0 0 2 16.2h20a8.6 8.6 0 0 0-4.5-7ZM7.5 13.3a.9.9 0 1 1 0-1.8.9.9 0 0 1 0 1.8Zm9 0a.9.9 0 1 1 0-1.8.9.9 0 0 1 0 1.8Z"/></svg></div>
           <div class="dl-head"><h3>Android</h3><span class="dl-tag">APK</span></div>
@@ -1730,7 +1737,7 @@ footer { border-top: 1px solid var(--line); padding-block: 30px calc(30px + env(
   const KEY = 'dd_site_lang';
   const EN = {
     "DropDrawer — 文件拖进边缘，全端即刻取走": "DropDrawer — Drop files at the screen edge, pick them up on any device",
-    "贴边隐身的开源跨端文件抽屉。在线基于 iroh QUIC 端到端直连，离线自动回落到你自己的云盘，支持 macOS、Windows、Android 与 iOS。": "An open-source, cross-platform file drawer that hides at the screen edge. Online it connects devices end to end over iroh QUIC; offline it falls back to your own cloud storage. For macOS, Windows, Android and iOS.",
+    "贴边隐身的开源跨端文件抽屉。在线基于 iroh QUIC 端到端直连，离线自动回落到你自己的云盘，支持 macOS、Windows、Linux、Android 与 iOS。": "An open-source, cross-platform file drawer that hides at the screen edge. Online it connects devices end to end over iroh QUIC; offline it falls back to your own cloud storage. For macOS, Windows, Linux, Android and iOS.",
     "DropDrawer · 跨端文件抽屉": "DropDrawer · Cross-device file drawer",
     "贴边隐身的跨端文件抽屉，支持 P2P 传输和自有云盘。": "A cross-device file drawer that hides at the screen edge, with P2P transfer and your own cloud storage.",
     "DropDrawer 首页": "DropDrawer home",
@@ -1882,6 +1889,10 @@ footer { border-top: 1px solid var(--line); padding-block: 30px calc(30px + env(
     "下载 iOS IPA": "Download the iOS IPA",
     "下载 Android 版": "Download for Android",
     "下载 Windows x64 版": "Download for Windows x64",
+    "下载 Linux 版（x64）": "Download for Linux (x64)",
+    "x64 · 预览": "x64 · Preview",
+    "GTK 普通窗口，支持文件管理器定位、剪贴板与开机自启，附安装脚本。": "A GTK window with file manager reveal, clipboard and launch at login. Comes with an install script.",
+    "下载 tar.gz": "Download tar.gz",
     "下载 macOS 版（Apple 芯片）": "Download for macOS (Apple silicon)",
     "会议纪要 · 架构评审": "Meeting notes · Architecture review",
     "所有文件仅设备间 P2P 直连 · 不占云盘": "Every file goes P2P between devices · No cloud storage used",
@@ -2238,6 +2249,9 @@ footer { border-top: 1px solid var(--line); padding-block: 30px calc(30px + env(
     ctaLabel.textContent = t("下载 macOS 版（Apple 芯片）");
     ctaIco.innerHTML = APPLE_SVG;
     navDlIco.innerHTML = APPLE_SVG;
+  } else if (/Linux|X11/i.test(ua) && !/CrOS/i.test(ua)) {
+    platform = 'linux';
+    ctaLabel.textContent = t("下载 Linux 版（x64）");
   }
   if (platform) {
     const card = $('.dl-card[data-plat="' + platform + '"]');

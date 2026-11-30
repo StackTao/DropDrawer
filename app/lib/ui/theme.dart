@@ -468,7 +468,7 @@ Future<bool> confirmBatchRemoveItems(
       context,
       title: l10n.removeSelectedTitle,
       message: l10n.removeSelectedMessage(count),
-      confirmLabel: l10n.deleteCount(count),
+      confirmLabel: l10n.removeCount(count),
       destructive: true,
     );
   } finally {

@@ -406,7 +406,7 @@ extension _DesktopLayout on _DrawerScreenState {
               onPressed: () => _switchPage(_DrawerPage.storage),
             ),
             SizedBox(width: isMobile ? 4 : 2),
-            if (c.windowService.isWindows)
+            if (c.windowService.isWindows || c.windowService.isLinux)
               _buildWindowsMoreMenu(c)
             else if (c.windowService.supportsEdgeDrawer)
               KeyedSubtree(
@@ -507,11 +507,13 @@ extension _DesktopLayout on _DrawerScreenState {
         entry('shares', l10n.shareLinksTitle, CupertinoIcons.link),
         entry('devices', l10n.deviceStatus, CupertinoIcons.device_laptop),
         entry('preferences', l10n.preferences, CupertinoIcons.gear_alt),
-        entry(
-          'toggle_dock_side',
-          dockLeft ? l10n.dockRight : l10n.dockLeft,
-          dockLeft ? CupertinoIcons.sidebar_right : CupertinoIcons.sidebar_left,
-        ),
+        // Linux has no edge drawer yet, so nothing to dock.
+        if (c.windowService.supportsEdgeDrawer)
+          entry(
+            'toggle_dock_side',
+            dockLeft ? l10n.dockRight : l10n.dockLeft,
+            dockLeft ? CupertinoIcons.sidebar_right : CupertinoIcons.sidebar_left,
+          ),
         PopupMenuDivider(
           height: 8,
           indent: 12,

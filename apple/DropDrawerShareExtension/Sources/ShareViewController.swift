@@ -106,14 +106,20 @@ final class ShareViewController: UIViewController {
         ),
               let first = entries.first
         else {
-            viewModel.status = .failed(String(localized: "当前签名未包含 App Group 权限，无法接收分享。"))
+            // Nothing could be read; that, not the missing App Group, is the problem.
+            viewModel.status = .failed(String(localized: "未能读取所选内容。"))
             return
         }
 
+        // The app only accepts a handoff stamped within the last two minutes
+        // (the pasteboard entry expires then too), and asks before adding it.
+        let stamp = String(Int(Date().timeIntervalSince1970))
         let pbItem: [String: Any]
         if first.pathExtension.lowercased() == "ddtext",
            let text = try? String(contentsOf: first, encoding: .utf8),
-           let metaData = try? JSONSerialization.data(withJSONObject: ["kind": "text", "text": text])
+           let metaData = try? JSONSerialization.data(
+               withJSONObject: ["kind": "text", "text": text, "ts": stamp]
+           )
         {
             pbItem = [Self.pasteboardMetaType: metaData]
         } else {
@@ -128,7 +134,7 @@ final class ShareViewController: UIViewController {
             }
             let originalName = Self.stripTimestampPrefix(first.lastPathComponent)
             guard let metaData = try? JSONSerialization.data(
-                withJSONObject: ["kind": "file", "name": originalName]
+                withJSONObject: ["kind": "file", "name": originalName, "ts": stamp]
             ) else {
                 viewModel.status = .failed(String(localized: "未能读取所选内容。"))
                 return
@@ -155,8 +161,8 @@ final class ShareViewController: UIViewController {
             }
         }
 
-        viewModel.status = .queued(1)
-        try? await Task.sleep(for: .milliseconds(1600))
+        viewModel.status = .handedOff
+        try? await Task.sleep(for: .milliseconds(2600))
         if !Task.isCancelled {
             finish()
         }
@@ -537,6 +543,8 @@ private final class ShareExtensionViewModel: ObservableObject {
     enum Status {
         case processing
         case queued(Int)
+        /// Passed on through the pasteboard; the app must be opened to confirm.
+        case handedOff
         case failed(String)
     }
 
@@ -563,6 +571,20 @@ private struct ShareProgressView: View {
                 Text(String(localized: "打开 DropDrawer 即可自动同步"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                Button(String(localized: "完成"), action: onDismiss)
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .padding(.top, 2)
+            case .handedOff:
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.title)
+                    .foregroundStyle(.green)
+                Text(String(localized: "已交给 DropDrawer"))
+                    .font(.subheadline.weight(.semibold))
+                Text(String(localized: "请在 2 分钟内打开 DropDrawer，确认后加入抽屉"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
                 Button(String(localized: "完成"), action: onDismiss)
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)

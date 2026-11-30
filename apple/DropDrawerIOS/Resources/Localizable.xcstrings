@@ -3050,6 +3050,46 @@
           }
         }
       }
+    },
+    "加入抽屉？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add to drawer?"
+          }
+        }
+      }
+    },
+    "加入": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add"
+          }
+        }
+      }
+    },
+    "剪贴板里有一段待加入的文字：\n%@\n\n只有你刚从分享菜单发给 DropDrawer 时才应加入。加入后会同步到你的其他设备。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The clipboard holds text waiting to be added:\n%@\n\nOnly add it if you just sent it to DropDrawer from the share menu. Once added, it syncs to your other devices."
+          }
+        }
+      }
+    },
+    "剪贴板里有一个待加入的文件「%@」。\n\n只有你刚从分享菜单发给 DropDrawer 时才应加入。加入后会同步到你的其他设备。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The clipboard holds a file waiting to be added: “%@”.\n\nOnly add it if you just sent it to DropDrawer from the share menu. Once added, it syncs to your other devices."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

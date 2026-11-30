@@ -14,6 +14,14 @@ public final class SessionStorage: @unchecked Sendable {
     }
 
     public static func resolvedAppGroupContainer() -> (id: String, url: URL)? {
+        allAppGroupContainers().first
+    }
+
+    /// Every candidate App Group this build can open, in preference order.
+    /// The Share Extension picks its group on its own; when a re-signing tool
+    /// gives the app and the extension different group lists, the two may
+    /// settle on different groups, so the share queue is read from all of them.
+    public static func allAppGroupContainers() -> [(id: String, url: URL)] {
         let profile = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision")
             .flatMap { try? Data(contentsOf: $0) }
         let candidates = candidateAppGroupIds(
@@ -21,12 +29,14 @@ public final class SessionStorage: @unchecked Sendable {
             bundleIdentifier: Bundle.main.bundleIdentifier
         )
         let fm = FileManager.default
+        var result: [(id: String, url: URL)] = []
         for id in candidates {
-            if let url = fm.containerURL(forSecurityApplicationGroupIdentifier: id) {
-                return (id, url)
-            }
+            guard let url = fm.containerURL(forSecurityApplicationGroupIdentifier: id),
+                  !result.contains(where: { $0.url.standardizedFileURL == url.standardizedFileURL })
+            else { continue }
+            result.append((id, url))
         }
-        return nil
+        return result
     }
 
     /// Ordered candidate App Group IDs from provisioning entitlements and bundle ID.

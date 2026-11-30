@@ -802,7 +802,7 @@ class ItemPreviewView extends StatelessWidget {
       spacing: 8,
       runSpacing: 8,
       children: [
-        if (localPath != null && c.windowService.supportsEdgeDrawer) ...[
+        if (localPath != null && c.windowService.hasDesktopChannel) ...[
           _primaryButton(
             icon: CupertinoIcons.doc_on_doc,
             label: l10n.copyFile,
@@ -813,7 +813,11 @@ class ItemPreviewView extends StatelessWidget {
           ),
           _secondaryButton(
             icon: CupertinoIcons.folder,
-            label: c.windowService.isWindows ? l10n.showInFileExplorer : l10n.showInFinder,
+            label: c.windowService.isWindows
+                ? l10n.showInFileExplorer
+                : c.windowService.isLinux
+                    ? l10n.showInFileManager
+                    : l10n.showInFinder,
             onTap: () => c.windowService.revealInFinder(localPath),
           ),
         ] else if (localPath != null && c.windowService.isMobile) ...[
