@@ -111,43 +111,64 @@ async fn spawn_mock(responder: impl Fn(&Recorded) -> Reply + Send + Sync + 'stat
 
 #[tokio::test]
 async fn s3_health_checks_the_bucket_and_keeps_the_object_prefix() {
-    let (endpoint, mock, _) = spawn_mock(|request| {
-        let status = match (request.method.as_str(), request.path.as_str()) {
-            ("HEAD", "/dropdrawer") if request.query.contains_key("X-Amz-Signature") => 200,
-            ("PUT", "/dropdrawer/dropdrawer/file.txt") => 200,
+    let (_, _, addr) = spawn_mock(|request| {
+        let host = request.host.split(':').next().unwrap();
+        let status = match (request.method.as_str(), host, request.path.as_str()) {
+            ("HEAD", "s3.test", "/dropdrawer") | ("HEAD", "dropdrawer.s3.test", "/") => 200,
+            ("HEAD", "s3.test", "/denied") => 403,
+            ("PUT", "s3.test", "/dropdrawer/file.txt" | "/dropdrawer/dropdrawer/file.txt")
+            | ("PUT", "dropdrawer.s3.test", "/nested/folder/file.txt") => 200,
             _ => 404,
         };
+        assert!(request.query.contains_key("X-Amz-Signature"));
         (status, vec![], vec![])
     })
     .await;
-    let provider = S3Provider::new(
-        reqwest::Client::new(),
-        S3Config {
-            // Older configs can contain the display path in the endpoint.
-            endpoint: format!("{endpoint}/dropdrawer/dropdrawer"),
-            region: "auto".into(),
-            bucket: "dropdrawer".into(),
-            access_key_id: "test-key".into(),
-            secret_access_key: "test-secret".into(),
-            prefix: "dropdrawer".into(),
-            force_path_style: true,
-        },
-    )
-    .unwrap();
-
-    provider.health_check().await.unwrap();
-    let upload = provider.presign_upload("file.txt", 120).unwrap();
-    let response = reqwest::Client::new()
-        .put(upload.url)
-        .body("test")
-        .send()
-        .await
+    let http = reqwest::Client::builder()
+        .no_proxy()
+        .resolve("s3.test", addr)
+        .resolve("dropdrawer.s3.test", addr)
+        .build()
         .unwrap();
-    assert!(response.status().is_success());
-    assert_eq!(
-        mock.paths(),
-        ["HEAD /dropdrawer", "PUT /dropdrawer/dropdrawer/file.txt"]
-    );
+    for (bucket, prefix, endpoint_path, path_style, status) in [
+        ("dropdrawer", "", "", true, 200),
+        ("dropdrawer", "dropdrawer", "", true, 200),
+        // Legacy settings with the display path pasted into the endpoint.
+        ("dropdrawer", "dropdrawer", "/dropdrawer/dropdrawer", true, 200),
+        ("dropdrawer", "/nested/folder/", "", false, 200),
+        ("denied", "dropdrawer", "", true, 403),
+        ("missing", "dropdrawer", "", true, 404),
+    ] {
+        let provider = S3Provider::new(
+            http.clone(),
+            S3Config {
+                endpoint: format!("http://s3.test:{}{endpoint_path}", addr.port()),
+                region: "auto".into(),
+                bucket: bucket.into(),
+                access_key_id: "test-key".into(),
+                secret_access_key: "test-secret".into(),
+                prefix: prefix.into(),
+                force_path_style: path_style,
+            },
+        )
+        .unwrap();
+        let health = provider.health_check().await;
+        if status != 200 {
+            assert!(health.unwrap_err().to_string().contains(&status.to_string()));
+            continue;
+        }
+        health.unwrap();
+        let upload = provider.presign_upload("file.txt", 120).unwrap();
+        let url = url::Url::parse(&upload.url).unwrap();
+        let expected_path = match (path_style, prefix) {
+            (true, "") => "/dropdrawer/file.txt",
+            (true, _) => "/dropdrawer/dropdrawer/file.txt",
+            (false, _) => "/nested/folder/file.txt",
+        };
+        assert_eq!(url.path(), expected_path);
+        let response = http.put(url).body("test").send().await.unwrap();
+        assert!(response.status().is_success());
+    }
 }
 
 // The mock still advertises an HTTP OSS URL, as Quark can, but its upload
