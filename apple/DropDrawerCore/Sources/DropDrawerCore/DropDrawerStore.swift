@@ -8,6 +8,16 @@ import UIKit
 import UserNotifications
 #endif
 
+/// One transfer's changing counters are observed only by its progress views.
+@MainActor
+public final class TransferProgressState: ObservableObject {
+    @Published public fileprivate(set) var progress: TransferProgress
+
+    fileprivate init(_ progress: TransferProgress) {
+        self.progress = progress
+    }
+}
+
 @MainActor
 public final class DropDrawerStore: ObservableObject {
     // MARK: - Published state
@@ -69,8 +79,8 @@ public final class DropDrawerStore: ObservableObject {
     @Published public var p2pReady: Bool = false
     @Published public var localNodeInfo: LocalNodeInfo?
 
-    @Published public var activeTransfers: [String: TransferProgress] = [:]
-    @Published public var outgoingTransfers: [String: TransferProgress] = [:]
+    @Published public private(set) var activeTransfers: [String: TransferProgressState] = [:]
+    @Published public private(set) var outgoingTransfers: [String: TransferProgressState] = [:]
     @Published public var localFilePaths: [String: String] = [:]
 
     @Published public var dropPolicy: DropPolicy
@@ -811,6 +821,17 @@ public final class DropDrawerStore: ObservableObject {
         startP2PPoller()
     }
 
+    func updateTransfer(_ progress: TransferProgress, outgoingId: String? = nil) {
+        let current = if let outgoingId { outgoingTransfers[outgoingId] } else { activeTransfers[progress.itemId] }
+        if let current, current.progress.finished == progress.finished {
+            if current.progress != progress { current.progress = progress }
+        } else if let outgoingId {
+            outgoingTransfers[outgoingId] = TransferProgressState(progress)
+        } else {
+            activeTransfers[progress.itemId] = TransferProgressState(progress)
+        }
+    }
+
     private func pollP2PEvents() {
         guard p2pReady, let events = try? p2p.pollEvents(), !events.isEmpty else { return }
         for ev in events {
@@ -848,7 +869,7 @@ public final class DropDrawerStore: ObservableObject {
                         showToast(String(localized: "发送已完成", bundle: Bundle.module))
                     }
                 } else {
-                    outgoingTransfers[ev.transferId] = progress
+                    updateTransfer(progress, outgoingId: ev.transferId)
                 }
                 continue
             }
@@ -866,7 +887,7 @@ public final class DropDrawerStore: ObservableObject {
                 showToast(String(localized: "已取消下载", bundle: Bundle.module))
                 continue
             }
-            activeTransfers[ev.itemId] = progress
+            updateTransfer(progress)
             if let saved = ev.savedPath {
                 localFilePaths[ev.itemId] = saved
                 storage.localFilePaths = localFilePaths
@@ -1235,8 +1256,8 @@ public final class DropDrawerStore: ObservableObject {
 
     private func syncBackgroundExecutionGuard() {
         #if os(iOS)
-        let hasActive = activeTransfers.values.contains(where: { !$0.finished })
-            || outgoingTransfers.values.contains(where: { !$0.finished })
+        let hasActive = activeTransfers.values.contains(where: { !$0.progress.finished })
+            || outgoingTransfers.values.contains(where: { !$0.progress.finished })
         if hasActive && backgroundTaskId == .invalid {
             backgroundTaskId = UIApplication.shared.beginBackgroundTask(withName: "DropDrawerTransfer") { [weak self] in
                 Task { @MainActor in
@@ -1296,14 +1317,14 @@ public final class DropDrawerStore: ObservableObject {
         cloudTransferSpeedMeters[itemId] = TransferSpeedMeter()
         pendingCloudUploads[itemId] = fileURL.path
         storage.pendingCloudUploads = pendingCloudUploads
-        activeTransfers[itemId] = TransferProgress(
+        updateTransfer(TransferProgress(
             itemId: itemId,
             transferred: 0,
             total: 0,
             speedBps: 0,
             channel: "upload",
             finished: false
-        )
+        ))
         syncBackgroundExecutionGuard()
         do {
             let updated = try await api.uploadItemFile(
@@ -1312,26 +1333,26 @@ public final class DropDrawerStore: ObservableObject {
                 onProgress: { [weak self] sent, total in
                     Task { @MainActor in
                         guard let self, self.activeCancelTokens[itemId] === cancelToken,
-                              !cancelToken.isCancelled, let current = self.activeTransfers[itemId],
+                              !cancelToken.isCancelled, let current = self.activeTransfers[itemId]?.progress,
                               !current.awaitingUploadConfirmation, sent >= current.transferred else { return }
                         let speedBps = self.cloudTransferSpeedMeters[itemId]?.sample(bytes: sent) ?? 0
-                        self.activeTransfers[itemId] = TransferProgress(
+                        self.updateTransfer(TransferProgress(
                             itemId: itemId,
                             transferred: sent,
                             total: total,
                             speedBps: speedBps,
                             channel: "upload",
                             finished: false
-                        )
+                        ))
                     }
                 },
                 onAwaitingConfirmation: { [weak self] total in
                     Task { @MainActor in
                         guard let self, self.activeCancelTokens[itemId] === cancelToken,
-                              !cancelToken.isCancelled, let current = self.activeTransfers[itemId],
+                              !cancelToken.isCancelled, let current = self.activeTransfers[itemId]?.progress,
                               !current.awaitingUploadConfirmation else { return }
                         self.cloudTransferSpeedMeters.removeValue(forKey: itemId)
-                        self.activeTransfers[itemId] = TransferProgress(
+                        self.updateTransfer(TransferProgress(
                             itemId: itemId,
                             transferred: total,
                             total: total,
@@ -1339,7 +1360,7 @@ public final class DropDrawerStore: ObservableObject {
                             channel: "upload",
                             finished: false,
                             awaitingUploadConfirmation: true
-                        )
+                        ))
                     }
                 },
                 cancelToken: cancelToken
@@ -1382,14 +1403,14 @@ public final class DropDrawerStore: ObservableObject {
         if item.isText { return }
         let cancelToken = TransferCancelToken()
         activeCancelTokens[item.id] = cancelToken
-        activeTransfers[item.id] = TransferProgress(
+        updateTransfer(TransferProgress(
             itemId: item.id,
             transferred: 0,
             total: item.size,
             speedBps: 0,
             channel: "preparing",
             finished: false
-        )
+        ))
 
         do {
             if !cloudOnly, item.transferMode != "cloud_cached", !p2pReady {
@@ -1447,14 +1468,14 @@ public final class DropDrawerStore: ObservableObject {
                         guard let self, self.activeCancelTokens[item.id] === cancelToken,
                               !cancelToken.isCancelled else { return }
                         let speedBps = self.cloudTransferSpeedMeters[item.id]?.sample(bytes: received) ?? 0
-                        self.activeTransfers[item.id] = TransferProgress(
+                        self.updateTransfer(TransferProgress(
                             itemId: item.id,
                             transferred: received,
                             total: total > 0 ? total : item.size,
                             speedBps: speedBps,
                             channel: "cloud",
                             finished: false
-                        )
+                        ))
                     }
                 },
                 cancelToken: cancelToken
@@ -1482,8 +1503,8 @@ public final class DropDrawerStore: ObservableObject {
     }
 
     public func cancelTransfer(for itemId: String) {
-        if let cur = activeTransfers[itemId] {
-            activeTransfers[itemId] = TransferProgress(
+        if let cur = activeTransfers[itemId]?.progress {
+            updateTransfer(TransferProgress(
                 itemId: itemId,
                 transferred: cur.transferred,
                 total: cur.total,
@@ -1491,7 +1512,7 @@ public final class DropDrawerStore: ObservableObject {
                 channel: "cancelling",
                 finished: false,
                 awaitingUploadConfirmation: cur.awaitingUploadConfirmation
-            )
+            ))
         }
         // Keep p2pDownloadIds[itemId] until native reports terminal event (`AGENTS.md` #6).
         activeCancelTokens[itemId]?.cancel()
@@ -1500,8 +1521,8 @@ public final class DropDrawerStore: ObservableObject {
     public func cancelOutgoingTransfer(transferId: String) {
         // Keep transferId in `cancellingSends` until native reports terminal event (`AGENTS.md` #6).
         cancellingSends.insert(transferId)
-        if let cur = outgoingTransfers[transferId] {
-            outgoingTransfers[transferId] = TransferProgress(
+        if let cur = outgoingTransfers[transferId]?.progress {
+            updateTransfer(TransferProgress(
                 itemId: cur.itemId,
                 transferred: cur.transferred,
                 total: cur.total,
@@ -1509,7 +1530,7 @@ public final class DropDrawerStore: ObservableObject {
                 channel: "cancelling",
                 finished: false,
                 sendingTo: cur.sendingTo
-            )
+            ), outgoingId: transferId)
         }
         _ = try? p2p.cancelTransfer(transferId: transferId)
     }

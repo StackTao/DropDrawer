@@ -358,6 +358,7 @@ void main() {
     ctrl.user = UserProfile(id: 'u1', username: 'alice');
     ctrl.token = 'tok';
     ctrl.items.add(_item('a', cloud: true));
+    ctrl.items.add(_item('b', cloud: true));
     var drawerBuilds = 0;
     await tester.pumpWidget(
       MaterialApp(
@@ -373,22 +374,28 @@ void main() {
     await tester.pump();
     final buildsBefore = drawerBuilds;
 
-    TransferProgress progressAt(int done) => TransferProgress(
-          itemId: 'a',
+    TransferProgress progressAt(String id, int done) => TransferProgress(
+          itemId: id,
           transferred: done,
           total: 100,
           speedBps: 0,
           channel: 'cloud',
           finished: false,
         );
-    ctrl.activeTransfers['a'] = progressAt(25);
-    ctrl.transferTicks.value++;
+    // Leave an unpublished value in the second row to detect a stray rebuild.
+    ctrl.activeTransfers['b'] = progressAt('b', 37);
+    ctrl.activeTransfers['a'] = progressAt('a', 25);
+    ctrl.notifyTransferProgress('a');
     await tester.pump();
     expect(find.text('25%'), findsOneWidget);
-    ctrl.activeTransfers['a'] = progressAt(60);
-    ctrl.transferTicks.value++;
+    ctrl.activeTransfers['a'] = progressAt('a', 60);
+    ctrl.notifyTransferProgress('a');
     await tester.pump();
     expect(find.text('60%'), findsOneWidget);
+    expect(find.text('37%'), findsNothing);
+    ctrl.notifyTransferProgress('b');
+    await tester.pump();
+    expect(find.text('37%'), findsOneWidget);
     expect(drawerBuilds, buildsBefore);
   });
 
@@ -405,13 +412,13 @@ void main() {
     );
 
     ctrl.activeTransfers['upload'] = progress(awaiting: false);
-    ctrl.transferTicks.value++;
+    ctrl.notifyTransferProgress('upload');
     await tester.pump();
     expect(find.text('正在发送文件'), findsOneWidget);
     expect(find.text('99% · 1.0 KB/s'), findsOneWidget);
 
     ctrl.activeTransfers['upload'] = progress(awaiting: true);
-    ctrl.transferTicks.value++;
+    ctrl.notifyTransferProgress('upload');
     await tester.pump();
     expect(find.text('等待存储确认…'), findsOneWidget);
     expect(find.text('100%'), findsNothing);

@@ -734,12 +734,9 @@ public enum DateParsing {
         if diff < 86400 { return String(localized: "\(Int(diff / 3600)) 小时前", bundle: Bundle.module, locale: AppLanguage.locale) }
         let cal = Calendar.current
         if cal.isDateInYesterday(date) { return String(localized: "昨天", bundle: Bundle.module) }
-        let fmt = DateFormatter()
-        fmt.locale = AppLanguage.locale
-        fmt.setLocalizedDateFormatFromTemplate(
-            cal.component(.year, from: date) == cal.component(.year, from: now) ? "MMMd" : "yMMMd"
-        )
-        return fmt.string(from: date)
+        let style = Date.FormatStyle().locale(AppLanguage.locale).month(.abbreviated).day()
+        let sameYear = cal.component(.year, from: date) == cal.component(.year, from: now)
+        return date.formatted(sameYear ? style : style.year())
     }
 
     /// Date and time in the app language ("Mar 5, 2026 at 2:03 PM" / "2026年3月5日 14:03").

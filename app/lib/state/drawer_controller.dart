@@ -20,6 +20,32 @@ import '../services/p2p_ffi.dart';
 import 'app_update_controller.dart';
 import '../l10n/l10n.dart';
 
+/// Keep a listener group only while a row or detail view is mounted.
+class _ItemTransferListenable implements Listenable {
+  _ItemTransferListenable(this.groups, this.itemId);
+
+  final Map<String, _TransferListeners> groups;
+  final String itemId;
+
+  @override
+  void addListener(VoidCallback listener) {
+    (groups[itemId] ??= _TransferListeners()).addListener(listener);
+  }
+
+  @override
+  void removeListener(VoidCallback listener) {
+    final group = groups[itemId];
+    if (group == null) return;
+    group.removeListener(listener);
+    if (group.isEmpty) groups.remove(itemId);
+  }
+}
+
+class _TransferListeners extends ChangeNotifier {
+  bool get isEmpty => !hasListeners;
+  void tick() => notifyListeners();
+}
+
 class DropDrawerController extends ChangeNotifier {
   static final bool _tracksLiveP2pPath = Platform.isWindows ||
       Platform.isMacOS ||
@@ -150,10 +176,12 @@ class DropDrawerController extends ChangeNotifier {
   final List<PendingDrop> pendingDrops = [];
   int _pendingDropSeq = 0;
 
-  /// Ticks for transfer progress alone (bytes, speed, route). Only the progress
-  /// area of each item listens to it, so a progress stream (every 120 ms, or
-  /// every P2P poll) no longer rebuilds the whole drawer.
-  final ValueNotifier<int> transferTicks = ValueNotifier(0);
+  final _transferListeners = <String, _TransferListeners>{};
+
+  Listenable transferTicksFor(String itemId) =>
+      _ItemTransferListenable(_transferListeners, itemId);
+
+  void notifyTransferProgress(String itemId) => _transferListeners[itemId]?.tick();
 
   /// App updates. Started by [bootstrap], so tests that never bootstrap make
   /// no update requests.
@@ -164,7 +192,6 @@ class DropDrawerController extends ChangeNotifier {
     _updatesCreated = true;
     return AppUpdateController(window: windowService);
   }
-  void _tickTransfers() => transferTicks.value++;
 
   DropDrawerController({SharedPreferences? initialPrefs}) {
     if (initialPrefs != null) {
@@ -945,6 +972,7 @@ class DropDrawerController extends ChangeNotifier {
     // Progress-only events just tick the progress listeners; anything that
     // ends a transfer or saves a file changes what the drawer shows.
     var structural = false;
+    final changedItems = <String>{};
     for (final ev in events) {
       final itemId = ev['item_id'] as String;
       final pathKind = ev['path_kind'] as String? ?? 'unknown';
@@ -984,6 +1012,7 @@ class DropDrawerController extends ChangeNotifier {
           if (err != null) statusBanner = l10n.p2pSendFailed(err);
         } else {
           outgoingTransfers[transferId] = progress;
+          changedItems.add(itemId);
         }
         continue;
       }
@@ -1002,6 +1031,7 @@ class DropDrawerController extends ChangeNotifier {
         continue;
       }
       activeTransfers[itemId] = progress;
+      changedItems.add(itemId);
       if (savedPath != null) {
         localFilePaths[itemId] = savedPath;
         unawaited(_persistLocalFilePaths());
@@ -1028,7 +1058,9 @@ class DropDrawerController extends ChangeNotifier {
       notifyListeners();
     } else {
       _syncPlatformTransferState();
-      _tickTransfers();
+      for (final itemId in changedItems) {
+        notifyTransferProgress(itemId);
+      }
     }
   }
 
@@ -1172,7 +1204,7 @@ class DropDrawerController extends ChangeNotifier {
     _closeWs();
     unawaited(windowService.setActiveTransferCount(0));
     unawaited(windowService.updateMobileTransferService(active: false));
-    transferTicks.dispose();
+    _transferListeners.clear();
     if (_updatesCreated) updates.dispose();
     super.dispose();
   }
@@ -1446,7 +1478,7 @@ class DropDrawerController extends ChangeNotifier {
     final token = _activeCancelTokens[itemId];
     if (token == null) return;
     token.cancel();
-    _tickTransfers();
+    notifyTransferProgress(itemId);
     notifyListeners();
   }
 
@@ -1629,7 +1661,7 @@ class DropDrawerController extends ChangeNotifier {
             finished: false,
           );
           _syncPlatformTransferState();
-          _tickTransfers();
+          notifyTransferProgress(itemId);
         },
         onAwaitingConfirmation: () {
           if (cancelToken.isCancelled) return;
@@ -1643,7 +1675,7 @@ class DropDrawerController extends ChangeNotifier {
             awaitingUploadConfirmation: true,
           );
           _syncPlatformTransferState();
-          _tickTransfers();
+          notifyTransferProgress(itemId);
         },
       );
       _pendingCloudUploads.remove(itemId);
@@ -1824,7 +1856,7 @@ class DropDrawerController extends ChangeNotifier {
           }
           final elapsedMs = sw.elapsedMilliseconds;
           final effTot = tot > 0 ? tot : expectedSize;
-          if (elapsedMs - lastNotifyMs < 120 && rec < effTot) return;
+          if (elapsedMs - lastNotifyMs < 120 && (effTot <= 0 || rec != effTot)) return;
           lastNotifyMs = elapsedMs;
           final bps = elapsedMs > 0 ? (rec * 1000 ~/ elapsedMs) : 0;
           activeTransfers[itemId] = TransferProgress(
@@ -1836,7 +1868,7 @@ class DropDrawerController extends ChangeNotifier {
             finished: false,
           );
           _syncPlatformTransferState();
-          _tickTransfers();
+          notifyTransferProgress(itemId);
         },
       );
 

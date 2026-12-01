@@ -291,7 +291,7 @@ class _DrawerItemTileState extends State<_DrawerItemTile> {
             // Progress changes arrive on their own notifier; only this part of
             // the tile rebuilds for them.
             ListenableBuilder(
-              listenable: c.transferTicks,
+              listenable: c.transferTicksFor(item.id),
               builder: (context, _) => _transferSection(c, item, isMobile),
             ),
             ],
@@ -883,7 +883,7 @@ class _PhoneItemRow extends StatelessWidget {
             Padding(
               padding: EdgeInsets.only(left: (material ? 64 : 56) + leadInset),
               child: ListenableBuilder(
-                listenable: c.transferTicks,
+                listenable: c.transferTicksFor(item.id),
                 builder: (context, _) => _transferSection(c, item, true),
               ),
             ),

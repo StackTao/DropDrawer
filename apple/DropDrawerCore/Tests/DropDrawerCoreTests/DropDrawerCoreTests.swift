@@ -1,3 +1,4 @@
+import Combine
 import CryptoKit
 import Foundation
 import Testing
@@ -38,6 +39,41 @@ private final class StubURLProtocol: URLProtocol, @unchecked Sendable {
 
 @Suite("DropDrawerCore Tests")
 struct DropDrawerCoreTests {
+    @Test @MainActor
+    func transferCountersOnlyPublishToTheirOwnViews() throws {
+        let suite = "test.\(UUID().uuidString)"
+        let store = DropDrawerStore(storage: SessionStorage(suiteName: suite, keychainService: suite))
+        func sample(_ bytes: Int64, finished: Bool = false) -> TransferProgress {
+            TransferProgress(itemId: "file", transferred: bytes, total: 100, speedBps: 0,
+                             channel: "cloud", finished: finished)
+        }
+        store.updateTransfer(sample(0))
+        store.updateTransfer(sample(0), outgoingId: "send")
+        let incoming = try #require(store.activeTransfers["file"])
+        let outgoing = try #require(store.outgoingTransfers["send"])
+        var storeChanges = 0
+        var incomingChanges = 0
+        var outgoingChanges = 0
+        let observers = [
+            store.objectWillChange.sink { storeChanges += 1 },
+            incoming.objectWillChange.sink { incomingChanges += 1 },
+            outgoing.objectWillChange.sink { outgoingChanges += 1 },
+        ]
+        withExtendedLifetime(observers) {
+            for bytes in 1...99 { store.updateTransfer(sample(Int64(bytes))) }
+            store.updateTransfer(sample(99))
+            #expect(storeChanges == 0)
+            #expect(incomingChanges == 99)
+            #expect(outgoingChanges == 0)
+            store.updateTransfer(sample(50), outgoingId: "send")
+            #expect(outgoingChanges == 1)
+            #expect(storeChanges == 0)
+            store.updateTransfer(sample(100, finished: true))
+            #expect(storeChanges == 1)
+            #expect(store.activeTransfers["file"]?.progress.finished == true)
+        }
+    }
+
     @MainActor
     @Test("Login defaults to the official API and preserves a saved server")
     func defaultLoginServer() {

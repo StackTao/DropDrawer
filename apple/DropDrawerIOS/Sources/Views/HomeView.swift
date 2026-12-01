@@ -25,11 +25,11 @@ struct HomeView: View {
 
     private var isSelecting: Bool { editMode.isEditing }
 
-    private var sortedOutgoingTransfers: [(id: String, progress: TransferProgress)] {
+    private var sortedOutgoingTransfers: [(id: String, state: TransferProgressState)] {
         store.outgoingTransfers
-            .filter { !$0.value.finished }
+            .filter { !$0.value.progress.finished }
             .sorted { $0.key < $1.key }
-            .map { (id: $0.key, progress: $0.value) }
+            .map { (id: $0.key, state: $0.value) }
     }
 
     var body: some View {
@@ -47,40 +47,42 @@ struct HomeView: View {
                 if !isSelecting && !sortedOutgoingTransfers.isEmpty {
                     Section(String(localized: "正在向其他设备发送")) {
                         ForEach(sortedOutgoingTransfers, id: \.id) { entry in
-                            let itemName = store.items.first(where: { $0.id == entry.progress.itemId })?.name ?? String(localized: "文件")
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack(spacing: 10) {
-                                    Image(systemName: "arrow.up.circle.fill")
-                                        .font(.title3)
-                                        .foregroundStyle(Color.accentColor)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(itemName)
-                                            .font(.subheadline.weight(.medium))
-                                            .lineLimit(1)
-                                        Text(entry.progress.channelLabel)
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    Spacer(minLength: 8)
-                                    if let summary = entry.progress.progressSummary {
-                                        Text(summary)
-                                            .font(.caption.monospacedDigit())
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    Button {
-                                        store.cancelOutgoingTransfer(transferId: entry.id)
-                                    } label: {
-                                        Image(systemName: "xmark.circle.fill")
+                            let itemName = store.items.first(where: { $0.id == entry.state.progress.itemId })?.name ?? String(localized: "文件")
+                            LiveTransfer(state: entry.state) { progress in
+                                VStack(alignment: .leading, spacing: 6) {
+                                    HStack(spacing: 10) {
+                                        Image(systemName: "arrow.up.circle.fill")
                                             .font(.title3)
-                                            .foregroundStyle(.secondary)
+                                            .foregroundStyle(Color.accentColor)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(itemName)
+                                                .font(.subheadline.weight(.medium))
+                                                .lineLimit(1)
+                                            Text(progress.channelLabel)
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        Spacer(minLength: 8)
+                                        if let summary = progress.progressSummary {
+                                            Text(summary)
+                                                .font(.caption.monospacedDigit())
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        Button {
+                                            store.cancelOutgoingTransfer(transferId: entry.id)
+                                        } label: {
+                                            Image(systemName: "xmark.circle.fill")
+                                                .font(.title3)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        .buttonStyle(.borderless)
+                                        .accessibilityLabel(String(localized: "取消发送"))
                                     }
-                                    .buttonStyle(.borderless)
-                                    .accessibilityLabel(String(localized: "取消发送"))
+                                    ProgressView(value: progress.indicatorValue)
+                                        .tint(.accentColor)
                                 }
-                                ProgressView(value: entry.progress.indicatorValue)
-                                    .tint(.accentColor)
+                                .padding(.vertical, 2)
                             }
-                            .padding(.vertical, 2)
                         }
                     }
                 }
@@ -606,6 +608,13 @@ private struct QuickActionTile: View {
     }
 }
 
+struct LiveTransfer<Content: View>: View {
+    @ObservedObject var state: TransferProgressState
+    @ViewBuilder var content: (TransferProgress) -> Content
+
+    var body: some View { content(state.progress) }
+}
+
 struct HomeItemRow: View {
     @ObservedObject var store: DropDrawerStore
     let item: DrawerItem
@@ -653,22 +662,24 @@ struct HomeItemRow: View {
                     }
                 }
 
-                if let progress = store.activeTransfers[item.id], !progress.finished {
-                    VStack(alignment: .leading, spacing: 3) {
-                        ProgressView(value: progress.indicatorValue)
-                            .tint(.accentColor)
-                        HStack {
-                            Text(progress.channelLabel)
-                            Spacer()
-                            if let summary = progress.progressSummary {
-                                Text(summary)
-                                    .monospacedDigit()
+                if let state = store.activeTransfers[item.id], !state.progress.finished {
+                    LiveTransfer(state: state) { progress in
+                        VStack(alignment: .leading, spacing: 3) {
+                            ProgressView(value: progress.indicatorValue)
+                                .tint(.accentColor)
+                            HStack {
+                                Text(progress.channelLabel)
+                                Spacer()
+                                if let summary = progress.progressSummary {
+                                    Text(summary)
+                                        .monospacedDigit()
+                                }
                             }
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
                         }
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .padding(.leading, 58)
                     }
-                    .padding(.leading, 58)
                 }
             }
             .padding(.vertical, 2)
@@ -678,7 +689,7 @@ struct HomeItemRow: View {
 
     @ViewBuilder
     private var trailingControl: some View {
-        if let progress = store.activeTransfers[item.id], !progress.finished {
+        if store.activeTransfers[item.id]?.progress.finished == false {
             Button {
                 store.cancelTransfer(for: item.id)
             } label: {

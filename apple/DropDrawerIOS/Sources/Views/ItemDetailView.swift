@@ -21,8 +21,8 @@ struct ItemDetailView: View {
         List {
             heroSection
             actionsSection
-            if let progress = store.activeTransfers[item.id], !progress.finished {
-                transferSection(progress)
+            if let state = store.activeTransfers[item.id], !state.progress.finished {
+                LiveTransfer(state: state) { transferSection($0) }
             }
             infoSection
         }

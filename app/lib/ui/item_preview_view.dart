@@ -166,7 +166,10 @@ class ItemPreviewView extends StatelessWidget {
                 _buildFileHero(),
               const SizedBox(height: 12),
               _buildMetaCard(hasLocalFile ? localPath : null),
-              _buildTransferStatus(c),
+              ListenableBuilder(
+                listenable: c.transferTicksFor(item.id),
+                builder: (context, _) => _buildTransferStatus(c),
+              ),
               const SizedBox(height: 12),
               _buildActionsRow(c, hasLocalFile ? localPath : null, isMine),
             ],
@@ -282,7 +285,7 @@ class ItemPreviewView extends StatelessWidget {
         _buildPhoneActions(c, localPath, isMine),
         const SizedBox(height: 24),
         ListenableBuilder(
-          listenable: c.transferTicks,
+          listenable: c.transferTicksFor(item.id),
           builder: (context, _) => _buildPhoneTransfer(c),
         ),
         PhoneSection(
