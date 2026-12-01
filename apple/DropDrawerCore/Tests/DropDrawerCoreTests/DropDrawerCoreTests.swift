@@ -620,7 +620,7 @@ struct DropDrawerCoreTests {
         storage.token = "fixture"
         storage.user = UserProfile(id: "u1", username: "test")
         storage.deviceId = "device"
-        storage.dropPolicy = .p2pOnly
+        storage.dropPolicy = .cloudCached
         let cfg = URLSessionConfiguration.ephemeral
         cfg.protocolClasses = [StubURLProtocol.self]
         let session = URLSession(configuration: cfg)
@@ -631,12 +631,13 @@ struct DropDrawerCoreTests {
         #expect(try fm.contentsOfDirectory(atPath: queue.path).count == 2)
         #expect(try fm.contentsOfDirectory(atPath: store.downloadsDirectory().path).isEmpty)
         StubURLProtocol.setHandler(for: host) { req in
+            if req.url?.lastPathComponent == "upload-plan" { throw URLError(.notConnectedToInternet) }
             let key = try #require(req.value(forHTTPHeaderField: "Idempotency-Key"))
             #expect(key.count == 64)
             let response = try #require(HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil))
             let data = try JSONSerialization.data(withJSONObject: [
-                "id": UUID().uuidString, "user_id": "u1", "owner_device_id": "device",
-                "kind": "file", "name": "entry", "size": 4, "transfer_mode": "p2p_only",
+                "id": key, "user_id": "u1", "owner_device_id": "device",
+                "kind": "file", "name": "entry", "size": 4, "transfer_mode": "cloud_cached",
                 "owner_online": false, "cloud_ready": false, "created_at": "2026-01-01T00:00:00Z",
             ])
             return (response, data)
@@ -645,6 +646,47 @@ struct DropDrawerCoreTests {
         #expect(try fm.contentsOfDirectory(atPath: queue.path).isEmpty)
         #expect(try fm.contentsOfDirectory(atPath: store.downloadsDirectory().path) == ["report.txt"])
         #expect(store.items.count == 2)
+
+        // Simulate termination after the local copy was indexed but before queue cleanup.
+        try Data("file".utf8).write(to: file)
+        storage.pendingCloudUploads = [:]
+        let restarted = DropDrawerStore(storage: storage, documentsRoot: root, shareQueues: [queue], session: session)
+        await restarted.consumeSharedAppGroupQueue()
+        let restored = try #require(restarted.items.first)
+        #expect(restarted.items.count == 1)
+        #expect(storage.pendingCloudUploads[restored.id] == restarted.localFileURL(for: restored.id)?.path)
+        #expect(try fm.contentsOfDirectory(atPath: queue.path).isEmpty)
+        #expect(try fm.contentsOfDirectory(atPath: restarted.downloadsDirectory().path) == ["report.txt"])
+
+        // The pasteboard handoff removes its staging file as soon as addFiles returns.
+        let handoff = root.appendingPathComponent("handoff.txt")
+        let payload = Data("offline handoff".utf8)
+        try payload.write(to: handoff)
+        StubURLProtocol.setHandler(for: host) { _ in throw URLError(.notConnectedToInternet) }
+        await restarted.addFiles([handoff])
+        try fm.removeItem(at: handoff)
+        #expect(try Data(contentsOf: restarted.downloadsDirectory().appendingPathComponent("handoff.txt")) == payload)
+    }
+
+    @Test("Overlapping same-name downloads never select a reserved or existing file")
+    @MainActor
+    func sameNameDownloadDestinations() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: root) }
+        let suite = UUID().uuidString
+        let storage = SessionStorage(suiteName: suite, keychainService: suite)
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let store = DropDrawerStore(storage: storage, documentsRoot: root, shareQueues: [])
+        let dir = store.downloadsDirectory()
+        let existing = dir.appendingPathComponent("report_abcdef.txt")
+        try Data("keep".utf8).write(to: existing)
+        let first = store.reserveDownloadDestination(for: "report.txt", itemId: "abcdef1")
+        let second = store.reserveDownloadDestination(for: "report.txt", itemId: "abcdef2")
+        #expect(first.lastPathComponent == "report.txt")
+        #expect(second != first)
+        #expect(second != existing)
+        #expect(try Data(contentsOf: existing) == Data("keep".utf8))
     }
 
     @Test("A late text creation cannot restore an item after sign-out")

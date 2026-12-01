@@ -388,7 +388,17 @@ final class ShareViewController: UIViewController {
         // the random tail keeps two same-named files from one share apart.
         let stamp = "\(Int(Date().timeIntervalSince1970 * 1000))\(Int.random(in: 1000...9999))"
         let dest = queueDir.appendingPathComponent("\(stamp)_\(rawName)")
-        return (try? FileManager.default.copyItem(at: source, to: dest)) != nil
+        // The app may already be consuming this directory. Publish only complete copies.
+        let staging = queueDir.appendingPathComponent(".\(UUID().uuidString)")
+        let fm = FileManager.default
+        defer { try? fm.removeItem(at: staging) }
+        do {
+            try fm.copyItem(at: source, to: staging)
+            try fm.moveItem(at: staging, to: dest)
+            return true
+        } catch {
+            return false
+        }
     }
 
     private nonisolated static func resolvedFileName(
@@ -504,11 +514,11 @@ final class ShareViewController: UIViewController {
                 } else if let image = item as? UIImage, let data = image.jpegData(compressionQuality: 0.92) {
                     let stamp = "\(Int(Date().timeIntervalSince1970 * 1000))\(Int.random(in: 1000...9999))"
                     let dest = queueDir.appendingPathComponent("\(stamp)_image.jpg")
-                    cont.resume(returning: (try? data.write(to: dest)) != nil)
+                    cont.resume(returning: (try? data.write(to: dest, options: .atomic)) != nil)
                 } else if let data = item as? Data {
                     let stamp = "\(Int(Date().timeIntervalSince1970 * 1000))\(Int.random(in: 1000...9999))"
                     let dest = queueDir.appendingPathComponent("\(stamp)_image.jpg")
-                    cont.resume(returning: (try? data.write(to: dest)) != nil)
+                    cont.resume(returning: (try? data.write(to: dest, options: .atomic)) != nil)
                 } else {
                     cont.resume(returning: false)
                 }

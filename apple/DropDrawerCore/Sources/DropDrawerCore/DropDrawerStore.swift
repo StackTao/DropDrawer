@@ -232,6 +232,7 @@ public final class DropDrawerStore: ObservableObject {
     private var toastClearTask: Task<Void, Never>?
 
     private var publishedFiles: [String: String] = [:]
+    private var downloadDestinations: [String: String] = [:]
     private var p2pDownloadIds: [String: String] = [:]
     private var replicaDownloads: Set<String> = []
     private var cancellingSends: Set<String> = []
@@ -587,6 +588,7 @@ public final class DropDrawerStore: ObservableObject {
         clientConfig = nil
         activeTransfers = [:]
         outgoingTransfers = [:]
+        downloadDestinations = [:]
         p2pDownloadIds = [:]
         replicaDownloads = []
         cancellingSends = []
@@ -929,6 +931,7 @@ public final class DropDrawerStore: ObservableObject {
             let token = activeCancelTokens[ev.itemId]
             let wasReplica = ev.finished && replicaDownloads.remove(ev.itemId) != nil
             if ev.finished {
+                downloadDestinations.removeValue(forKey: ev.itemId)
                 p2pDownloadIds.removeValue(forKey: ev.itemId)
                 activeCancelTokens.removeValue(forKey: ev.itemId)
             }
@@ -1257,15 +1260,14 @@ public final class DropDrawerStore: ObservableObject {
         defer { pendingDrops.removeAll { $0.id == pending.id } }
 
         do {
-            let localCopy = try copyIntoManagedDocuments(sourceURL: sourceURL, preferredName: name)
-            var imported = false
-            defer {
-                if !imported && self.api === api { try? FileManager.default.removeItem(at: localCopy) }
-            }
-            let attrs = try FileManager.default.attributesOfItem(atPath: localCopy.path)
+            // Queue entries survive a failed request. Other callers may immediately discard their source.
+            let input = retryKey == nil
+                ? try copyIntoManagedDocuments(sourceURL: sourceURL, preferredName: name)
+                : sourceURL
+            let attrs = try FileManager.default.attributesOfItem(atPath: input.path)
             let size = (attrs[.size] as? NSNumber)?.int64Value ?? 0
-            let mime = UTType(filenameExtension: localCopy.pathExtension)?.preferredMIMEType
-            let thumb = makeThumbnailBase64(for: localCopy)
+            let mime = UTType(filenameExtension: input.pathExtension)?.preferredMIMEType
+            let thumb = makeThumbnailBase64(for: input)
 
             let thresholdBytes = Int64(autoCloudThresholdMb) * 1024 * 1024
             let shouldUploadCloud: Bool
@@ -1300,8 +1302,13 @@ public final class DropDrawerStore: ObservableObject {
             )
             guard self.api === api else { return false }
             // A prior run may have saved the managed copy before the queue entry was removed.
-            if retryKey != nil, localFileURL(for: created.id) != nil { return true }
-            imported = true
+            let localCopy: URL
+            if retryKey != nil {
+                localCopy = try localFileURL(for: created.id)
+                    ?? copyIntoManagedDocuments(sourceURL: sourceURL, preferredName: name)
+            } else {
+                localCopy = input
+            }
             if Self.isInDocumentsInbox(sourceURL, inboxDirectory: documentsRoot.appendingPathComponent("Inbox")) {
                 try? FileManager.default.removeItem(at: sourceURL)
             }
@@ -1317,9 +1324,10 @@ public final class DropDrawerStore: ObservableObject {
                 _ = try? p2p.registerFile(itemId: created.id, path: localCopy.path)
             }
 
-            if shouldUploadCloud && canUploadToCloud {
+            if created.cloudReady { return true }
+            if created.transferMode != "p2p_only" && canUploadToCloud {
                 await cacheItemToCloud(itemId: created.id, fileURL: localCopy)
-            } else if shouldUploadCloud {
+            } else if shouldUploadCloud && !canUploadToCloud {
                 showToast(String(localized: "服务器已关闭云端上传，文件将只通过 P2P 传输", bundle: Bundle.module))
             } else {
                 showToast(String(localized: "已加入列表（P2P 直连）", bundle: Bundle.module))
@@ -1514,7 +1522,13 @@ public final class DropDrawerStore: ObservableObject {
             )
             guard self.api === api else { return }
             if cancelToken.isCancelled { throw TransferCancelledError() }
-            let destURL = uniqueDestinationURL(for: item.name, itemId: item.id)
+            let destURL = reserveDownloadDestination(for: item.name, itemId: item.id)
+            defer {
+                // A native download keeps its reservation until the terminal event.
+                if self.api === api && p2pDownloadIds[item.id] == nil {
+                    downloadDestinations.removeValue(forKey: item.id)
+                }
+            }
 
             if !cloudOnly, p2pReady, let p2pSrc = plan.p2p {
                 let transferId = try p2p.downloadFile(
@@ -1899,36 +1913,40 @@ public final class DropDrawerStore: ObservableObject {
     // MARK: - Local File & Thumbnail Helpers
 
     private func copyIntoManagedDocuments(sourceURL: URL, preferredName: String) throws -> URL {
-        let fm = FileManager.default
-        let dir = downloadsDirectory()
-        var dest = dir.appendingPathComponent(preferredName)
-        if fm.fileExists(atPath: dest.path) {
-            let stem = dest.deletingPathExtension().lastPathComponent
-            let ext = dest.pathExtension
-            let stamp = Int(Date().timeIntervalSince1970 * 1000)
-            let name = ext.isEmpty ? "\(stem)_\(stamp)" : "\(stem)_\(stamp).\(ext)"
-            dest = dir.appendingPathComponent(name)
-        }
-        try fm.copyItem(at: sourceURL, to: dest)
+        let stamp = String(Int(Date().timeIntervalSince1970 * 1000))
+        let dest = availableFileURL(for: preferredName, suffix: stamp)
+        try FileManager.default.copyItem(at: sourceURL, to: dest)
         return dest
     }
 
-    private func uniqueDestinationURL(for fileName: String, itemId: String) -> URL {
-        if let existing = localFilePaths[itemId] {
-            return URL(fileURLWithPath: existing)
+    func reserveDownloadDestination(for fileName: String, itemId: String) -> URL {
+        let otherPaths = Set(localFilePaths.filter { $0.key != itemId }.values.map { $0.lowercased() })
+            .union(downloadDestinations.values.map { $0.lowercased() })
+        let dest: URL
+        if let current = localFilePaths[itemId], !otherPaths.contains(current.lowercased()) {
+            dest = URL(fileURLWithPath: current)
+        } else {
+            // Names come from other devices: "." / ".." would point at a directory.
+            let last = (fileName as NSString).lastPathComponent
+            let safeName = ["", ".", "..", "/"].contains(last) ? itemId : last
+            dest = availableFileURL(for: safeName, suffix: String(itemId.prefix(6)))
         }
-        let fm = FileManager.default
+        downloadDestinations[itemId] = dest.path
+        return dest
+    }
+
+    private func availableFileURL(for name: String, suffix: String) -> URL {
+        let occupied = Set(localFilePaths.values.map { $0.lowercased() })
+            .union(downloadDestinations.values.map { $0.lowercased() })
         let dir = downloadsDirectory()
-        // Names come from other devices: "." / ".." would point at a directory.
-        let lastComponent = (fileName as NSString).lastPathComponent
-        let safeName = (lastComponent == "." || lastComponent == "..") ? "" : lastComponent
-        var dest = dir.appendingPathComponent(safeName.isEmpty ? itemId : safeName)
-        if fm.fileExists(atPath: dest.path) {
-            let stem = dest.deletingPathExtension().lastPathComponent
-            let ext = dest.pathExtension
-            let shortId = String(itemId.prefix(6))
-            let alt = ext.isEmpty ? "\(stem)_\(shortId)" : "\(stem)_\(shortId).\(ext)"
-            dest = dir.appendingPathComponent(alt)
+        var dest = dir.appendingPathComponent(name)
+        let stem = dest.deletingPathExtension().lastPathComponent
+        let ext = dest.pathExtension
+        var attempt = 0
+        while occupied.contains(dest.path.lowercased()) || FileManager.default.fileExists(atPath: dest.path) {
+            attempt += 1
+            let base = attempt == 1 ? "\(stem)_\(suffix)" : "\(stem)_\(suffix)_\(attempt)"
+            dest = dir.appendingPathComponent(ext.isEmpty ? base : "\(base).\(ext)")
         }
         return dest
     }
