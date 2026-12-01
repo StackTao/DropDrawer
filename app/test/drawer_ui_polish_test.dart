@@ -600,6 +600,44 @@ void main() {
     });
   });
 
+  testWidgets('Android settings keeps its tap target across the first online snapshot', (tester) async {
+    final ctrl = await _pumpPhone(tester);
+    final more = find.byTooltip('更多');
+    final preferences = find.text('偏好设置');
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    final settingsPosition = tester.getCenter(preferences);
+
+    ctrl.wsConnected = true;
+    ctrl.items.add(_item('synced', cloud: true));
+    ctrl.notifyListeners();
+    await tester.pumpAndSettle();
+    await tester.tapAt(settingsPosition);
+    await tester.pumpAndSettle();
+    expect(find.byType(PreferencesView), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(preferences), settingsPosition);
+    final select = find.widgetWithText(PopupMenuItem<PhoneMenuEntry>, '选择');
+    expect(tester.widget<PopupMenuItem<PhoneMenuEntry>>(select).enabled, isTrue);
+
+    ctrl.items.clear();
+    ctrl.notifyListeners();
+    await tester.pumpAndSettle();
+    await tester.tapAt(settingsPosition);
+    await tester.pumpAndSettle();
+    expect(find.byType(PreferencesView), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    expect(tester.widget<PopupMenuItem<PhoneMenuEntry>>(select).enabled, isFalse);
+    expect(tester.getCenter(preferences), settingsPosition);
+  });
+
   testWidgets('Android back leaves settings and selection before the app', (tester) async {
     await _pumpPhone(tester, items: [_item('a', cloud: true)]);
     await tester.tap(find.byTooltip('更多'));

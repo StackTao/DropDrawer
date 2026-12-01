@@ -78,68 +78,76 @@ extension _PhoneLayout on _DrawerScreenState {
     );
   }
 
-  List<PhoneMenuEntry> _phoneMoreEntries(
-    DropDrawerController c,
-    List<DrawerItem> visibleItems,
-  ) =>
-      [
-        if (c.items.isNotEmpty) ...[
-          PhoneMenuEntry(
-            label: l10n.select,
-            icon: CupertinoIcons.checkmark_circle,
-            materialIcon: Icons.checklist,
-            onSelected: () => _enterSelectionMode(),
-          ),
-          PhoneMenuEntry(
-            label: l10n.downloadAll,
-            icon: CupertinoIcons.arrow_down_circle,
-            materialIcon: Icons.download_outlined,
-            onSelected: () => c.batchDownloadItems(visibleItems),
-          ),
-        ],
+  List<PhoneMenuEntry> _phoneMoreEntries(DropDrawerController c) {
+    final material = usesMaterialChrome(context);
+    final hasItems = c.items.isNotEmpty;
+    // Keep the Android popup rows in place as the initial snapshot arrives.
+    return [
+      if (material || hasItems) ...[
         PhoneMenuEntry(
-          label: l10n.cloudStorage,
-          icon: CupertinoIcons.cloud,
-          materialIcon: Icons.cloud_outlined,
-          startsGroup: true,
-          onSelected: () => _switchPage(_DrawerPage.storage),
+          label: l10n.select,
+          icon: CupertinoIcons.checkmark_circle,
+          materialIcon: Icons.checklist,
+          enabled: hasItems,
+          onSelected: () {
+            if (c.items.isNotEmpty) _enterSelectionMode();
+          },
         ),
         PhoneMenuEntry(
-          label: l10n.shareLinksTitle,
-          icon: CupertinoIcons.link,
-          materialIcon: Icons.link,
-          onSelected: () => _switchPage(_DrawerPage.share),
+          label: l10n.downloadAll,
+          icon: CupertinoIcons.arrow_down_circle,
+          materialIcon: Icons.download_outlined,
+          enabled: hasItems,
+          onSelected: () => c.batchDownloadItems(_filteredItems(c)),
         ),
+      ],
+      PhoneMenuEntry(
+        label: l10n.cloudStorage,
+        icon: CupertinoIcons.cloud,
+        materialIcon: Icons.cloud_outlined,
+        startsGroup: true,
+        onSelected: () => _switchPage(_DrawerPage.storage),
+      ),
+      PhoneMenuEntry(
+        label: l10n.shareLinksTitle,
+        icon: CupertinoIcons.link,
+        materialIcon: Icons.link,
+        onSelected: () => _switchPage(_DrawerPage.share),
+      ),
+      PhoneMenuEntry(
+        label: l10n.devicesP2p,
+        icon: CupertinoIcons.device_laptop,
+        materialIcon: Icons.devices_outlined,
+        onSelected: () => _switchPage(_DrawerPage.devices),
+      ),
+      PhoneMenuEntry(
+        label: l10n.preferences,
+        icon: CupertinoIcons.gear,
+        materialIcon: Icons.settings_outlined,
+        onSelected: () => _switchPage(_DrawerPage.preferences),
+      ),
+      if (material || hasItems)
         PhoneMenuEntry(
-          label: l10n.devicesP2p,
-          icon: CupertinoIcons.device_laptop,
-          materialIcon: Icons.devices_outlined,
-          onSelected: () => _switchPage(_DrawerPage.devices),
-        ),
-        PhoneMenuEntry(
-          label: l10n.preferences,
-          icon: CupertinoIcons.gear,
-          materialIcon: Icons.settings_outlined,
-          onSelected: () => _switchPage(_DrawerPage.preferences),
-        ),
-        if (c.items.isNotEmpty)
-          PhoneMenuEntry(
-            label: l10n.clearAll,
-            icon: CupertinoIcons.trash,
-            materialIcon: Icons.delete_sweep_outlined,
-            destructive: true,
-            startsGroup: true,
-            onSelected: () => _confirmAndClearDrawer(c),
-          ),
-        PhoneMenuEntry(
-          label: l10n.signOut,
-          icon: CupertinoIcons.square_arrow_right,
-          materialIcon: Icons.logout,
+          label: l10n.clearAll,
+          icon: CupertinoIcons.trash,
+          materialIcon: Icons.delete_sweep_outlined,
           destructive: true,
-          startsGroup: c.items.isEmpty,
-          onSelected: c.logout,
+          startsGroup: true,
+          enabled: hasItems,
+          onSelected: () {
+            if (c.items.isNotEmpty) _confirmAndClearDrawer(c);
+          },
         ),
-      ];
+      PhoneMenuEntry(
+        label: l10n.signOut,
+        icon: CupertinoIcons.square_arrow_right,
+        materialIcon: Icons.logout,
+        destructive: true,
+        startsGroup: !material && !hasItems,
+        onSelected: c.logout,
+      ),
+    ];
+  }
 
   /// Android home, after Files by Google / Gmail: a floating search bar is
   /// the top app bar (with the overflow menu inside it), a status chip and
@@ -190,7 +198,7 @@ extension _PhoneLayout on _DrawerScreenState {
         backgroundColor: MacPalette.background,
         surfaceTintColor: Colors.transparent,
         scrolledUnderElevation: 0,
-        title: _buildMaterialSearchBar(c, visibleItems, searching),
+        title: _buildMaterialSearchBar(c, searching),
       );
     }
 

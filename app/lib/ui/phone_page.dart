@@ -461,6 +461,7 @@ class PhoneMenuEntry {
     required this.materialIcon,
     required this.onSelected,
     this.destructive = false,
+    this.enabled = true,
     this.startsGroup = false,
   });
 
@@ -469,6 +470,7 @@ class PhoneMenuEntry {
   final IconData materialIcon;
   final VoidCallback onSelected;
   final bool destructive;
+  final bool enabled;
 
   /// Draws a separator above this entry.
   final bool startsGroup;
@@ -497,26 +499,30 @@ class PhoneMenuButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (usesMaterialChrome(context)) {
-      return PopupMenuButton<int>(
+      return PopupMenuButton<PhoneMenuEntry>(
         tooltip: tooltip,
         icon: Icon(materialIcon),
-        onSelected: (index) => entries[index].onSelected(),
+        // The controller may rebuild the button while the popup route is open.
+        onSelected: (entry) => entry.onSelected(),
         itemBuilder: (_) => [
           for (final (index, entry) in entries.indexed) ...[
             if (entry.startsGroup && index > 0) const PopupMenuDivider(),
-            PopupMenuItem<int>(
-              value: index,
+            PopupMenuItem<PhoneMenuEntry>(
+              value: entry,
+              enabled: entry.enabled,
               child: Row(
                 children: [
                   Icon(
                     entry.materialIcon,
                     size: 22,
-                    color: entry.destructive ? MacPalette.red : null,
+                    color: !entry.enabled
+                        ? Theme.of(context).disabledColor
+                        : entry.destructive ? MacPalette.red : null,
                   ),
                   const SizedBox(width: 14),
                   Text(
                     entry.label,
-                    style: entry.destructive
+                    style: entry.enabled && entry.destructive
                         ? TextStyle(color: MacPalette.red)
                         : null,
                   ),

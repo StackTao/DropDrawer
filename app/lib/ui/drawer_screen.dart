@@ -769,7 +769,7 @@ class _DrawerScreenState extends State<DrawerScreen>
       icon: CupertinoIcons.ellipsis,
       materialIcon: Icons.more_vert,
       tooltip: l10n.more,
-      entries: _phoneMoreEntries(c, visibleItems),
+      entries: _phoneMoreEntries(c),
     );
 
     final navBar = CupertinoSliverNavigationBar(
@@ -882,11 +882,7 @@ class _DrawerScreenState extends State<DrawerScreen>
 
   /// The Material 3 search bar that heads the Android home. Searching swaps
   /// the search icon for a back arrow and the overflow menu for clear.
-  Widget _buildMaterialSearchBar(
-    DropDrawerController c,
-    List<DrawerItem> visibleItems,
-    bool searching,
-  ) {
+  Widget _buildMaterialSearchBar(DropDrawerController c, bool searching) {
     return SearchBar(
       controller: _searchCtrl,
       focusNode: _searchFocusNode,
@@ -925,7 +921,7 @@ class _DrawerScreenState extends State<DrawerScreen>
             icon: CupertinoIcons.ellipsis,
             materialIcon: Icons.more_vert,
             tooltip: l10n.more,
-            entries: _phoneMoreEntries(c, visibleItems),
+            entries: _phoneMoreEntries(c),
           ),
       ],
       onTap: () {
