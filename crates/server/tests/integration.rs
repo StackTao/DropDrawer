@@ -928,6 +928,10 @@ async fn test_native_google_drive_resumable_upload_download_delete_and_s3() {
     )
     .await;
     assert_eq!(st, StatusCode::OK);
+    assert_eq!(
+        s3_backend.display_target,
+        "https://account.r2.cloudflarestorage.com · dropdrawer/cache"
+    );
 
     let (_, item2): (StatusCode, DrawerItem) = send_json(
         &app,

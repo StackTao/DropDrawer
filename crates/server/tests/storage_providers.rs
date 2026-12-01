@@ -1,4 +1,4 @@
-//! Quark, Baidu Netdisk and WebDAV against local mock servers that follow the
+//! Cloud storage providers against local mock servers that follow the
 //! real services' behaviour where it matters (WebDAV `409` for a missing parent
 //! collection, Baidu single-use refresh tokens, Quark instant upload and OSS
 //! multipart upload).
@@ -16,6 +16,7 @@ use bytes::Bytes;
 use dropdrawer_server::storage::{
     baidu::{BaiduNetdiskConfig, BaiduNetdiskProvider, BaiduTokenSink, BaiduTokens},
     quark::QuarkProvider,
+    s3::{S3Config, S3Provider},
     webdav::WebDavProvider,
     ByteStream, DownloadResolution, StorageProvider,
 };
@@ -106,6 +107,47 @@ async fn spawn_mock(responder: impl Fn(&Recorded) -> Reply + Send + Sync + 'stat
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
     (format!("http://{addr}"), mock, addr)
+}
+
+#[tokio::test]
+async fn s3_health_checks_the_bucket_and_keeps_the_object_prefix() {
+    let (endpoint, mock, _) = spawn_mock(|request| {
+        let status = match (request.method.as_str(), request.path.as_str()) {
+            ("HEAD", "/dropdrawer") if request.query.contains_key("X-Amz-Signature") => 200,
+            ("PUT", "/dropdrawer/dropdrawer/file.txt") => 200,
+            _ => 404,
+        };
+        (status, vec![], vec![])
+    })
+    .await;
+    let provider = S3Provider::new(
+        reqwest::Client::new(),
+        S3Config {
+            // Older configs can contain the display path in the endpoint.
+            endpoint: format!("{endpoint}/dropdrawer/dropdrawer"),
+            region: "auto".into(),
+            bucket: "dropdrawer".into(),
+            access_key_id: "test-key".into(),
+            secret_access_key: "test-secret".into(),
+            prefix: "dropdrawer".into(),
+            force_path_style: true,
+        },
+    )
+    .unwrap();
+
+    provider.health_check().await.unwrap();
+    let upload = provider.presign_upload("file.txt", 120).unwrap();
+    let response = reqwest::Client::new()
+        .put(upload.url)
+        .body("test")
+        .send()
+        .await
+        .unwrap();
+    assert!(response.status().is_success());
+    assert_eq!(
+        mock.paths(),
+        ["HEAD /dropdrawer", "PUT /dropdrawer/dropdrawer/file.txt"]
+    );
 }
 
 // The mock still advertises an HTTP OSS URL, as Quark can, but its upload

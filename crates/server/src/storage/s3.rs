@@ -68,6 +68,10 @@ impl S3Provider {
 
     /// Generates an AWS SigV4 query-string presigned URL for GET / PUT / DELETE / HEAD.
     pub fn presign_url(&self, method: &str, remote_key: &str, expires_secs: u64) -> String {
+        self.presign(method, &self.full_object_key(remote_key), expires_secs)
+    }
+
+    fn presign(&self, method: &str, object_key: &str, expires_secs: u64) -> String {
         let now = Utc::now();
         let amz_date = now.format("%Y%m%dT%H%M%SZ").to_string();
         let date_stamp = now.format("%Y%m%d").to_string();
@@ -80,8 +84,7 @@ impl S3Provider {
             .map(|p| format!(":{p}"))
             .unwrap_or_default();
 
-        let full_key = self.full_object_key(remote_key);
-        let encoded_key = encode_s3_path(&full_key);
+        let encoded_key = encode_s3_path(object_key);
 
         let (host, canonical_uri) = if self.cfg.force_path_style {
             let host = format!("{base_host}{port_suffix}");
@@ -206,14 +209,16 @@ impl StorageProvider for S3Provider {
     }
 
     async fn health_check(&self) -> anyhow::Result<String> {
-        let url = self.presign_url("HEAD", "", 120);
+        // HeadBucket addresses the bucket itself, including for a prefixed backend.
+        let url = self.presign("HEAD", "", 120);
         let resp = self.http.head(&url).send().await?;
         if !resp.status().is_success() {
             anyhow::bail!("S3 bucket HEAD failed: {}", resp.status());
         }
         Ok(format!(
             "S3 bucket '{}' reachable at {}",
-            self.cfg.bucket, self.cfg.endpoint
+            self.cfg.bucket,
+            self.endpoint_url.origin().ascii_serialization()
         ))
     }
 }

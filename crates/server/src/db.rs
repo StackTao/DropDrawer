@@ -1706,15 +1706,18 @@ impl StorageBackendRecord {
                 prefix,
                 ..
             } => {
+                // Match the authority used by the S3 provider. Show the bucket
+                // and prefix separately so the display isn't mistaken for an endpoint.
+                let endpoint = url::Url::parse(endpoint)
+                    .ok()
+                    .filter(|url| matches!(url.scheme(), "http" | "https"))
+                    .map(|url| url.origin().ascii_serialization())
+                    .unwrap_or_else(|| endpoint.trim_end_matches('/').to_string());
+                let prefix = prefix.trim_matches('/');
                 if prefix.is_empty() {
-                    format!("{}/{}", endpoint.trim_end_matches('/'), bucket)
+                    format!("{endpoint} · {bucket}")
                 } else {
-                    format!(
-                        "{}/{}/{}",
-                        endpoint.trim_end_matches('/'),
-                        bucket,
-                        prefix.trim_matches('/')
-                    )
+                    format!("{endpoint} · {bucket}/{prefix}")
                 }
             }
         };
