@@ -117,6 +117,11 @@ pub trait StorageProvider: Send + Sync {
         None
     }
 
+    /// Read the stored byte count after a direct PUT. None means the object is missing.
+    async fn direct_upload_size(&self, _remote_key: &str) -> anyhow::Result<Option<u64>> {
+        anyhow::bail!("direct uploads are not supported by this provider")
+    }
+
     /// Stream bytes into the storage backend.
     async fn put_stream(
         &self,

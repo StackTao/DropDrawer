@@ -56,6 +56,11 @@ impl S3Provider {
         })
     }
 
+    async fn head_object(&self, remote_key: &str) -> reqwest::Result<reqwest::Response> {
+        self.http.head(self.presign_url("HEAD", remote_key, 120)).send().await
+            .map_err(reqwest::Error::without_url)
+    }
+
     fn full_object_key(&self, remote_key: &str) -> String {
         let key = remote_key.trim_start_matches('/');
         let prefix = self.cfg.prefix.trim_matches('/');
@@ -152,6 +157,22 @@ impl StorageProvider for S3Provider {
         })
     }
 
+    async fn direct_upload_size(&self, remote_key: &str) -> anyhow::Result<Option<u64>> {
+        let resp = self.head_object(remote_key).await?;
+        match resp.status() {
+            reqwest::StatusCode::NOT_FOUND => Ok(None),
+            reqwest::StatusCode::OK => {
+                // HEAD has no response body. Its Content-Length describes the stored object.
+                let size = resp.headers().get(reqwest::header::CONTENT_LENGTH)
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|v| v.parse::<u64>().ok())
+                    .ok_or_else(|| anyhow::anyhow!("S3 HEAD returned no valid object size"))?;
+                Ok(Some(size))
+            }
+            status => anyhow::bail!("S3 HEAD failed ({status})"),
+        }
+    }
+
     async fn put_stream(
         &self,
         remote_key: &str,
@@ -194,9 +215,7 @@ impl StorageProvider for S3Provider {
     }
 
     async fn object_exists(&self, remote_key: &str) -> anyhow::Result<bool> {
-        let url = self.presign_url("HEAD", remote_key, 120);
-        let resp = self.http.head(&url).send().await?;
-        Ok(resp.status().is_success())
+        Ok(self.head_object(remote_key).await?.status().is_success())
     }
 
     async fn delete(&self, remote_key: &str) -> anyhow::Result<()> {

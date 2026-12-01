@@ -397,15 +397,26 @@ pub(super) async fn confirm_direct_upload(
     policy::ensure_upload_allowed(&state, &auth.user_id, &backend)?;
     // Only presigned direct uploads are confirmed by the client, and only for the
     // exact key the server handed out in the upload plan.
-    if matches!(backend.config, StorageBackendConfig::Local { .. })
+    if !matches!(backend.config, StorageBackendConfig::S3 { .. })
         || req.remote_key != item_storage_key(&auth.user_id, &item.id, &item.name)
     {
         return Err((
             StatusCode::BAD_REQUEST,
-            "remote_key does not match the upload plan for this item".to_string(),
+            t!("存储策略或文件路径与直传计划不符", "Storage or object key does not match the direct upload plan").to_string(),
         ));
     }
     let _pin = pin_upload_backend(&state, &id, &auth.user_id, &backend.id)?;
+    let provider = provider_for(&state, &backend).await?;
+    let stored_size = provider.direct_upload_size(&req.remote_key).await.map_err(|_| (
+        StatusCode::BAD_GATEWAY,
+        t!("暂时无法核实云端文件，请重试", "Unable to verify the stored file. Please retry.").to_string(),
+    ))?;
+    let Some(stored_size) = stored_size else {
+        return Err((StatusCode::CONFLICT, t!("云端尚未找到已上传的文件", "The uploaded file was not found in storage").to_string()));
+    };
+    if stored_size != req.size.unwrap_or(item.size) {
+        return Err((StatusCode::CONFLICT, t!("云端文件大小与上传大小不符", "Stored file size does not match the upload size").to_string()));
+    }
     let normalized_sha256 = normalize_sha256(req.content_sha256.as_deref());
     let ok = state
         .db
@@ -414,7 +425,7 @@ pub(super) async fn confirm_direct_upload(
             &auth.user_id,
             &req.storage_backend_id,
             &req.remote_key,
-            req.size,
+            Some(stored_size),
             req.blake3_hash.as_deref(),
             normalized_sha256.as_deref(),
         )

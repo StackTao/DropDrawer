@@ -711,7 +711,23 @@ async fn test_native_google_drive_resumable_upload_download_delete_and_s3() {
     let mock_base = format!("http://{mock_addr}");
     let mock_base_for_init = mock_base.clone();
 
+    let fail_first_head = Arc::new(std::sync::atomic::AtomicBool::new(true));
     let mock_app = Router::new()
+        .route(
+            "/dropdrawer/cache/{*key}",
+            axum::routing::head(move |State(store): State<MockDriveFiles>, AxumPath(key): AxumPath<String>| {
+                let unavailable = fail_first_head.swap(false, std::sync::atomic::Ordering::Relaxed);
+                async move {
+                    if unavailable {
+                        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+                    }
+                    match store.lock().unwrap().get(&key) {
+                        Some(bytes) => ([(header::CONTENT_LENGTH, bytes.len().to_string())], ()).into_response(),
+                        None => StatusCode::NOT_FOUND.into_response(),
+                    }
+                }
+            }),
+        )
         .route(
             "/oauth/token",
             post(|| async {
@@ -954,7 +970,7 @@ async fn test_native_google_drive_resumable_upload_download_delete_and_s3() {
         Some(serde_json::to_value(CreateStorageBackendRequest {
             name: "Cloudflare R2".to_string(),
             config: StorageBackendConfig::S3 {
-                endpoint: "https://account.r2.cloudflarestorage.com".to_string(),
+                endpoint: mock_base.clone(),
                 region: "auto".to_string(),
                 bucket: "dropdrawer".to_string(),
                 access_key_id: "AKIAEXAMPLE".to_string(),
@@ -970,7 +986,7 @@ async fn test_native_google_drive_resumable_upload_download_delete_and_s3() {
     assert_eq!(st, StatusCode::OK);
     assert_eq!(
         s3_backend.display_target,
-        "https://account.r2.cloudflarestorage.com · dropdrawer/cache"
+        format!("{mock_base} · dropdrawer/cache")
     );
 
     let (_, item2): (StatusCode, DrawerItem) = send_json(
@@ -1009,9 +1025,34 @@ async fn test_native_google_drive_resumable_upload_download_delete_and_s3() {
         .header(header::AUTHORIZATION, format!("Bearer {token}")).body(Body::empty()).unwrap();
     assert_eq!(app.clone().oneshot(remove).await.unwrap().status(), StatusCode::CONFLICT);
     match s3_plan {
-        UploadPlan::DirectPresignedPut { url, .. } => {
+        UploadPlan::DirectPresignedPut { url, remote_key, .. } => {
             assert!(url.contains("X-Amz-Algorithm=AWS4-HMAC-SHA256"));
             assert!(url.contains("X-Amz-Signature="));
+            let confirm_url = format!("/api/drawer/items/{}/confirm-upload", item2.id);
+            let confirm = json!({"storage_backend_id": s3_backend.id, "remote_key": remote_key});
+            // Missing, incomplete and incorrectly reported objects must leave the item pending.
+            // Repeat the successful confirmation without size as older clients can do.
+            for (stored, reported, expected) in [
+                (None, None, StatusCode::BAD_GATEWAY),
+                (None, None, StatusCode::CONFLICT),
+                (Some(99), None, StatusCode::CONFLICT),
+                (Some(100), Some(99), StatusCode::CONFLICT),
+                (Some(100), Some(100), StatusCode::OK),
+                (Some(100), None, StatusCode::OK),
+            ] {
+                if let Some(len) = stored {
+                    files.lock().unwrap().insert(remote_key.clone(), vec![0; len]);
+                }
+                let mut body = confirm.clone();
+                if let Some(size) = reported {
+                    body["size"] = json!(size);
+                }
+                let (status, _) = send_raw(&app, "POST", &confirm_url, Some(&token), Some(body)).await;
+                assert_eq!(status, expected);
+                let saved = state.db.get_drawer_item(&item2.id, &auth.user.id).unwrap().unwrap();
+                assert_eq!(saved.cloud_ready, expected == StatusCode::OK);
+                assert_eq!(saved.size, 100);
+            }
         }
         other => panic!("expected DirectPresignedPut, got {other:?}"),
     }
