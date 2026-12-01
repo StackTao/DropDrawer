@@ -575,6 +575,22 @@ fn baidu_config(base: &str, refresh: &str, access: &str, expires_at: Option<i64>
 }
 
 #[tokio::test]
+async fn baidu_storage_errors_omit_request_urls() {
+    let (base, _, _) = spawn_mock(|req| {
+        if req.path.ends_with("/multimedia") {
+            json_reply(json!({"errno": 0, "list": [{"dlink": format!("http://{}/blob", req.host)}]}))
+        } else {
+            (503, vec![], vec![])
+        }
+    }).await;
+    let provider = BaiduNetdiskProvider::new(reqwest::Client::new(), baidu_config(&base, "", "fixture-token", None));
+    let error = provider.resolve_download("42|demo").await.err().unwrap();
+    let message = format!("{error:#}");
+    assert!(message.contains("503"));
+    assert!(!message.contains("fixture-token") && !message.contains("access_token"));
+}
+
+#[tokio::test]
 async fn baidu_saves_each_single_use_refresh_token() {
     let (base, mock, spent) = spawn_baidu_mock().await;
     let backend = unique("baidu");

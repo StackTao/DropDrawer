@@ -462,6 +462,19 @@ class _StorageSettingsViewState extends State<StorageSettingsView> {
     }
   }
 
+  Future<void> _removeBackend(String id) async {
+    try {
+      await widget.controller.removeStorageBackend(id);
+      if (mounted) setState(() => _feedback = null);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _feedbackOk = false;
+        _feedback = l10n.removeFailedError(describeError(error));
+      });
+    }
+  }
+
   Future<void> _setDefaultBackend(String id) async {
     if (_switchingDefault) return;
     setState(() {
@@ -565,7 +578,7 @@ class _StorageSettingsViewState extends State<StorageSettingsView> {
                           icon: CupertinoIcons.trash,
                           materialIcon: Icons.delete_outline,
                           destructive: true,
-                          onSelected: () => c.removeStorageBackend(backend.id),
+                          onSelected: () => _removeBackend(backend.id),
                         ),
                       ],
                     ),
@@ -757,8 +770,7 @@ class _StorageSettingsViewState extends State<StorageSettingsView> {
                         icon: CupertinoIcons.trash,
                         tooltip: l10n.delete,
                         size: 13.5,
-                        onPressed: () =>
-                            widget.controller.removeStorageBackend(list[i].id),
+                        onPressed: () => _removeBackend(list[i].id),
                       ),
                     ],
                   ),

@@ -285,14 +285,13 @@ impl BaiduNetdiskProvider {
                 ("client_secret", self.cfg.client_secret.trim()),
             ])
             .send()
-            .await?;
+            .await.map_err(reqwest::Error::without_url)?;
 
         if !resp.status().is_success() {
             let st = resp.status();
-            let txt = resp.text().await.unwrap_or_default();
-            anyhow::bail!("Baidu OAuth2 token refresh failed ({st}): {txt}");
+            anyhow::bail!("Baidu OAuth2 token refresh failed ({st})");
         }
-        let parsed: BaiduOAuthResp = resp.json().await?;
+        let parsed: BaiduOAuthResp = resp.json().await.map_err(reqwest::Error::without_url)?;
         let rotated = BaiduTokens {
             access_token: parsed.access_token,
             refresh_token: parsed
@@ -362,8 +361,8 @@ impl StorageProvider for BaiduNetdiskProvider {
             fs_id
         );
 
-        let resp = self.http.get(&url).send().await?;
-        let metas: BaiduFileMetasResp = resp.json().await?;
+        let resp = self.http.get(&url).send().await.map_err(reqwest::Error::without_url)?;
+        let metas: BaiduFileMetasResp = resp.json().await.map_err(reqwest::Error::without_url)?;
         if metas.errno != 0 {
             anyhow::bail!("Baidu filemetas failed (errno {})", metas.errno);
         }
@@ -385,15 +384,15 @@ impl StorageProvider for BaiduNetdiskProvider {
             .get(&dlink_url)
             .header("User-Agent", "pan.baidu.com")
             .send()
-            .await?
-            .error_for_status()?;
+            .await.map_err(reqwest::Error::without_url)?
+            .error_for_status().map_err(reqwest::Error::without_url)?;
         let content_length = file_resp.content_length().or(item.size);
         let content_type = file_resp
             .headers()
             .get(reqwest::header::CONTENT_TYPE)
             .and_then(|v| v.to_str().ok())
             .map(str::to_string);
-        let stream = file_resp.bytes_stream().map_err(anyhow::Error::from);
+        let stream = file_resp.bytes_stream().map_err(reqwest::Error::without_url).map_err(anyhow::Error::from);
 
         Ok(DownloadResolution::Stream {
             stream: Box::pin(stream),
@@ -416,8 +415,8 @@ impl StorageProvider for BaiduNetdiskProvider {
             .post(&url)
             .form(&[("async", "0"), ("filelist", filelist.as_str())])
             .send()
-            .await?;
-        let body: serde_json::Value = resp.json().await?;
+            .await.map_err(reqwest::Error::without_url)?;
+        let body: serde_json::Value = resp.json().await.map_err(reqwest::Error::without_url)?;
         let errno = body["errno"].as_i64().unwrap_or(-1);
         if errno != 0 {
             anyhow::bail!("Baidu delete failed (errno {errno})");
@@ -432,8 +431,8 @@ impl StorageProvider for BaiduNetdiskProvider {
             self.pan_base(),
             urlencoding::encode(&token)
         );
-        let resp = self.http.get(&url).send().await?;
-        let quota: BaiduQuotaResp = resp.json().await?;
+        let resp = self.http.get(&url).send().await.map_err(reqwest::Error::without_url)?;
+        let quota: BaiduQuotaResp = resp.json().await.map_err(reqwest::Error::without_url)?;
         if quota.errno != 0 {
             anyhow::bail!("{}", tf!("百度网盘凭证无效 (errno {})", "Baidu Netdisk credentials are invalid (errno {})", quota.errno));
         }
@@ -496,8 +495,8 @@ impl BaiduNetdiskProvider {
                 ("block_list", &block_list_json),
             ])
             .send()
-            .await?;
-        let pre: BaiduPrecreateResp = pre_resp.json().await?;
+            .await.map_err(reqwest::Error::without_url)?;
+        let pre: BaiduPrecreateResp = pre_resp.json().await.map_err(reqwest::Error::without_url)?;
         if pre.errno != 0 {
             anyhow::bail!("Baidu precreate failed (errno {})", pre.errno);
         }
@@ -526,11 +525,10 @@ impl BaiduNetdiskProvider {
             );
             let part = reqwest::multipart::Part::bytes(buf).file_name("slice.bin");
             let form = reqwest::multipart::Form::new().part("file", part);
-            let up_resp = self.http.post(&slice_url).multipart(form).send().await?;
+            let up_resp = self.http.post(&slice_url).multipart(form).send().await.map_err(reqwest::Error::without_url)?;
             if !up_resp.status().is_success() {
                 let st = up_resp.status();
-                let txt = up_resp.text().await.unwrap_or_default();
-                anyhow::bail!("Baidu superfile2 part {partseq} failed ({st}): {txt}");
+                anyhow::bail!("Baidu superfile2 part {partseq} failed ({st})");
             }
         }
 
@@ -552,8 +550,8 @@ impl BaiduNetdiskProvider {
                 ("block_list", &block_list_json),
             ])
             .send()
-            .await?;
-        let created: BaiduCreateResp = create_resp.json().await?;
+            .await.map_err(reqwest::Error::without_url)?;
+        let created: BaiduCreateResp = create_resp.json().await.map_err(reqwest::Error::without_url)?;
         if created.errno != 0 {
             anyhow::bail!("Baidu create failed (errno {})", created.errno);
         }

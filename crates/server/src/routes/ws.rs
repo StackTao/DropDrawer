@@ -30,6 +30,9 @@ pub(super) async fn ws_upgrade(
     let claims = decode_jwt(token, &state.jwt_secret)
         .map_err(|_| (StatusCode::UNAUTHORIZED, "invalid ws token".to_string()))?;
 
+    if claims.exp <= Utc::now().timestamp() as usize {
+        return Err((StatusCode::UNAUTHORIZED, t!("登录状态已失效，请重新登录", "Your session has expired. Sign in again").to_string()));
+    }
     validate_user_claims(&state, &claims)?;
 
     if state
@@ -75,7 +78,7 @@ pub(super) async fn handle_ws(socket: WebSocket, state: Arc<AppState>, claims: C
     {
         let _presence = state.presence_changes.lock().await;
         // Credentials can change between the HTTP upgrade and this callback.
-        if validate_user_claims(&state, &claims).is_err() {
+        if claims.exp <= Utc::now().timestamp() as usize || validate_user_claims(&state, &claims).is_err() {
             return;
         }
         state.ready_files.remove(&key);
@@ -99,6 +102,9 @@ pub(super) async fn handle_ws(socket: WebSocket, state: Arc<AppState>, claims: C
         }
     }
 
+    let expiry = std::time::UNIX_EPOCH + StdDuration::from_secs(claims.exp as u64);
+    let expires = tokio::time::sleep(expiry.duration_since(std::time::SystemTime::now()).unwrap_or_default());
+    tokio::pin!(expires);
     let mut send_task = tokio::spawn(async move {
         let start = tokio::time::Instant::now() + PING_INTERVAL;
         let mut heartbeat = tokio::time::interval_at(start, PING_INTERVAL);
@@ -121,6 +127,7 @@ pub(super) async fn handle_ws(socket: WebSocket, state: Arc<AppState>, claims: C
     loop {
         let incoming = tokio::select! {
             incoming = tokio::time::timeout(READ_TIMEOUT, ws_stream.next()) => incoming,
+            _ = &mut expires => break,
             _ = &mut send_task => break,
             _ = state.ws_shutdown.cancelled() => break,
             _ = closed.cancelled() => break,

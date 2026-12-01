@@ -184,13 +184,7 @@ pub(super) async fn delete_storage_backend(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Result<StatusCode, (StatusCode, String)> {
-    let deleted = state
-        .db
-        .delete_storage_backend(&id, &auth.user_id)
-        .map_err(internal_err)?;
-    if !deleted {
-        return Err(storage_backend_not_found());
-    }
+    policy::delete_storage_backend(&state, &id, &auth.user_id)?;
     Ok(StatusCode::NO_CONTENT)
 }
 

@@ -333,10 +333,7 @@ pub(super) async fn remove_backend(
         .get_storage_backend(&backend_id, &id)
         .map_err(internal_err)?
         .ok_or_else(|| not_found("storage backend"))?;
-    state
-        .db
-        .delete_storage_backend(&backend_id, &id)
-        .map_err(internal_err)?;
+    crate::policy::delete_storage_backend(&state, &backend_id, &id)?;
     audit(
         &state,
         &admin,

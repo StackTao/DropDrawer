@@ -782,7 +782,8 @@ public final class APIClient: @unchecked Sendable {
         thumbnailBase64: String? = nil,
         transferMode: String,
         storageBackendId: String? = nil,
-        ttlHours: Int? = nil
+        ttlHours: Int? = nil,
+        retryKey: String? = nil
     ) async throws -> DrawerItem {
         let body: [String: Any] = [
             "device_id": deviceId,
@@ -797,7 +798,8 @@ public final class APIClient: @unchecked Sendable {
             "storage_backend_id": storageBackendId ?? NSNull(),
             "ttl_hours": ttlHours ?? NSNull(),
         ]
-        let req = try makeRequest("/api/drawer/items", method: "POST", jsonBody: body)
+        var req = try makeRequest("/api/drawer/items", method: "POST", jsonBody: body)
+        if let retryKey { req.setValue(retryKey, forHTTPHeaderField: "Idempotency-Key") }
         let data = try await perform(req)
         return try JSONDecoder().decode(DrawerItem.self, from: data)
     }

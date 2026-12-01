@@ -440,7 +440,10 @@ pub(super) async fn public_share_download(
         .ok_or_else(|| (StatusCode::NOT_FOUND, t!("存储策略不存在", "Storage not found").to_string()))?;
 
     let provider = provider_for(&state, &backend).await?;
-    let resolved = provider.resolve_download(storage_path).await.map_err(internal_err)?;
+    let resolved = provider.resolve_download(storage_path).await.map_err(|_| {
+        tracing::warn!(backend_id, "public share storage download failed");
+        (StatusCode::BAD_GATEWAY, t!("云盘下载暂时不可用", "Storage download is temporarily unavailable").to_string())
+    })?;
     let reserved = match retry_session {
         Some(session) => state.browser_shares.take_fallback(session, &code, &item.id).await,
         None => false,

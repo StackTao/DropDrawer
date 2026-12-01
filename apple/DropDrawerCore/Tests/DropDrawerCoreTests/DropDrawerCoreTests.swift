@@ -275,7 +275,7 @@ struct DropDrawerCoreTests {
 
     @Test("DropDrawerStore restores persisted session synchronously on init to avoid login flash")
     @MainActor
-    func synchronousSessionRestore() {
+    func synchronousSessionRestore() throws {
         let suite = "test.restore.\(UUID().uuidString)"
         let service = "test.restore.\(UUID().uuidString)"
         let storage = SessionStorage(suiteName: suite, keychainService: service)
@@ -283,12 +283,24 @@ struct DropDrawerCoreTests {
         storage.user = UserProfile(id: "u-1", username: "alice")
         storage.token = "jwt-sample-token"
 
-        let store = DropDrawerStore(storage: storage)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let queue = root.appendingPathComponent("group/pending_shares")
+        let store = DropDrawerStore(storage: storage, documentsRoot: root, shareQueues: [queue])
+        let cached = store.downloadsDirectory().appendingPathComponent("cached")
+        let inbox = root.appendingPathComponent("Inbox")
+        let unrelated = root.appendingPathComponent("unrelated")
+        try FileManager.default.createDirectory(at: queue, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
+        try Data().write(to: cached)
+        try Data().write(to: unrelated)
         #expect(store.isLoggedIn == true)
         #expect(store.user?.username == "alice")
 
         store.logout()
         #expect(store.isLoggedIn == false)
+        for url in [cached, inbox, queue] { #expect(!FileManager.default.fileExists(atPath: url.path)) }
+        #expect(FileManager.default.fileExists(atPath: unrelated.path))
         UserDefaults.standard.removePersistentDomain(forName: suite)
     }
 
@@ -339,7 +351,10 @@ struct DropDrawerCoreTests {
         defer { try? FileManager.default.removeItem(at: tempFile) }
 
         storage.pendingCloudUploads = ["item-1": tempFile.path, "item-2": tempFile.path]
-        let store = DropDrawerStore(storage: storage)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let queue = root.appendingPathComponent("group/pending_shares")
+        let store = DropDrawerStore(storage: storage, documentsRoot: root, shareQueues: [queue])
 
         store.handleWSMessage("""
         {"type": "item_deleted", "payload": {"item_id": "item-1"}}
@@ -585,6 +600,89 @@ struct DropDrawerCoreTests {
         #expect(info.emailBindingAvailable == true)
     }
 
+    @Test("Offline share imports remain queued and are removed only after a successful retry")
+    @MainActor
+    func shareQueueRetries() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: root) }
+        let queue = root.appendingPathComponent("queue")
+        try fm.createDirectory(at: queue, withIntermediateDirectories: true)
+        let text = queue.appendingPathComponent("text_test.ddtext")
+        let file = queue.appendingPathComponent("12345678901234_report.txt")
+        try Data("note".utf8).write(to: text)
+        try Data("file".utf8).write(to: file)
+        let suite = UUID().uuidString
+        let storage = SessionStorage(suiteName: suite, keychainService: suite)
+        defer { storage.clearSession(); UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let host = "queue.example.test"
+        storage.serverUrl = "https://\(host)"
+        storage.token = "fixture"
+        storage.user = UserProfile(id: "u1", username: "test")
+        storage.deviceId = "device"
+        storage.dropPolicy = .p2pOnly
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.protocolClasses = [StubURLProtocol.self]
+        let session = URLSession(configuration: cfg)
+        defer { session.invalidateAndCancel(); StubURLProtocol.setHandler(for: host, nil) }
+        let store = DropDrawerStore(storage: storage, documentsRoot: root, shareQueues: [queue], session: session)
+        StubURLProtocol.setHandler(for: host) { _ in throw URLError(.notConnectedToInternet) }
+        await store.consumeSharedAppGroupQueue()
+        #expect(try fm.contentsOfDirectory(atPath: queue.path).count == 2)
+        #expect(try fm.contentsOfDirectory(atPath: store.downloadsDirectory().path).isEmpty)
+        StubURLProtocol.setHandler(for: host) { req in
+            let key = try #require(req.value(forHTTPHeaderField: "Idempotency-Key"))
+            #expect(key.count == 64)
+            let response = try #require(HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil))
+            let data = try JSONSerialization.data(withJSONObject: [
+                "id": UUID().uuidString, "user_id": "u1", "owner_device_id": "device",
+                "kind": "file", "name": "entry", "size": 4, "transfer_mode": "p2p_only",
+                "owner_online": false, "cloud_ready": false, "created_at": "2026-01-01T00:00:00Z",
+            ])
+            return (response, data)
+        }
+        await store.consumeSharedAppGroupQueue()
+        #expect(try fm.contentsOfDirectory(atPath: queue.path).isEmpty)
+        #expect(try fm.contentsOfDirectory(atPath: store.downloadsDirectory().path) == ["report.txt"])
+        #expect(store.items.count == 2)
+    }
+
+    @Test("A late text creation cannot restore an item after sign-out")
+    @MainActor
+    func lateTextAfterLogout() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let suite = UUID().uuidString
+        let storage = SessionStorage(suiteName: suite, keychainService: suite)
+        defer { storage.clearSession(); UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let host = "late-text.example.test"
+        storage.serverUrl = "https://\(host)"
+        storage.user = UserProfile(id: "u1", username: "test")
+        storage.deviceId = "device"
+        storage.token = "fixture"
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.protocolClasses = [StubURLProtocol.self]
+        let session = URLSession(configuration: cfg)
+        defer { session.invalidateAndCancel(); StubURLProtocol.setHandler(for: host, nil) }
+        let store = DropDrawerStore(storage: storage, documentsRoot: root, shareQueues: [], session: session)
+        let signedOut = DispatchSemaphore(value: 0)
+        StubURLProtocol.setHandler(for: host) { req in
+            let response = try #require(HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil))
+            if req.httpMethod == "DELETE" { return (response, Data()) }
+            Task { @MainActor in
+                store.logout()
+                signedOut.signal()
+            }
+            try #require(signedOut.wait(timeout: .now() + 5) == .success)
+            let item = #"{"id":"previous","user_id":"u1","owner_device_id":"device","kind":"text","name":"old","size":3,"transfer_mode":"cloud_cached","owner_online":false,"cloud_ready":true,"created_at":"2026-01-01T00:00:00Z"}"#
+            return (response, Data(item.utf8))
+        }
+        await store.addText("old")
+        #expect(!store.isLoggedIn)
+        #expect(store.items.isEmpty)
+        #expect(store.toastMessage == nil)
+    }
+
     @Test("Share queue names lose the extension's timestamp prefix")
     func queuedNamesAreRestored() {
         #expect(DropDrawerStore.queuedOriginalName("17000000000001234_photo_1.jpg") == "photo_1.jpg")
@@ -595,13 +693,13 @@ struct DropDrawerCoreTests {
     @Test("Saved paths from an old app container point into the current one")
     func pathsFollowTheContainer() throws {
         let fm = FileManager.default
-        let docs = try #require(fm.urls(for: .documentDirectory, in: .userDomainMask).first)
+        let docs = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let file = docs.appendingPathComponent("dd-relocate-\(UUID().uuidString).txt")
         try fm.createDirectory(at: docs, withIntermediateDirectories: true)
         try Data("x".utf8).write(to: file)
-        defer { try? fm.removeItem(at: file) }
+        defer { try? fm.removeItem(at: docs) }
         let stale = "/var/mobile/Containers/Data/Application/OLD-UUID/Documents/\(file.lastPathComponent)"
-        #expect(DropDrawerStore.relocatedToCurrentContainer(stale) == file.path)
+        #expect(DropDrawerStore.relocatedToCurrentContainer(stale, documentsRoot: docs) == file.path)
         #expect(DropDrawerStore.relocatedToCurrentContainer("/nowhere/x") == "/nowhere/x")
     }
 

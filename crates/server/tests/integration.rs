@@ -241,6 +241,17 @@ async fn test_replaced_websocket_cannot_mark_device_offline() {
     .await
     .unwrap();
     assert!(!state.is_device_online(&auth.user.id, &device.id));
+    // A connected, otherwise healthy session ends when its signed lifetime elapses.
+    let mut claims = dropdrawer_server::auth::decode_jwt(&auth.token, &state.jwt_secret).unwrap();
+    claims.exp = Utc::now().timestamp() as usize + 2;
+    let short_token = jsonwebtoken::encode(&jsonwebtoken::Header::default(), &claims,
+        &jsonwebtoken::EncodingKey::from_secret(state.jwt_secret.as_bytes())).unwrap();
+    let (mut short_lived, _) = connect_async(format!("ws://{addr}/ws?token={short_token}&device_id={}", device.id)).await.unwrap();
+    short_lived.next().await.unwrap().unwrap();
+    timeout(Duration::from_secs(5), async {
+        while short_lived.next().await.is_some() {}
+    }).await.unwrap();
+    assert!(!state.is_device_online(&auth.user.id, &device.id));
     server.abort();
 }
 
@@ -307,7 +318,7 @@ async fn same_account_lan_replica_requires_original_digest_and_a_live_session() 
     // phone must still be able to obtain fresh P2P grants before and after abort.
     let (_, upload): (_, UploadPlan) = send_json(&app, "POST",
         &format!("/api/drawer/items/{}/upload-plan", item.id), token, Some(json!({}))).await;
-    let UploadPlan::ServerStreamPut { url, .. } = upload else { panic!("expected stream upload") };
+    let UploadPlan::ServerStreamPut { url, storage_backend_id } = upload else { panic!("expected stream upload") };
     let (started, reading) = tokio::sync::oneshot::channel();
     let (abort, aborted) = tokio::sync::oneshot::channel();
     let body = futures_util::stream::once(async { Ok(bytes::Bytes::from_static(b"x")) })
@@ -320,10 +331,14 @@ async fn same_account_lan_replica_requires_original_digest_and_a_live_session() 
         .header(header::CONTENT_LENGTH, 4).body(Body::from_stream(body)).unwrap();
     let uploading = tokio::spawn(app.clone().oneshot(put));
     tokio::time::timeout(std::time::Duration::from_secs(3), reading).await.unwrap().unwrap();
+    let remove_backend = || Request::delete(format!("/api/storage/{storage_backend_id}"))
+        .header(header::AUTHORIZATION, format!("Bearer {}", auth.token)).body(Body::empty()).unwrap();
+    assert_eq!(app.clone().oneshot(remove_backend()).await.unwrap().status(), StatusCode::CONFLICT);
     let during = tokio::time::timeout(std::time::Duration::from_secs(3), get(true)).await.unwrap().unwrap();
     assert_eq!(during.device_id, peers[0].0);
     abort.send(()).unwrap();
     assert!(!uploading.await.unwrap().unwrap().status().is_success());
+    assert_eq!(app.clone().oneshot(remove_backend()).await.unwrap().status(), StatusCode::NO_CONTENT);
     let after = get(true).await.unwrap();
     assert_eq!(after.device_id, peers[0].0);
     assert_ne!(during.transfer_token, after.transfer_token);
@@ -380,6 +395,28 @@ async fn same_account_lan_replica_requires_original_digest_and_a_live_session() 
     peers[1].1.close(None).await.unwrap();
     peers[2].1.close(None).await.unwrap();
     server.abort();
+}
+
+#[tokio::test]
+async fn retrying_a_queued_import_creates_one_drawer_item() {
+    let (app, state, _tmp) = spawn_test_server().await;
+    let (_, auth): (_, AuthResponse) = send_json(&app, "POST", "/api/auth/register", None,
+        Some(json!({"username":"queue-test", "password":"test-password"}))).await;
+    let request = || Request::post("/api/drawer/items")
+        .header(header::AUTHORIZATION, format!("Bearer {}", auth.token))
+        .header(header::CONTENT_TYPE, "application/json")
+        .header("idempotency-key", "a".repeat(64))
+        .body(Body::from(json!({"device_id":"phone", "kind":"text", "name":"note", "size":4,
+            "text_content":"note", "transfer_mode":"cloud_cached"}).to_string())).unwrap();
+    let submit = || async {
+        let response = app.clone().oneshot(request()).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(response.into_body(), 8192).await.unwrap();
+        serde_json::from_slice::<DrawerItem>(&bytes).unwrap().id
+    };
+    let (first, retry) = tokio::join!(submit(), submit());
+    assert_eq!(first, retry);
+    assert_eq!(state.db.list_all_drawer_items(&auth.user.id).unwrap().len(), 1);
 }
 
 #[tokio::test]
@@ -472,11 +509,13 @@ async fn test_auth_device_local_storage_and_ttl_cleanup() {
     )
     .await;
     assert_eq!(st, StatusCode::OK);
-    let upload_url = match plan {
-        UploadPlan::ServerStreamPut { url, .. } => url,
+    let (upload_url, backend_id) = match plan {
+        UploadPlan::ServerStreamPut { url, storage_backend_id } => (url, storage_backend_id),
         other => panic!("expected ServerStreamPut, got {other:?}"),
     };
 
+    let delete_backend = || Request::delete(format!("/api/storage/{backend_id}"))
+        .header(header::AUTHORIZATION, format!("Bearer {token}")).body(Body::empty()).unwrap();
     let payload = b"hello dropdrawer";
     let put_req = Request::builder()
         .method("PUT")
@@ -493,6 +532,7 @@ async fn test_auth_device_local_storage_and_ttl_cleanup() {
             .unwrap(),
     )
     .unwrap();
+    assert_eq!(app.clone().oneshot(delete_backend()).await.unwrap().status(), StatusCode::CONFLICT);
     assert!(uploaded.cloud_ready);
     assert_eq!(uploaded.size, payload.len() as u64);
 
@@ -948,7 +988,7 @@ async fn test_native_google_drive_resumable_upload_download_delete_and_s3() {
             text_content: None,
             thumbnail_base64: None,
             transfer_mode: TransferMode::CloudCached,
-            storage_backend_id: Some(s3_backend.id.clone()),
+            storage_backend_id: None,
             ttl_hours: None,
         })
         .unwrap()),
@@ -964,6 +1004,10 @@ async fn test_native_google_drive_resumable_upload_download_delete_and_s3() {
     )
     .await;
     assert_eq!(st, StatusCode::OK);
+    // The client chose this backend in the plan, not at item creation.
+    let remove = Request::delete(format!("/api/storage/{}", s3_backend.id))
+        .header(header::AUTHORIZATION, format!("Bearer {token}")).body(Body::empty()).unwrap();
+    assert_eq!(app.clone().oneshot(remove).await.unwrap().status(), StatusCode::CONFLICT);
     match s3_plan {
         UploadPlan::DirectPresignedPut { url, .. } => {
             assert!(url.contains("X-Amz-Algorithm=AWS4-HMAC-SHA256"));

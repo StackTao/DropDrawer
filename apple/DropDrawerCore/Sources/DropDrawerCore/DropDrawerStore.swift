@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import ImageIO
 import Combine
 import SwiftUI
@@ -58,6 +59,7 @@ public final class DropDrawerStore: ObservableObject {
                     return
                 }
             } catch {
+                guard self.api === api else { return }
                 showToast(error.localizedDescription)
                 return
             }
@@ -214,6 +216,10 @@ public final class DropDrawerStore: ObservableObject {
 
     // MARK: - Internal state
 
+    private let documentsRoot: URL
+    private let shareQueues: [URL]
+    private var importingQueueEntries: Set<URL> = []
+    private var signInAttempt: UUID?
     private let storage: SessionStorage
     private let p2p: P2PBridge
     @Published private var api: APIClient?
@@ -240,10 +246,20 @@ public final class DropDrawerStore: ObservableObject {
     private var backgroundTaskId: UIBackgroundTaskIdentifier = .invalid
     #endif
 
-    public init(
+    public convenience init(
         storage: SessionStorage = SessionStorage(),
         p2p: P2PBridge = P2PBridge()
     ) {
+        self.init(storage: storage, p2p: p2p,
+                  documentsRoot: FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0],
+                  shareQueues: SessionStorage.allAppGroupContainers().map {
+                      $0.url.appendingPathComponent("pending_shares", isDirectory: true)
+                  })
+    }
+
+    init(storage: SessionStorage, p2p: P2PBridge = P2PBridge(), documentsRoot: URL, shareQueues: [URL], session: URLSession? = nil) {
+        self.documentsRoot = documentsRoot
+        self.shareQueues = shareQueues
         self.storage = storage
         self.p2p = p2p
         let savedToken = storage.token
@@ -265,18 +281,18 @@ public final class DropDrawerStore: ObservableObject {
         self.defaultTtlHours = storage.defaultTtlHours
         self.dismissedAnnouncementId = storage.dismissedAnnouncementId
         let savedPaths = storage.localFilePaths
-        let relocatedPaths = savedPaths.mapValues(Self.relocatedToCurrentContainer)
+        let relocatedPaths = savedPaths.mapValues { Self.relocatedToCurrentContainer($0, documentsRoot: documentsRoot) }
         self.localFilePaths = relocatedPaths
         if relocatedPaths != savedPaths {
             storage.localFilePaths = relocatedPaths
         }
         self.pendingCloudUploads = storage.pendingCloudUploads
-            .mapValues(Self.relocatedToCurrentContainer)
+            .mapValues { Self.relocatedToCurrentContainer($0, documentsRoot: documentsRoot) }
             .filter { FileManager.default.fileExists(atPath: $0.value) }
         // Restore API client synchronously so `isLoggedIn` is true on frame 0
         // and the login screen never flashes on app relaunch.
         if let token = savedToken, !token.isEmpty, self.user != nil {
-            self.api = APIClient(baseUrl: self.serverUrl, token: token)
+            self.api = APIClient(baseUrl: self.serverUrl, token: token, session: session)
         }
     }
 
@@ -379,6 +395,7 @@ public final class DropDrawerStore: ObservableObject {
         guard let api else { return }
         do {
             if let info = try await api.getAccountInfo() {
+                guard self.api === api else { return }
                 accountInfo = info
                 let updatedUser = UserProfile(id: info.id, username: info.username, email: info.email)
                 user = updatedUser
@@ -398,6 +415,7 @@ public final class DropDrawerStore: ObservableObject {
             newPassword: newPassword,
             deviceId: deviceId
         )
+        guard self.api === api else { return }
         storage.token = auth.token
         storage.user = auth.user
         user = auth.user
@@ -427,6 +445,7 @@ public final class DropDrawerStore: ObservableObject {
     public func confirmBindEmail(email: String, code: String, currentPassword: String? = nil) async throws {
         guard let api else { return }
         let info = try await api.confirmBindEmail(email: email, code: code, currentPassword: currentPassword)
+        guard self.api === api else { return }
         accountInfo = info
         let updatedUser = UserProfile(id: info.id, username: info.username, email: info.email)
         user = updatedUser
@@ -436,6 +455,7 @@ public final class DropDrawerStore: ObservableObject {
     public func deleteOwnAccount(password: String?, confirmUsername: String?) async throws {
         guard let api else { return }
         try await api.deleteOwnAccount(password: password, confirmUsername: confirmUsername)
+        guard self.api === api else { return }
         logout()
     }
 
@@ -448,9 +468,16 @@ public final class DropDrawerStore: ObservableObject {
         emailCode: String? = nil,
         inviteCode: String? = nil
     ) async {
+        let attempt = UUID()
+        signInAttempt = attempt
         authLoading = true
         authError = nil
-        defer { authLoading = false }
+        defer {
+            if signInAttempt == attempt {
+                authLoading = false
+                signInAttempt = nil
+            }
+        }
         let cleaned = server.trimmingCharacters(in: .whitespacesAndNewlines)
         serverUrl = cleaned
         storage.serverUrl = cleaned
@@ -465,9 +492,11 @@ public final class DropDrawerStore: ObservableObject {
                     inviteCode: inviteCode
                 )
                 : try await client.login(username: username.trimmingCharacters(in: .whitespacesAndNewlines), password: password)
+            guard signInAttempt == attempt else { return }
             applyAuth(client: client, auth: auth)
             await finishSignInSetup()
         } catch {
+            guard signInAttempt == attempt else { return }
             authError = error.localizedDescription
         }
     }
@@ -481,17 +510,25 @@ public final class DropDrawerStore: ObservableObject {
     }
 
     public func completeGoogleSignIn(start: GoogleSignInStart) async {
+        let attempt = UUID()
+        signInAttempt = attempt
         authLoading = true
         authError = nil
-        defer { authLoading = false }
+        defer {
+            if signInAttempt == attempt {
+                authLoading = false
+                signInAttempt = nil
+            }
+        }
         let client = APIClient(baseUrl: serverUrl)
         do {
             let auth = try await client.waitForGoogleSignIn(start: start)
             try Task.checkCancellation()
+            guard signInAttempt == attempt else { return }
             applyAuth(client: client, auth: auth)
             await finishSignInSetup()
         } catch {
-            if !Task.isCancelled {
+            if !Task.isCancelled && signInAttempt == attempt {
                 authError = error.localizedDescription
             }
         }
@@ -510,7 +547,9 @@ public final class DropDrawerStore: ObservableObject {
         guard self.api === api else { return }
         startP2P()
         await registerCurrentDevice()
+        guard self.api === api else { return }
         await refreshAll()
+        guard self.api === api else { return }
         connectWebSocket()
         await consumeSharedAppGroupQueue()
     }
@@ -524,8 +563,11 @@ public final class DropDrawerStore: ObservableObject {
             // Run after any in-flight PUT and before a subsequent login's PUT.
             _ = enqueuePushRequest { try? await api.deletePushToken(deviceId: deviceId) }
         }
+        signInAttempt = nil
+        authLoading = false
         registeredPushKey = nil
         pushToken = nil
+        for token in activeCancelTokens.values { token.cancel() }
         stopBackgroundTasks()
         p2p.shutdown()
         removeSessionFiles()
@@ -537,6 +579,9 @@ public final class DropDrawerStore: ObservableObject {
         deviceId = nil
         devices = []
         items = []
+        toastClearTask?.cancel()
+        toastMessage = nil
+        pendingDrops = []
         shareLinks = []
         storageBackends = []
         clientConfig = nil
@@ -569,11 +614,11 @@ public final class DropDrawerStore: ObservableObject {
         for path in pendingCloudUploads.values where fm.fileExists(atPath: path) {
             try? fm.removeItem(atPath: path)
         }
-        for group in SessionStorage.allAppGroupContainers() {
-            try? fm.removeItem(at: group.url.appendingPathComponent("pending_shares", isDirectory: true))
+        for queue in shareQueues {
+            try? fm.removeItem(at: queue)
         }
         // Files other apps hand over with "Copy to DropDrawer" land here first.
-        try? fm.removeItem(at: Self.documentsInboxDirectory())
+        try? fm.removeItem(at: documentsRoot.appendingPathComponent("Inbox", isDirectory: true))
     }
 
     /// `Documents/Inbox`, where iOS puts files other apps open in DropDrawer.
@@ -584,8 +629,8 @@ public final class DropDrawerStore: ObservableObject {
 
     /// Whether `url` sits inside `Documents/Inbox`. iOS owns that folder, so
     /// a file there is a copy the app may delete once it has taken it in.
-    nonisolated static func isInDocumentsInbox(_ url: URL) -> Bool {
-        let inbox = documentsInboxDirectory().resolvingSymlinksInPath().standardizedFileURL.path
+    nonisolated static func isInDocumentsInbox(_ url: URL, inboxDirectory: URL = documentsInboxDirectory()) -> Bool {
+        let inbox = inboxDirectory.resolvingSymlinksInPath().standardizedFileURL.path
         let file = url.resolvingSymlinksInPath().standardizedFileURL.path
         return file.hasPrefix(inbox.hasSuffix("/") ? inbox : inbox + "/")
     }
@@ -593,7 +638,7 @@ public final class DropDrawerStore: ObservableObject {
     /// The app container's path changes when iOS updates or reinstalls the app,
     /// so a saved absolute path stops pointing at its file. Map it to the same
     /// place in the current container.
-    nonisolated static func relocatedToCurrentContainer(_ path: String) -> String {
+    nonisolated static func relocatedToCurrentContainer(_ path: String, documentsRoot: URL? = nil) -> String {
         let fm = FileManager.default
         if fm.fileExists(atPath: path) { return path }
         let anchors: [(String, FileManager.SearchPathDirectory)] = [
@@ -603,7 +648,7 @@ public final class DropDrawerStore: ObservableObject {
         ]
         for (anchor, directory) in anchors {
             guard let range = path.range(of: anchor),
-                  let base = fm.urls(for: directory, in: .userDomainMask).first
+                  let base = (directory == .documentDirectory ? documentsRoot : nil) ?? fm.urls(for: directory, in: .userDomainMask).first
             else { continue }
             let relative = String(path[range.upperBound...])
             let candidate = base.appendingPathComponent(relative).path
@@ -633,7 +678,7 @@ public final class DropDrawerStore: ObservableObject {
         } else if phase == .active {
             isPushForeground = true
         }
-        guard isLoggedIn else { return }
+        guard let api, isLoggedIn else { return }
         if isPushForeground != wasForeground, let wsTask {
             sendWSJSON(task: wsTask, type: "push_visibility", payload: ["foreground": isPushForeground])
         }
@@ -642,6 +687,7 @@ public final class DropDrawerStore: ObservableObject {
             if !p2pReady {
                 startP2P()
                 if p2pReady { await registerCurrentDevice() }
+                guard self.api === api else { return }
             }
             if p2pReady {
                 startP2PPoller()
@@ -650,6 +696,7 @@ public final class DropDrawerStore: ObservableObject {
                 connectWebSocket()
             }
             await refreshAll()
+            guard self.api === api else { return }
             await consumeSharedAppGroupQueue()
         }
     }
@@ -696,16 +743,20 @@ public final class DropDrawerStore: ObservableObject {
                 directAddrs: localNodeInfo?.directAddrs ?? [],
                 appVersion: appVersion
             )
+            guard self.api === api else { return }
             deviceId = info.id
             storage.deviceId = info.id
         } catch APIError.httpStatus(426, let body) {
+            guard self.api === api else { return }
             // The administrator requires a newer app version.
             showToast(body.isEmpty ? String(localized: "当前版本过低，请更新 DropDrawer", bundle: Bundle.module) : body)
         } catch APIError.httpStatus(401, let body) {
+            guard self.api === api else { return }
             // Session revoked or this device was removed by an administrator.
             logout()
             authError = body.isEmpty ? String(localized: "登录状态已失效，请重新登录", bundle: Bundle.module) : body
         } catch {
+            guard self.api === api else { return }
             showToast(String(localized: "设备注册失败：\(error.localizedDescription)", bundle: Bundle.module))
         }
     }
@@ -718,18 +769,19 @@ public final class DropDrawerStore: ObservableObject {
         async let fetchedShares = api.listShareLinks()
         async let refreshedConfig: Void = refreshClientConfig()
 
-        if let list = try? await fetchedItems { items = list }
-        if let devs = try? await fetchedDevices { devices = devs }
+        if let list = try? await fetchedItems, self.api === api { items = list }
+        if let devs = try? await fetchedDevices, self.api === api { devices = devs }
         await refreshedBackends
-        if let links = try? await fetchedShares { shareLinks = links }
+        if let links = try? await fetchedShares, self.api === api { shareLinks = links }
         await refreshedConfig
+        guard self.api === api else { return }
         reRegisterLocalFilesForP2P()
         resumePendingCloudUploads()
     }
 
     public func refreshShareLinks() async {
         guard let api else { return }
-        if let links = try? await api.listShareLinks() {
+        if let links = try? await api.listShareLinks(), self.api === api {
             shareLinks = links
         }
     }
@@ -755,9 +807,7 @@ public final class DropDrawerStore: ObservableObject {
     }
 
     public func downloadsDirectory() -> URL {
-        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-            ?? FileManager.default.temporaryDirectory
-        let dir = docs.appendingPathComponent("DropDrawer", isDirectory: true)
+        let dir = documentsRoot.appendingPathComponent("DropDrawer", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }
@@ -895,10 +945,11 @@ public final class DropDrawerStore: ObservableObject {
             }
             if ev.finished, ev.error != nil {
                 if let item = items.first(where: { $0.id == ev.itemId }), token?.isCancelled != true {
-                    if wasReplica {
-                        Task { await downloadItem(item, preferReplica: false) }
-                    } else if item.cloudReady {
-                        Task { await downloadItem(item, cloudOnly: true) }
+                    if let api, wasReplica || item.cloudReady {
+                        Task {
+                            guard self.api === api else { return }
+                            await downloadItem(item, preferReplica: false, cloudOnly: !wasReplica)
+                        }
                     } else {
                         showToast(String(localized: "下载失败：\(ev.error ?? "")", bundle: Bundle.module))
                     }
@@ -954,6 +1005,7 @@ public final class DropDrawerStore: ObservableObject {
             while !Task.isCancelled, let task {
                 do {
                     let message = try await task.receive()
+                    guard self?.wsTask === task else { return }
                     switch message {
                     case .string(let text):
                         self?.handleWSMessage(text)
@@ -1149,9 +1201,13 @@ public final class DropDrawerStore: ObservableObject {
     // MARK: - Adding Files & Text
 
     public func addText(_ text: String) async {
-        guard let api, let deviceId else { return }
+        _ = await importText(text)
+    }
+
+    private func importText(_ text: String, retryKey: String? = nil) async -> Bool {
+        guard let api, let deviceId else { return false }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty else { return false }
         let firstLine = trimmed.split(whereSeparator: \.isNewline).first.map(String.init) ?? trimmed
         let title = firstLine.count > 48 ? String(firstLine.prefix(48)) + "…" : firstLine
         let size = Int64(trimmed.utf8.count)
@@ -1164,93 +1220,115 @@ public final class DropDrawerStore: ObservableObject {
                 mimeType: "text/plain",
                 textContent: trimmed,
                 transferMode: "cloud_cached",
-                ttlHours: defaultTtlHours > 0 ? defaultTtlHours : nil
+                ttlHours: defaultTtlHours > 0 ? defaultTtlHours : nil,
+                retryKey: retryKey
             )
+            guard self.api === api else { return false }
             items.removeAll { $0.id == created.id }
             items.insert(created, at: 0)
             showToast(String(localized: "已同步文本", bundle: Bundle.module))
+            return true
         } catch {
+            guard self.api === api else { return false }
             showToast(String(localized: "发送文本失败：\(error.localizedDescription)", bundle: Bundle.module))
+            return false
         }
     }
 
     public func addFiles(_ urls: [URL]) async {
-        guard let api, let deviceId else { return }
-        for sourceURL in urls {
-            let scoped = sourceURL.startAccessingSecurityScopedResource()
-            defer { if scoped { sourceURL.stopAccessingSecurityScopedResource() } }
+        guard let api else { return }
+        for url in urls {
+            guard self.api === api else { return }
+            _ = await addFile(url)
+        }
+    }
 
-            let name = sourceURL.lastPathComponent.isEmpty
-                ? "file_\(Int(Date().timeIntervalSince1970))"
-                : sourceURL.lastPathComponent
-            let pending = PendingDrop(name: name)
-            pendingDrops.insert(pending, at: 0)
-            defer { pendingDrops.removeAll { $0.id == pending.id } }
+    private func addFile(_ sourceURL: URL, preferredName: String? = nil, retryKey: String? = nil) async -> Bool {
+        guard let api, let deviceId else { return false }
+        let scoped = sourceURL.startAccessingSecurityScopedResource()
+        defer { if scoped { sourceURL.stopAccessingSecurityScopedResource() } }
 
-            do {
-                let localCopy = try copyIntoManagedDocuments(sourceURL: sourceURL, preferredName: name)
-                // "Copy to DropDrawer" leaves the original in Documents/Inbox,
-                // which the Files app shows; the drawer now has its own copy.
-                if Self.isInDocumentsInbox(sourceURL) {
-                    try? FileManager.default.removeItem(at: sourceURL)
-                }
-                let attrs = try FileManager.default.attributesOfItem(atPath: localCopy.path)
-                let size = (attrs[.size] as? NSNumber)?.int64Value ?? 0
-                let mime = UTType(filenameExtension: localCopy.pathExtension)?.preferredMIMEType
-                let thumb = makeThumbnailBase64(for: localCopy)
+        let fallbackName = sourceURL.lastPathComponent.isEmpty
+            ? "file_\(Int(Date().timeIntervalSince1970))"
+            : sourceURL.lastPathComponent
+        let name = preferredName ?? fallbackName
+        let pending = PendingDrop(name: name)
+        pendingDrops.insert(pending, at: 0)
+        defer { pendingDrops.removeAll { $0.id == pending.id } }
 
-                let thresholdBytes = Int64(autoCloudThresholdMb) * 1024 * 1024
-                let shouldUploadCloud: Bool
-                let transferMode: String
-                switch dropPolicy {
-                case .p2pOnly:
+        do {
+            let localCopy = try copyIntoManagedDocuments(sourceURL: sourceURL, preferredName: name)
+            var imported = false
+            defer {
+                if !imported && self.api === api { try? FileManager.default.removeItem(at: localCopy) }
+            }
+            let attrs = try FileManager.default.attributesOfItem(atPath: localCopy.path)
+            let size = (attrs[.size] as? NSNumber)?.int64Value ?? 0
+            let mime = UTType(filenameExtension: localCopy.pathExtension)?.preferredMIMEType
+            let thumb = makeThumbnailBase64(for: localCopy)
+
+            let thresholdBytes = Int64(autoCloudThresholdMb) * 1024 * 1024
+            let shouldUploadCloud: Bool
+            let transferMode: String
+            switch dropPolicy {
+            case .p2pOnly:
+                shouldUploadCloud = false
+                transferMode = "p2p_only"
+            case .cloudCached:
+                shouldUploadCloud = true
+                transferMode = "cloud_cached"
+            case .smart:
+                if size <= thresholdBytes {
+                    shouldUploadCloud = true
+                    transferMode = "hybrid"
+                } else {
                     shouldUploadCloud = false
                     transferMode = "p2p_only"
-                case .cloudCached:
-                    shouldUploadCloud = true
-                    transferMode = "cloud_cached"
-                case .smart:
-                    if size <= thresholdBytes {
-                        shouldUploadCloud = true
-                        transferMode = "hybrid"
-                    } else {
-                        shouldUploadCloud = false
-                        transferMode = "p2p_only"
-                    }
                 }
-
-                let created = try await api.createItem(
-                    deviceId: deviceId,
-                    kind: "file",
-                    name: name,
-                    size: size,
-                    mimeType: mime,
-                    thumbnailBase64: thumb,
-                    transferMode: canUploadToCloud ? transferMode : "p2p_only",
-                    ttlHours: defaultTtlHours > 0 ? defaultTtlHours : nil
-                )
-                items.removeAll { $0.id == created.id }
-                items.insert(created, at: 0)
-                // Remove the placeholder row before cloud upload starts so the
-                // list never shows both "正在加入…" and the uploading item row.
-                pendingDrops.removeAll { $0.id == pending.id }
-                localFilePaths[created.id] = localCopy.path
-                storage.localFilePaths = localFilePaths
-
-                if p2pReady {
-                    _ = try? p2p.registerFile(itemId: created.id, path: localCopy.path)
-                }
-
-                if shouldUploadCloud && canUploadToCloud {
-                    await cacheItemToCloud(itemId: created.id, fileURL: localCopy)
-                } else if shouldUploadCloud {
-                    showToast(String(localized: "服务器已关闭云端上传，文件将只通过 P2P 传输", bundle: Bundle.module))
-                } else {
-                    showToast(String(localized: "已加入列表（P2P 直连）", bundle: Bundle.module))
-                }
-            } catch {
-                showToast(String(localized: "添加失败：\(error.localizedDescription)", bundle: Bundle.module))
             }
+
+            let created = try await api.createItem(
+                deviceId: deviceId,
+                kind: "file",
+                name: name,
+                size: size,
+                mimeType: mime,
+                thumbnailBase64: thumb,
+                transferMode: canUploadToCloud ? transferMode : "p2p_only",
+                ttlHours: defaultTtlHours > 0 ? defaultTtlHours : nil,
+                retryKey: retryKey
+            )
+            guard self.api === api else { return false }
+            // A prior run may have saved the managed copy before the queue entry was removed.
+            if retryKey != nil, localFileURL(for: created.id) != nil { return true }
+            imported = true
+            if Self.isInDocumentsInbox(sourceURL, inboxDirectory: documentsRoot.appendingPathComponent("Inbox")) {
+                try? FileManager.default.removeItem(at: sourceURL)
+            }
+            items.removeAll { $0.id == created.id }
+            items.insert(created, at: 0)
+            // Remove the placeholder row before cloud upload starts so the
+            // list never shows both "正在加入…" and the uploading item row.
+            pendingDrops.removeAll { $0.id == pending.id }
+            localFilePaths[created.id] = localCopy.path
+            storage.localFilePaths = localFilePaths
+
+            if p2pReady {
+                _ = try? p2p.registerFile(itemId: created.id, path: localCopy.path)
+            }
+
+            if shouldUploadCloud && canUploadToCloud {
+                await cacheItemToCloud(itemId: created.id, fileURL: localCopy)
+            } else if shouldUploadCloud {
+                showToast(String(localized: "服务器已关闭云端上传，文件将只通过 P2P 传输", bundle: Bundle.module))
+            } else {
+                showToast(String(localized: "已加入列表（P2P 直连）", bundle: Bundle.module))
+            }
+            return true
+        } catch {
+            guard self.api === api else { return false }
+            showToast(String(localized: "添加失败：\(error.localizedDescription)", bundle: Bundle.module))
+            return false
         }
     }
 
@@ -1276,7 +1354,7 @@ public final class DropDrawerStore: ObservableObject {
     }
 
     private func resumePendingCloudUploads() {
-        guard api != nil, !pendingCloudUploads.isEmpty else { return }
+        guard let api, !pendingCloudUploads.isEmpty else { return }
         let itemsById = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
         var changed = false
         var toResume: [(String, URL)] = []
@@ -1297,7 +1375,10 @@ public final class DropDrawerStore: ObservableObject {
             storage.pendingCloudUploads = pendingCloudUploads
         }
         for (itemId, fileURL) in toResume {
-            Task { await cacheItemToCloud(itemId: itemId, fileURL: fileURL) }
+            Task {
+                guard self.api === api else { return }
+                await cacheItemToCloud(itemId: itemId, fileURL: fileURL)
+            }
         }
     }
 
@@ -1365,6 +1446,7 @@ public final class DropDrawerStore: ObservableObject {
                 },
                 cancelToken: cancelToken
             )
+            guard self.api === api else { return }
             pendingCloudUploads.removeValue(forKey: itemId)
             storage.pendingCloudUploads = pendingCloudUploads
             if let idx = items.firstIndex(where: { $0.id == updated.id }) {
@@ -1376,6 +1458,7 @@ public final class DropDrawerStore: ObservableObject {
             syncBackgroundExecutionGuard()
             showToast(String(localized: "已缓存到云盘", bundle: Bundle.module))
         } catch is TransferCancelledError {
+            guard self.api === api else { return }
             pendingCloudUploads.removeValue(forKey: itemId)
             storage.pendingCloudUploads = pendingCloudUploads
             activeTransfers.removeValue(forKey: itemId)
@@ -1384,6 +1467,7 @@ public final class DropDrawerStore: ObservableObject {
             syncBackgroundExecutionGuard()
             showToast(String(localized: "已取消上传", bundle: Bundle.module))
         } catch {
+            guard self.api === api else { return }
             activeTransfers.removeValue(forKey: itemId)
             activeCancelTokens.removeValue(forKey: itemId)
             cloudTransferSpeedMeters.removeValue(forKey: itemId)
@@ -1399,7 +1483,7 @@ public final class DropDrawerStore: ObservableObject {
         preferReplica: Bool = true,
         cloudOnly: Bool = false
     ) async {
-        guard let api, let deviceId else { return }
+        guard let api, let deviceId, activeCancelTokens[item.id] == nil else { return }
         if item.isText { return }
         let cancelToken = TransferCancelToken()
         activeCancelTokens[item.id] = cancelToken
@@ -1417,7 +1501,8 @@ public final class DropDrawerStore: ObservableObject {
                 startP2P()
                 if p2pReady {
                     await registerCurrentDevice()
-                    guard self.api === api, !cancelToken.isCancelled else { return }
+                    guard self.api === api else { return }
+                    if cancelToken.isCancelled { throw TransferCancelledError() }
                     reRegisterLocalFilesForP2P()
                     if let wsTask { publishNodeAddress(task: wsTask, force: true) }
                 }
@@ -1427,6 +1512,8 @@ public final class DropDrawerStore: ObservableObject {
                 requesterDeviceId: deviceId,
                 preferReplica: preferReplica
             )
+            guard self.api === api else { return }
+            if cancelToken.isCancelled { throw TransferCancelledError() }
             let destURL = uniqueDestinationURL(for: item.name, itemId: item.id)
 
             if !cloudOnly, p2pReady, let p2pSrc = plan.p2p {
@@ -1480,6 +1567,7 @@ public final class DropDrawerStore: ObservableObject {
                 },
                 cancelToken: cancelToken
             )
+            guard self.api === api else { return }
             localFilePaths[item.id] = saved.path
             storage.localFilePaths = localFilePaths
             if p2pReady {
@@ -1490,11 +1578,13 @@ public final class DropDrawerStore: ObservableObject {
             cloudTransferSpeedMeters.removeValue(forKey: item.id)
             showToast(String(localized: "已从云端下载完成", bundle: Bundle.module))
         } catch is TransferCancelledError {
+            guard self.api === api else { return }
             activeTransfers.removeValue(forKey: item.id)
             activeCancelTokens.removeValue(forKey: item.id)
             cloudTransferSpeedMeters.removeValue(forKey: item.id)
             showToast(String(localized: "已取消下载", bundle: Bundle.module))
         } catch {
+            guard self.api === api else { return }
             activeTransfers.removeValue(forKey: item.id)
             activeCancelTokens.removeValue(forKey: item.id)
             cloudTransferSpeedMeters.removeValue(forKey: item.id)
@@ -1536,8 +1626,10 @@ public final class DropDrawerStore: ObservableObject {
     }
 
     public func downloadAllPending() async {
+        guard let api else { return }
         let targets = items.filter { !$0.isText && localFileURL(for: $0.id) == nil }
         for item in targets {
+            guard self.api === api else { return }
             await downloadItem(item)
         }
     }
@@ -1548,10 +1640,12 @@ public final class DropDrawerStore: ObservableObject {
         guard let api else { return }
         do {
             try await api.deleteItem(itemId)
+            guard self.api === api else { return }
             items.removeAll { $0.id == itemId }
             cleanupLocalFile(for: itemId)
             if p2pReady { _ = try? p2p.unregisterFile(itemId: itemId) }
         } catch {
+            guard self.api === api else { return }
             showToast(String(localized: "移出失败：\(error.localizedDescription)", bundle: Bundle.module))
         }
     }
@@ -1560,6 +1654,7 @@ public final class DropDrawerStore: ObservableObject {
         guard let api else { return }
         do {
             let res = try await api.batchDeleteItems(itemIds: itemIds, clearAll: clearAll)
+            guard self.api === api else { return }
             let removed = Set(res.deletedIds)
             items.removeAll { removed.contains($0.id) }
             for id in removed {
@@ -1568,6 +1663,7 @@ public final class DropDrawerStore: ObservableObject {
             }
             showToast(clearAll ? String(localized: "已清空 \(removed.count) 项", bundle: Bundle.module, locale: AppLanguage.locale) : String(localized: "已移出 \(removed.count) 项", bundle: Bundle.module, locale: AppLanguage.locale))
         } catch {
+            guard self.api === api else { return }
             showToast(String(localized: "批量清理失败：\(error.localizedDescription)", bundle: Bundle.module))
         }
     }
@@ -1646,10 +1742,12 @@ public final class DropDrawerStore: ObservableObject {
         }
         // Older servers require a cloud copy before creating a file share.
         for item in targetItems where !browserShareEnabled && !item.isText && !item.cloudReady {
+            guard self.api === api else { throw CancellationError() }
             if let local = localFileURL(for: item.id) {
                 await cacheItemToCloud(itemId: item.id, fileURL: local)
             }
         }
+        guard self.api === api else { throw CancellationError() }
         let info: ShareLinkInfo
         if targetItems.count == 1, let only = targetItems.first {
             info = try await api.createShareLink(
@@ -1667,7 +1765,9 @@ public final class DropDrawerStore: ObservableObject {
                 maxDownloads: maxDownloads
             )
         }
+        guard self.api === api else { throw CancellationError() }
         await refreshShareLinks()
+        guard self.api === api else { throw CancellationError() }
         return info
     }
 
@@ -1675,9 +1775,11 @@ public final class DropDrawerStore: ObservableObject {
         guard let api else { return }
         do {
             try await api.deleteShareLink(code: code)
+            guard self.api === api else { return }
             shareLinks.removeAll { $0.code == code }
             showToast(String(localized: "已撤销外链", bundle: Bundle.module))
         } catch {
+            guard self.api === api else { return }
             showToast(String(localized: "撤销失败：\(error.localizedDescription)", bundle: Bundle.module))
         }
     }
@@ -1723,9 +1825,11 @@ public final class DropDrawerStore: ObservableObject {
         guard let api else { return }
         do {
             try await api.deleteStorageBackend(id: id)
+            guard self.api === api else { return }
             storageBackends.removeAll { $0.id == id }
             showToast(String(localized: "已删除存储策略", bundle: Bundle.module))
         } catch {
+            guard self.api === api else { return }
             showToast(String(localized: "删除失败：\(error.localizedDescription)", bundle: Bundle.module))
         }
     }
@@ -1755,59 +1859,29 @@ public final class DropDrawerStore: ObservableObject {
     // MARK: - App Group Share Queue Consumption
 
     public func consumeSharedAppGroupQueue() async {
-        guard isLoggedIn else { return }
-        for group in SessionStorage.allAppGroupContainers() {
-            await consumeShareQueue(
-                at: group.url.appendingPathComponent("pending_shares", isDirectory: true)
-            )
-        }
-    }
-
-    private func consumeShareQueue(at queueDir: URL) async {
+        guard let api, deviceId != nil else { return }
         let fm = FileManager.default
-        guard let entries = try? fm.contentsOfDirectory(
-            at: queueDir,
-            includingPropertiesForKeys: nil,
-            options: [.skipsHiddenFiles]
-        ),
-              !entries.isEmpty
-        else { return }
-
-        var filesToAdd: [URL] = []
-        var textsToAdd: [String] = []
-        var stagingDirs: [URL] = []
-        for url in entries {
-            if url.pathExtension.lowercased() == "ddtext",
-               let text = try? String(contentsOf: url, encoding: .utf8) {
-                textsToAdd.append(text)
-                try? fm.removeItem(at: url)
-            } else if let original = Self.queuedOriginalName(url.lastPathComponent) {
-                // The extension prefixes a timestamp to keep queue names unique;
-                // the drawer item gets the file's own name.
-                let staging = queueDir.appendingPathComponent(".staging-\(UUID().uuidString)", isDirectory: true)
-                let dest = staging.appendingPathComponent(original)
-                if (try? fm.createDirectory(at: staging, withIntermediateDirectories: true)) != nil,
-                   (try? fm.moveItem(at: url, to: dest)) != nil {
-                    filesToAdd.append(dest)
-                    stagingDirs.append(staging)
+        for queue in shareQueues {
+            guard let entries = try? fm.contentsOfDirectory(at: queue, includingPropertiesForKeys: nil,
+                                                           options: [.skipsHiddenFiles]) else { continue }
+            for url in entries {
+                guard self.api === api else { return }
+                guard importingQueueEntries.insert(url).inserted else { continue }
+                defer { importingQueueEntries.remove(url) }
+                // The extension gives each handoff a unique queue name. Keep that
+                // identifier across retries without putting the filename in a header.
+                let retryKey = SHA256.hash(data: Data(url.lastPathComponent.utf8))
+                    .map { String(format: "%02x", $0) }.joined()
+                let originalName = Self.queuedOriginalName(url.lastPathComponent)
+                let imported: Bool
+                if originalName == nil && url.pathExtension.lowercased() == "ddtext" {
+                    guard let text = try? String(contentsOf: url, encoding: .utf8) else { continue }
+                    imported = await importText(text, retryKey: retryKey)
                 } else {
-                    filesToAdd.append(url)
+                    imported = await addFile(url, preferredName: originalName, retryKey: retryKey)
                 }
-            } else {
-                filesToAdd.append(url)
+                if imported && self.api === api { try? fm.removeItem(at: url) }
             }
-        }
-        for text in textsToAdd {
-            await addText(text)
-        }
-        if !filesToAdd.isEmpty {
-            await addFiles(filesToAdd)
-            for url in filesToAdd {
-                try? fm.removeItem(at: url)
-            }
-        }
-        for dir in stagingDirs {
-            try? fm.removeItem(at: dir)
         }
     }
 

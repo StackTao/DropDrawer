@@ -145,6 +145,18 @@ pub fn item_expiry(state: &AppState, requested_hours: Option<u64>, now: DateTime
 
 // ---- Uploads & storage backends ---------------------------------------------
 
+pub(crate) fn delete_storage_backend(state: &AppState, id: &str, user: &str) -> Result<(), PolicyError> {
+    use crate::db::BackendDeletion;
+    match state.db.delete_storage_backend(id, user).map_err(internal)? {
+        BackendDeletion::Deleted => Ok(()),
+        BackendDeletion::Missing => Err((StatusCode::NOT_FOUND, t!("存储策略不存在", "Storage not found").into())),
+        BackendDeletion::InUse(count) => Err((StatusCode::CONFLICT, tf!(
+            "仍有 {count} 个条目使用此存储，请先移出相关条目。",
+            "Storage is still in use. Remove the associated drawer items first (count: {count})."
+        ))),
+    }
+}
+
 pub fn ensure_backend_kind_allowed(
     policy: &StoragePolicy,
     kind: StorageBackendKind,

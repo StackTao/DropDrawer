@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -141,6 +142,8 @@ void main() {
         );
         final root = 'http://127.0.0.1:${server.port}';
         var plans = 0;
+        final bothCloudDownloads = Completer<void>();
+        var cloudDownloads = 0;
         var offerReplica = false;
         String? accountRelay;
         final preferences = <String?>[];
@@ -174,6 +177,18 @@ void main() {
             body = {'account_p2p_relay_url': accountRelay,
               'p2p_relay_url': accountRelay == null || accountRelay!.isEmpty
                   ? 'https://default.example' : accountRelay};
+          } else if (path.contains('/same-name-') && path.endsWith('/download-plan')) {
+            final id = r.uri.pathSegments[r.uri.pathSegments.length - 2];
+            body = {
+              'item_id': id,
+              'cloud': {'url': '/bytes/$id', 'is_direct_url': false, 'backend_name': 'mock'},
+            };
+          } else if (path.startsWith('/bytes/')) {
+            if (++cloudDownloads == 2) bothCloudDownloads.complete();
+            await bothCloudDownloads.future.timeout(const Duration(seconds: 5));
+            r.response.write(r.uri.pathSegments.last);
+            await r.response.close();
+            return;
           } else if (path.endsWith('download-plan')) {
             plans++;
             preferences.add(r.uri.queryParameters['prefer_replica']);
@@ -304,6 +319,15 @@ void main() {
           });
           await until(() => ctrl.p2p.sequence == 3);
           expect(preferences, ['true', 'true', 'true', 'false']);
+
+          final pair = ['same-name-a', 'same-name-b'].map((id) => DrawerItem.fromJson({
+            'id': id, 'user_id': 'u', 'owner_device_id': 'src', 'name': 'same.txt',
+            'cloud_ready': true, 'transfer_mode': 'cloud_cached',
+          })).toList();
+          await Future.wait(pair.map((item) => ctrl.downloadItem(item, cloudOnly: true)));
+          for (final item in pair) {
+            expect(await File(ctrl.localFilePaths[item.id]!).readAsString(), item.id);
+          }
         } finally {
           await ctrl.logout();
           await socket?.close();

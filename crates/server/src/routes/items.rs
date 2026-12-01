@@ -16,11 +16,35 @@ pub(super) async fn list_drawer_items(
 pub(super) async fn create_drawer_item(
     auth: AuthUser,
     State(state): State<Arc<AppState>>,
+    headers: axum::http::HeaderMap,
     Json(req): Json<CreateDrawerItemRequest>,
 ) -> Result<Json<DrawerItem>, (StatusCode, String)> {
+    // The share extension retries queued entries after a lost response. Give one
+    // queue entry a stable UUID within this account/device, before checking quota.
+    let (id, _retry_lock) = if let Some(key) = headers.get("idempotency-key") {
+        use sha2::{Digest, Sha256};
+        let key = key.as_bytes();
+        if key.len() != 64 || !key.iter().all(u8::is_ascii_hexdigit) {
+            return Err((StatusCode::BAD_REQUEST, t!("无效的重试标识", "Invalid retry identifier").into()));
+        }
+        let mut hash = Sha256::new();
+        hash.update(auth.user_id.as_bytes());
+        hash.update([0]);
+        hash.update(req.device_id.as_bytes());
+        hash.update(key);
+        let mut bytes = [0; 16];
+        bytes.copy_from_slice(&hash.finalize()[..16]);
+        let id = uuid::Builder::from_custom_bytes(bytes).into_uuid().to_string();
+        let lock = state.lock_drawer_item(&id).await;
+        if let Some(existing) = state.hydrate_single_item(&auth.user_id, &id).map_err(internal_err)? {
+            return Ok(Json(existing));
+        }
+        (id, Some(lock))
+    } else {
+        (Uuid::new_v4().to_string(), None)
+    };
     policy::ensure_item_slot(&state, &auth.user_id)?;
     let now = Utc::now();
-    let id = Uuid::new_v4().to_string();
     let expires_at = Some(policy::item_expiry(&state, req.ttl_hours, now));
 
     let is_text = req.kind == protocol::DrawerItemKind::Text;
@@ -43,7 +67,9 @@ pub(super) async fn create_drawer_item(
         created_at: now,
     };
 
-    state.db.create_drawer_item(&row).map_err(internal_err)?;
+    if !state.db.create_drawer_item(&row).map_err(internal_err)? {
+        return Err(storage_backend_not_found());
+    }
     let hydrated = state
         .hydrate_single_item(&auth.user_id, &id)
         .map_err(internal_err)?
@@ -141,6 +167,11 @@ pub(super) fn normalize_sha256(raw: Option<&str>) -> Option<String> {
     }
 }
 
+fn pin_upload_backend(state: &AppState, item: &str, user: &str, backend: &str) -> Result<crate::db::ActiveStorageUpload, (StatusCode, String)> {
+    state.db.begin_storage_upload(item, user, backend)
+        .map_err(internal_err)?.ok_or_else(storage_backend_not_found)
+}
+
 pub(super) async fn request_upload_plan(
     auth: AuthUser,
     State(state): State<Arc<AppState>>,
@@ -168,6 +199,7 @@ pub(super) async fn request_upload_plan(
             .map_err(|err| (StatusCode::PAYLOAD_TOO_LARGE, err.to_string()))?;
     }
     let provider = provider_for(&state, &backend).await?;
+    let _pin = pin_upload_backend(&state, &item.id, &auth.user_id, &backend.id)?;
 
     // Telegram-style instant deduplication: strictly scoped to the same user
     // and same storage backend, verified against physical storage before reuse.
@@ -215,7 +247,11 @@ pub(super) async fn request_upload_plan(
 
     let remote_key = item_storage_key(&auth.user_id, &item.id, &item.name);
 
-    if let Some(presigned) = provider.presign_upload(&remote_key, 1800) {
+    const DIRECT_UPLOAD_SECONDS: u64 = 1800;
+    if let Some(presigned) = provider.presign_upload(&remote_key, DIRECT_UPLOAD_SECONDS) {
+        state.db.record_direct_upload_plan(
+            &item.id, &backend.id, Utc::now().timestamp() + DIRECT_UPLOAD_SECONDS as i64,
+        ).map_err(internal_err)?;
         return Ok(Json(UploadPlan::DirectPresignedPut {
             url: presigned.url,
             headers: presigned.headers,
@@ -265,6 +301,7 @@ pub(super) async fn stream_upload_item(
         .map_err(internal_err)?;
     policy::ensure_upload_allowed(&state, &auth.user_id, &backend)?;
     let provider = provider_for(&state, &backend).await?;
+    let _pin = pin_upload_backend(&state, &item.id, &auth.user_id, &backend.id)?;
 
     let content_length = headers
         .get(header::CONTENT_LENGTH)
@@ -368,6 +405,7 @@ pub(super) async fn confirm_direct_upload(
             "remote_key does not match the upload plan for this item".to_string(),
         ));
     }
+    let _pin = pin_upload_backend(&state, &id, &auth.user_id, &backend.id)?;
     let normalized_sha256 = normalize_sha256(req.content_sha256.as_deref());
     let ok = state
         .db

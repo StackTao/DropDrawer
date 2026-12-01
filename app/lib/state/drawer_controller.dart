@@ -157,6 +157,7 @@ class DropDrawerController extends ChangeNotifier {
   final Map<String, TransferProgress> outgoingTransfers = {};
   final Set<String> _cancellingSends = {};
   final Map<String, String> _p2pDownloadIds = {};
+  final Map<TransferCancelToken, String> _downloadPaths = {};
   final Map<String, TransferCancelToken> _activeCancelTokens = {};
   final List<String> _pendingSharedFiles = [];
   final List<String> _pendingSharedTexts = [];
@@ -731,6 +732,7 @@ class DropDrawerController extends ChangeNotifier {
       _activeCancelTokens.remove(id);
     }
     _p2pDownloadIds.clear();
+    _downloadPaths.clear();
     _replicaDownloads.clear();
     _cancellingSends.clear();
     outgoingTransfers.clear();
@@ -1022,6 +1024,7 @@ class DropDrawerController extends ChangeNotifier {
       final wasReplica = finished && _replicaDownloads.remove(itemId);
       if (finished) {
         _p2pDownloadIds.remove(itemId);
+        _downloadPaths.remove(token);
         _activeCancelTokens.remove(itemId);
       }
       if (cancelled) {
@@ -1734,6 +1737,7 @@ class DropDrawerController extends ChangeNotifier {
     );
     cancel.attach(() {
       if (activeTransfers[item.id]?.channel == 'preparing') {
+        _downloadPaths.remove(cancel);
         _activeCancelTokens.remove(item.id);
         activeTransfers.remove(item.id);
         setBanner(l10n.downloadCanceled);
@@ -1749,7 +1753,13 @@ class DropDrawerController extends ChangeNotifier {
         downloadsDir,
         _downloadFileName(item.name),
         previousPath: localFilePaths[item.id],
+        reserved: [
+          ..._downloadPaths.values,
+          for (final entry in localFilePaths.entries)
+            if (entry.key != item.id) entry.value,
+        ],
       );
+      _downloadPaths[cancel] = destPath;
       final api = _api!;
       if (!cloudOnly && item.transferMode != 'cloud_cached' &&
           (!p2pReady || _recoveringP2p != null)) {
@@ -1817,9 +1827,11 @@ class DropDrawerController extends ChangeNotifier {
       statusBanner = cancel.isCancelled ? l10n.downloadCanceled : l10n.downloadFailedError(e);
       notifyListeners();
     } finally {
-      if (!_p2pDownloadIds.containsKey(item.id) &&
-          _activeCancelTokens[item.id] == cancel) {
-        _activeCancelTokens.remove(item.id);
+      if (!_p2pDownloadIds.containsKey(item.id)) {
+        _downloadPaths.remove(cancel);
+        if (_activeCancelTokens[item.id] == cancel) {
+          _activeCancelTokens.remove(item.id);
+        }
       }
     }
   }
@@ -2441,21 +2453,31 @@ String safeDownloadFileName(String name, {required bool windows}) {
 /// whose only trace is an unfinished `.dropdrawer.part` is still free, so an
 /// interrupted transfer resumes under the same name.
 @visibleForTesting
-String availableDownloadPath(String dir, String name, {String? previousPath}) {
-  bool usable(String candidate) =>
-      (previousPath != null && p.equals(previousPath, candidate)) ||
-      FileSystemEntity.typeSync(candidate, followLinks: false) ==
-          FileSystemEntityType.notFound;
+String availableDownloadPath(
+  String dir,
+  String name, {
+  String? previousPath,
+  Iterable<String> reserved = const [],
+}) {
+  String key(String path) => Platform.isMacOS || Platform.isWindows
+      ? p.normalize(path).toLowerCase()
+      : p.normalize(path);
+  final occupied = reserved.map(key).toSet();
+  bool usable(String candidate) {
+    if (occupied.contains(key(candidate))) return false;
+    if (previousPath != null && p.equals(previousPath, candidate)) return true;
+    return FileSystemEntity.typeSync(candidate, followLinks: false) ==
+        FileSystemEntityType.notFound;
+  }
 
   final preferred = p.join(dir, name);
   if (usable(preferred)) return preferred;
   final stem = p.basenameWithoutExtension(name);
   final ext = p.extension(name);
-  for (var i = 1; i < 10000; i++) {
+  for (var i = 1; ; i++) {
     final candidate = p.join(dir, '$stem ($i)$ext');
     if (usable(candidate)) return candidate;
   }
-  return p.join(dir, '$stem (${DateTime.now().millisecondsSinceEpoch})$ext');
 }
 
 /// A dropped file that has not become a drawer item yet.

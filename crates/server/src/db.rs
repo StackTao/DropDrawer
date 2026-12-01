@@ -57,6 +57,29 @@ fn merge_patch(target: &mut serde_json::Value, patch: &serde_json::Value) {
     }
 }
 
+/// The request owns this pin until it commits, fails, or is cancelled. Temporary
+/// SQLite rows also disappear when the server process closes its connection.
+pub(crate) struct ActiveStorageUpload {
+    db: Database,
+    item_id: String,
+}
+
+impl Drop for ActiveStorageUpload {
+    fn drop(&mut self) {
+        if let Err(err) = self.db.lock_conn().execute(
+            "DELETE FROM active_storage_uploads WHERE item_id = ?1", [&self.item_id],
+        ) {
+            tracing::error!("could not release storage upload: {err}");
+        }
+    }
+}
+
+pub enum BackendDeletion {
+    Deleted,
+    Missing,
+    InUse(u64),
+}
+
 #[derive(Clone)]
 pub struct Database {
     conn: Arc<Mutex<Connection>>,
@@ -260,6 +283,17 @@ impl Database {
                  expires_at TEXT,
                  created_at TEXT NOT NULL,
                  FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+             );
+
+             CREATE TABLE IF NOT EXISTS storage_upload_plans (
+                 item_id TEXT NOT NULL REFERENCES drawer_items(id) ON DELETE CASCADE,
+                 backend_id TEXT NOT NULL REFERENCES storage_backends(id) ON DELETE CASCADE,
+                 expires_at INTEGER NOT NULL,
+                 PRIMARY KEY (item_id, backend_id)
+             );
+             CREATE TEMP TABLE active_storage_uploads (
+                 item_id TEXT PRIMARY KEY,
+                 backend_id TEXT NOT NULL
              );
 
              CREATE INDEX IF NOT EXISTS idx_drawer_items_user_created
@@ -1212,13 +1246,44 @@ impl Database {
         Ok(affected > 0)
     }
 
-    pub fn delete_storage_backend(&self, backend_id: &str, user_id: &str) -> anyhow::Result<bool> {
-        let conn = self.lock_conn();
-        let affected = conn.execute(
+    pub(crate) fn begin_storage_upload(&self, item: &str, user: &str, backend: &str) -> anyhow::Result<Option<ActiveStorageUpload>> {
+        let pinned = self.lock_conn().execute(
+            "INSERT INTO active_storage_uploads (item_id, backend_id)
+             SELECT ?1, id FROM storage_backends WHERE user_id = ?2 AND id = ?3",
+            params![item, user, backend],
+        )?;
+        Ok((pinned > 0).then(|| ActiveStorageUpload { db: self.clone(), item_id: item.to_owned() }))
+    }
+
+    /// A client can still be uploading directly after the plan request ends or the server restarts.
+    pub(crate) fn record_direct_upload_plan(&self, item: &str, backend: &str, expires_at: i64) -> anyhow::Result<()> {
+        self.lock_conn().execute(
+            "INSERT INTO storage_upload_plans (item_id, backend_id, expires_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT(item_id, backend_id) DO UPDATE SET expires_at = excluded.expires_at",
+            params![item, backend, expires_at],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_storage_backend(&self, backend_id: &str, user_id: &str) -> anyhow::Result<BackendDeletion> {
+        let mut conn = self.lock_conn();
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let refs = tx.query_row(
+            "SELECT COUNT(*) FROM drawer_items WHERE user_id = ?2
+             AND (storage_backend_id = ?1
+                  OR id IN (SELECT item_id FROM active_storage_uploads WHERE backend_id = ?1)
+                  OR id IN (SELECT item_id FROM storage_upload_plans WHERE backend_id = ?1 AND expires_at > ?3))",
+            params![backend_id, user_id, Utc::now().timestamp()], |row| row.get(0),
+        )?;
+        if refs > 0 {
+            return Ok(BackendDeletion::InUse(refs));
+        }
+        let affected = tx.execute(
             "DELETE FROM storage_backends WHERE id = ?1 AND user_id = ?2",
             params![backend_id, user_id],
         )?;
-        Ok(affected > 0)
+        tx.commit()?;
+        Ok(if affected > 0 { BackendDeletion::Deleted } else { BackendDeletion::Missing })
     }
 
     fn map_backend_row(&self, row: &rusqlite::Row<'_>) -> rusqlite::Result<StorageBackendRecord> {
@@ -1249,14 +1314,15 @@ impl Database {
 
     // ---- Drawer Items ----
 
-    pub fn create_drawer_item(&self, item: &DrawerItemRow) -> anyhow::Result<()> {
+    pub fn create_drawer_item(&self, item: &DrawerItemRow) -> anyhow::Result<bool> {
         let conn = self.lock_conn();
-        conn.execute(
+        let inserted = conn.execute(
             "INSERT INTO drawer_items (
                  id, user_id, owner_device_id, kind, name, size, mime_type,
                  blake3_hash, text_content, thumbnail_base64, transfer_mode,
                  storage_backend_id, storage_path, cloud_ready, expires_at, created_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+             ) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16
+               WHERE ?12 IS NULL OR EXISTS (SELECT 1 FROM storage_backends WHERE id = ?12 AND user_id = ?2)",
             params![
                 item.id,
                 item.user_id,
@@ -1276,7 +1342,7 @@ impl Database {
                 item.created_at.to_rfc3339(),
             ],
         )?;
-        Ok(())
+        Ok(inserted > 0)
     }
 
     pub fn mark_item_cloud_ready(

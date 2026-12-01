@@ -14,7 +14,7 @@ struct QuotaSlot {
     /// for one directory so concurrent uploads never race past the quota or
     /// fail each other after finishing.
     gate: tokio::sync::Mutex<()>,
-    /// Bytes reserved by in-flight `.uploading` streams for this directory.
+    /// Bytes reserved by in-flight upload streams for this directory.
     inflight: std::sync::Mutex<u64>,
 }
 
@@ -79,26 +79,7 @@ impl Drop for QuotaReservation {
     }
 }
 
-/// Removes an unfinished `.uploading` file on error, panic, or client cancel.
-struct TempFileGuard(Option<PathBuf>);
-
-impl TempFileGuard {
-    fn new(path: PathBuf) -> Self {
-        Self(Some(path))
-    }
-
-    fn disarm(&mut self) {
-        self.0 = None;
-    }
-}
-
-impl Drop for TempFileGuard {
-    fn drop(&mut self) {
-        if let Some(path) = self.0.take() {
-            let _ = std::fs::remove_file(path);
-        }
-    }
-}
+const STAGING_DIR: &str = ".dropdrawer-uploads";
 
 #[derive(Debug)]
 pub(crate) struct LocalUploadTooLarge(u64);
@@ -177,7 +158,9 @@ impl LocalProvider {
         if rel.as_os_str().is_empty() {
             anyhow::bail!("empty storage key");
         }
-        Ok(self.root_dir.join(rel))
+        let path = self.root_dir.join(rel);
+        anyhow::ensure!(!path.starts_with(self.usage_dir().join(STAGING_DIR)), "reserved staging directory");
+        Ok(path)
     }
 
     /// Directory whose contents count against the quota. A per-user root holds
@@ -193,9 +176,9 @@ impl LocalProvider {
     }
 
     /// Bytes of committed files stored under [`Self::usage_dir`], excluding
-    /// in-flight `.uploading` temp files tracked via `QuotaSlot::inflight`.
+    /// in-flight staging files tracked via `QuotaSlot::inflight`.
     async fn used_bytes(&self) -> u64 {
-        fn walk(dir: &std::path::Path) -> u64 {
+        fn walk(dir: &std::path::Path, staging: &std::path::Path) -> u64 {
             let Ok(entries) = std::fs::read_dir(dir) else {
                 return 0;
             };
@@ -203,12 +186,10 @@ impl LocalProvider {
             for entry in entries.flatten() {
                 let Ok(kind) = entry.file_type() else { continue };
                 if kind.is_dir() {
-                    total += walk(&entry.path());
-                } else if kind.is_file() {
-                    let path = entry.path();
-                    if path.extension().and_then(|e| e.to_str()) == Some("uploading") {
-                        continue;
+                    if entry.path() != staging {
+                        total += walk(&entry.path(), staging);
                     }
+                } else if kind.is_file() {
                     if let Ok(meta) = entry.metadata() {
                         total += meta.len();
                     }
@@ -219,7 +200,7 @@ impl LocalProvider {
         #[cfg(test)]
         USAGE_SCANS.with(|n| n.set(n.get() + 1));
         let dir = self.usage_dir();
-        tokio::task::spawn_blocking(move || walk(&dir))
+        tokio::task::spawn_blocking(move || walk(&dir, &dir.join(STAGING_DIR)))
             .await
             .unwrap_or(0)
     }
@@ -260,9 +241,10 @@ impl StorageProvider for LocalProvider {
             tokio::fs::create_dir_all(parent).await?;
         }
 
-        let tmp = target.with_extension("uploading");
-        let mut tmp_guard = TempFileGuard::new(tmp.clone());
-        let mut file = tokio::fs::File::create(&tmp).await?;
+        let staging = self.usage_dir().join(STAGING_DIR);
+        tokio::fs::create_dir_all(&staging).await?;
+        let (file, tmp) = tempfile::NamedTempFile::new_in(staging)?.into_parts();
+        let mut file = tokio::fs::File::from_std(file);
         let mut total = 0u64;
         while let Some(chunk) = stream.next().await {
             let chunk = chunk?;
@@ -292,12 +274,10 @@ impl StorageProvider for LocalProvider {
         // the directory gate so concurrent quota checks never double-count or miss it.
         if self.max_bytes.is_some() {
             let _gate = slot.gate.lock().await;
-            tokio::fs::rename(&tmp, &target).await?;
-            tmp_guard.disarm();
+            tmp.persist(&target)?;
             reservation.release();
         } else {
-            tokio::fs::rename(&tmp, &target).await?;
-            tmp_guard.disarm();
+            tmp.persist(&target)?;
         }
         Ok(PutResult {
             bytes_written: total,
@@ -380,10 +360,13 @@ mod tests {
             .unwrap()
             .restrict_keys_to("alice");
         // No declared length, as with a chunked request body.
-        provider.put_stream("alice/a", None, body(b"123456")).await.unwrap();
+        provider.put_stream("alice/a.uploading", None, body(b"123456")).await.unwrap();
+        assert_eq!(provider.used_bytes().await, 6);
+        assert!(provider.put_stream("alice/a.uploading", None, body(b"too large")).await.is_err());
+        assert_eq!(std::fs::read(dir.path().join("alice/a.uploading")).unwrap(), b"123456");
         assert!(provider.put_stream("alice/b", None, body(b"123456")).await.is_err());
         assert!(!dir.path().join("alice/b").exists());
-        assert!(!dir.path().join("alice/b.uploading").exists());
+        assert_eq!(std::fs::read_dir(provider.usage_dir().join(STAGING_DIR)).unwrap().count(), 0);
         provider.put_stream("alice/c", None, body(b"1234")).await.unwrap();
     }
 
@@ -421,10 +404,10 @@ mod tests {
         // must be rejected instead of writing past the 10-byte quota.
         assert!(provider.put_stream("alice/other", Some(6), body(b"abcdef")).await.is_err());
 
-        // Aborting the first upload cleans up `.uploading` and releases its reservation.
+        // Aborting the first upload cleans up the staging file and releases its reservation.
         handle.abort();
         let _ = handle.await;
-        assert!(!dir.path().join("alice/aborted.uploading").exists());
+        assert_eq!(std::fs::read_dir(provider.usage_dir().join(STAGING_DIR)).unwrap().count(), 0);
         provider.put_stream("alice/final", Some(10), body(b"0123456789")).await.unwrap();
     }
 

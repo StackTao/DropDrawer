@@ -44,6 +44,10 @@ void main() {
         final first = p.join(dir.path, 'photo.png');
         expect(availableDownloadPath(dir.path, 'photo.png'), first);
 
+        final reserved = [first, p.join(dir.path, 'photo (1).png')];
+        expect(availableDownloadPath(dir.path, 'photo.png', reserved: reserved),
+            p.join(dir.path, 'photo (2).png'));
+
         // An unfinished partial does not claim the name, so resume keeps it.
         File('$first.dropdrawer.part').writeAsStringSync('partial');
         expect(availableDownloadPath(dir.path, 'photo.png'), first);
