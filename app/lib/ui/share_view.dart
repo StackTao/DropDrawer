@@ -844,7 +844,7 @@ class _ShareViewState extends State<ShareView> {
                     ),
                     style: TextStyle(
                       fontSize: 11,
-                      fontFamily: 'Menlo',
+                      fontFamily: appMonospaceFont,
                       color: MacPalette.textSecondary,
                     ),
                   ),

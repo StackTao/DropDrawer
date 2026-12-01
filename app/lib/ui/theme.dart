@@ -1,4 +1,5 @@
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../l10n/l10n.dart';
@@ -257,13 +258,38 @@ ColorScheme materialScheme(Brightness brightness) => ColorScheme.fromSeed(
       brightness: brightness,
     );
 
+const _windowsCjkFonts = [
+  'Microsoft YaHei UI',
+  'Microsoft YaHei',
+  'Microsoft JhengHei UI',
+];
+
+String get appMonospaceFont =>
+    defaultTargetPlatform == TargetPlatform.windows ? 'Consolas' : 'Menlo';
+
+CupertinoThemeData _windowsCupertinoTheme(Color primary) {
+  final defaults = CupertinoTextThemeData(primaryColor: primary);
+  TextStyle windowsFont(TextStyle style) =>
+      style.copyWith(fontFamily: 'Segoe UI', fontFamilyFallback: _windowsCjkFonts);
+  return CupertinoThemeData(
+    textTheme: defaults.copyWith(
+      textStyle: windowsFont(defaults.textStyle),
+      actionTextStyle: windowsFont(defaults.actionTextStyle),
+      actionSmallTextStyle: windowsFont(defaults.actionSmallTextStyle),
+    ),
+  );
+}
+
 /// App theme. Desktop mimics macOS (no ink splashes, always dark); phones
 /// follow [MacPalette]'s brightness, and Android keeps Material ripples.
 ThemeData buildAppTheme({required bool mobile, required bool android}) {
   final light = MacPalette.isLight;
-  final base = light
-      ? ThemeData.light(useMaterial3: true)
-      : ThemeData.dark(useMaterial3: true);
+  final windows = defaultTargetPlatform == TargetPlatform.windows;
+  final base = ThemeData(
+    brightness: MacPalette.brightness,
+    useMaterial3: true,
+    fontFamilyFallback: windows ? _windowsCjkFonts : null,
+  );
   final background = mobile ? MacPalette.background : Colors.transparent;
   final scheme = mobile && android
       ? materialScheme(MacPalette.brightness)
@@ -318,7 +344,7 @@ ThemeData buildAppTheme({required bool mobile, required bool android}) {
               primaryColor: MacPalette.accent,
             ),
           )
-        : null,
+        : windows ? _windowsCupertinoTheme(scheme.primary) : null,
     appBarTheme: mobile
         ? AppBarTheme(
             backgroundColor: MacPalette.background,

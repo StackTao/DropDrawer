@@ -903,7 +903,7 @@ extension _DesktopLayout on _DrawerScreenState {
                         style: TextStyle(
                           fontSize: 10.5,
                           color: MacPalette.textTertiary,
-                          fontFamily: 'Menlo',
+                          fontFamily: appMonospaceFont,
                         ),
                       ),
                     ],

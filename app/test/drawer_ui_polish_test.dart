@@ -560,6 +560,30 @@ void main() {
       expect(find.byTooltip('更多'), findsOneWidget);
     });
 
+    testWidgets('Windows drawer, input and action text inherit Chinese UI fonts', (tester) async {
+      final input = TextEditingController();
+      addTearDown(input.dispose);
+      await tester.pumpWidget(MaterialApp(
+        theme: buildAppTheme(mobile: false, android: false),
+        home: Scaffold(body: Column(children: [
+          const Text('抽屉'),
+          MacFormField(controller: input, label: '文件'),
+          CupertinoButton(onPressed: () {}, child: const Text('取消')),
+          Text('路径 C:/文件', style: TextStyle(fontFamily: appMonospaceFont)),
+        ])),
+      ));
+      final inputStyle = tester.widget<EditableText>(find.byType(EditableText)).style;
+      TextStyle rendered(String label) => tester
+          .widget<RichText>(find.descendant(of: find.text(label), matching: find.byType(RichText)))
+          .text.style!;
+      for (final style in [rendered('抽屉'), inputStyle, rendered('取消')]) {
+        expect(style.fontFamily, 'Segoe UI');
+        expect(style.fontFamilyFallback?.first, 'Microsoft YaHei UI');
+      }
+      expect(rendered('路径 C:/文件').fontFamily, 'Consolas');
+      expect(rendered('路径 C:/文件').fontFamilyFallback?.first, 'Microsoft YaHei UI');
+    }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
     test('theme switches brightness and keeps hairline dividers', () {
       MacPalette.use(Brightness.light);
       final light = buildAppTheme(mobile: true, android: false);

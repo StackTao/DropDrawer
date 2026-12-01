@@ -712,7 +712,7 @@ class _PreferencesViewState extends State<PreferencesView> {
                           _effectiveDir.isEmpty ? l10n.loadingDots : _effectiveDir,
                           style: TextStyle(
                             fontSize: 10.5,
-                            fontFamily: 'Menlo',
+                            fontFamily: appMonospaceFont,
                             color: MacPalette.textSecondary,
                           ),
                           maxLines: 2,
@@ -906,7 +906,7 @@ class _PreferencesViewState extends State<PreferencesView> {
                                                 style: TextStyle(
                                                   fontSize: 11.5,
                                                   fontWeight: FontWeight.w600,
-                                                  fontFamily: 'Menlo',
+                                                  fontFamily: appMonospaceFont,
                                                   color: _recordingHotkey
                                                       ? MacPalette.accent
                                                       : MacPalette.textPrimary,
@@ -1320,7 +1320,7 @@ class _PreferencesViewState extends State<PreferencesView> {
             label,
             style: TextStyle(
               fontSize: 10.5,
-              fontFamily: 'Menlo',
+              fontFamily: appMonospaceFont,
               color: active ? MacPalette.textPrimary : MacPalette.textSecondary,
             ),
           ),
