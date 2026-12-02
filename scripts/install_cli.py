@@ -38,11 +38,13 @@ def main():
                else Path.home() / ".local/bin")
     skill_dir = args.skill_dir or Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "skills"
     skill = repo / "skills/dropdrawer-push/SKILL.md"
-    cli = repo / "cli/dropdrawer.py"
+    cli = skill.parent / "scripts/dropdrawer.py"
     exe = bin_dir / ("dropdrawer.cmd" if windows else "dropdrawer")
     files = [(bin_dir / "dropdrawer.py" if windows else exe, cli.read_bytes(), 0o755,
               b"Upload an explicit local file to a DropDrawer account."),
              (skill_dir / "dropdrawer-push/SKILL.md", skill.read_bytes(), 0o644, b"name: dropdrawer-push\n")]
+    files.append((skill_dir / "dropdrawer-push/scripts/dropdrawer.py", cli.read_bytes(), 0o644,
+                  b"Upload an explicit local file to a DropDrawer account."))
     if windows:
         launcher = ('@rem DropDrawer CLI launcher\r\n@echo off\r\n"'
                     + sys.executable.replace("%", "%%") + '" "%~dp0dropdrawer.py" %*\r\n')

@@ -110,7 +110,17 @@ Windows, Android, and Linux build artifacts are kept for 30 days. Repository mem
 
 To make a file available while the source device is offline, enable cloud caching and let the file finish uploading to your chosen storage.
 
-### Install the CLI and AI Skill from source
+### Install the Skill with one command
+
+Ask Codex to run:
+
+```sh
+npx --yes skills add StackTao/DropDrawer --skill dropdrawer-push -a codex -g -y
+```
+
+The skill includes the upload CLI. Requires Node.js with npx and Python 3.9+. For Claude Code use `-a claude-code`. Open a new agent session and ask it to send your named file to your drawer. On first use it will give you a local terminal command to sign in.
+
+### Install the standalone terminal command (optional)
 
 From this checkout, run `python3 scripts/install_cli.py` (Windows: `py -3 scripts/install_cli.py`). Requires Python 3.9+. The installer prints the executable path. Use it directly or add its directory to PATH. Restart Codex to discover the bundled `dropdrawer-push` Skill. Use `--skill-dir <directory>` for another compatible agent.
 

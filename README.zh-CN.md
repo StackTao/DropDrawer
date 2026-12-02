@@ -110,7 +110,17 @@ DropDrawer 的发布版本每天自动检查一次更新，有新版时在抽屉
 
 如果接收设备需要在发送设备离线时取用文件，请先开启云端缓存，并确保文件已上传到所选存储。
 
-### 一键安装 CLI 和 AI Skill（源码版）
+### 给 AI 一行指令安装 Skill
+
+让 Codex 执行：
+
+```sh
+npx --yes skills add StackTao/DropDrawer --skill dropdrawer-push -a codex -g -y
+```
+
+这一行会安装 Skill 和内置的投递 CLI。需要 Node.js（含 npx）和 Python 3.9+。Claude Code 用户将 `-a codex` 换为 `-a claude-code`。安装后新开一次 AI 会话，说「把 build/My App.apk 发到我的抽屉」。首次使用时，AI 会给出本机的登录命令，由你在终端完成登录。
+
+### 安装独立终端命令（可选）
 
 在本仓库根目录执行下面一条命令。需要 Python 3.9+，仅安装到当前用户目录。Windows 使用 `py -3 scripts/install_cli.py`。
 

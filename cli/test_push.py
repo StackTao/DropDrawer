@@ -15,9 +15,9 @@ import unittest
 from unittest.mock import patch
 from urllib import error, request
 
-import dropdrawer as cli
-
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "skills/dropdrawer-push/scripts"))
+import dropdrawer as cli
 
 
 class InteractionTest(unittest.TestCase):
@@ -29,6 +29,9 @@ class InteractionTest(unittest.TestCase):
             installer = [sys.executable, str(ROOT / "scripts/install_cli.py")]
             exe = root / ("DropDrawerCLI/bin/dropdrawer.cmd" if os.name == "nt" else ".local/bin/dropdrawer")
             subprocess.run(installer, env=env, check=True, capture_output=True)
+            bundled = root / "codex/skills/dropdrawer-push/scripts/dropdrawer.py"
+            self.assertEqual(subprocess.check_output([sys.executable, str(bundled), "--version"], cwd=tmp),
+                             subprocess.check_output([str(exe), "--version"], cwd=tmp))
             help_text = subprocess.check_output([str(exe)], env=env)
             self.assertIn(b"dropdrawer push", help_text)
             result = subprocess.run([str(exe), "status", "--json"], env=env, capture_output=True)
