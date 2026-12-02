@@ -112,6 +112,8 @@ To make a file available while the source device is offline, enable cloud cachin
 
 ### Install the Skill with one command
 
+On a computer with DropDrawer, open **Preferences → AI file delivery**. This installs the bundled Codex skill for the current user. Keep DropDrawer running (the tray is fine), then start a new Codex chat. Uploads use the active desktop account, including after switching accounts. Python 3.9+ is required. To explicitly use a separate CLI account instead, add `--standalone` to `push` or `status`.
+
 Ask Codex to run:
 
 ```sh

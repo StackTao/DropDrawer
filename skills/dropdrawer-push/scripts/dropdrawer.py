@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Upload an explicit local file to a DropDrawer account."""
 import argparse
+import contextlib
 from datetime import datetime
 import errno
 import getpass
 import hashlib
+import hmac
 import http.client
 import json
 import locale
@@ -232,16 +234,92 @@ def device_config(server, token, device):
     return api(server, "GET", "/api/client/config?" + parse.urlencode({"device_id": device}), token=token)
 
 
+def desktop_config(args):
+    if getattr(args, "standalone", False):
+        return None
+    try:
+        with session_path().with_name("desktop.json").open(encoding="utf-8") as f:
+            if os.name != "nt" and os.fstat(f.fileno()).st_mode & 0o077:
+                raise Failure(t("桌面连接文件权限异常，请重新启用 AI 文件投递。", "Enable AI file delivery again to reset the desktop connection."), "desktop_unavailable")
+            cfg = json.load(f)
+            if (not isinstance(cfg, dict) or not isinstance(cfg.get("port"), int)
+                    or not 0 < cfg["port"] <= 65535
+                    or not all(isinstance(cfg.get(k), str) and re.fullmatch(r"[A-Za-z0-9_-]{43}=", cfg[k])
+                               for k in ("key", "proof"))):
+                raise ValueError("invalid desktop endpoint")
+            return cfg
+    except FileNotFoundError:
+        return None
+
+
+def desktop_error(code, *, retryable=False):
+    messages = {
+        "desktop_login": ("请登录本机 DropDrawer 桌面端。", "Sign in to the DropDrawer desktop app."),
+        "account_changed": ("桌面账号已变更，请核对账号后重试。", "The desktop account changed. Check the account before retrying."),
+        "forbidden": ("当前账号不允许云端投递。", "Cloud delivery is not allowed for this account."),
+        "too_large": ("文件超过限制。", "File exceeds the upload limit."),
+        "rate_limited": ("请求过于频繁，请稍后重试。", "Rate limited. Try again later."),
+        "upload_failed": ("未能确认云端副本，请检查桌面端及网络。", "Cloud delivery could not be confirmed. Check the desktop app and network."),
+        "desktop_unavailable": ("请打开本机 DropDrawer，并在偏好设置中启用 AI 文件投递。", "Open DropDrawer and enable AI file delivery in Preferences."),
+    }
+    if code not in messages:
+        code = "desktop_unavailable"
+    return Failure(t(*messages[code]), code, retryable=retryable)
+
+
+def desktop_request(cfg, *, snapshot=None, payload=None, sha=None, scope=None):
+    # Verify the app before sending file bytes, on the very same connection.
+    # A stale port can belong to an unrelated process after the app exits.
+    with contextlib.closing(http.client.HTTPConnection("127.0.0.1", cfg["port"], timeout=5)) as conn:
+        try:
+            conn.connect()
+            conn.auto_open = False
+            headers = {"Authorization": "Bearer " + cfg["key"]}
+            conn.request("GET", "/status", headers=headers)
+            response = conn.getresponse()
+            info = json.loads(response.read(65536))
+            if response.status != 200:
+                raise desktop_error(info.get("error"))
+            if not hmac.compare_digest(cfg["proof"], info.pop("proof", "")):
+                raise desktop_error("desktop_unavailable")
+            if snapshot is None:
+                return info
+            if info["scope"] != scope:
+                raise desktop_error("account_changed")
+            if not info["cloud_upload_enabled"]:
+                raise desktop_error("forbidden")
+            conn.sock.settimeout(180)
+            snapshot.seek(0)
+            conn.request("POST", "/push?" + parse.urlencode({"name": payload["name"]}), body=snapshot,
+                         headers={**headers, "Content-Length": str(payload["size"]), "X-Content-Sha256": sha,
+                                  "X-DropDrawer-Scope": scope})
+            response = conn.getresponse()
+            receipt = json.loads(response.read(65536))
+            if response.status != 200:
+                raise desktop_error(receipt.get("error"), retryable=response.status in (502, 503, 504))
+            if not (receipt.get("cloud_ready") is True and receipt.get("sha256") == sha
+                    and receipt.get("size") == payload["size"] and receipt.get("name") == payload["name"]):
+                raise desktop_error("upload_failed")
+            return receipt
+        except (OSError, http.client.HTTPException, ValueError, AttributeError) as exc:
+            raise desktop_error("desktop_unavailable" if snapshot is None else "upload_failed", retryable=snapshot is not None) from exc
+
+
 def status(args):
-    server, token, device = active_session()
-    user = api(server, "GET", "/api/auth/me", token=token)
-    enabled = device_config(server, token, device)["features"]["cloud_upload_enabled"]
-    info = {"server": server, "username": user["username"], "device_id": device, "cloud_upload_enabled": enabled}
+    cfg = desktop_config(args)
+    if cfg is not None:
+        info = desktop_request(cfg)
+        info.pop("scope")
+    else:
+        server, token, device = active_session()
+        user = api(server, "GET", "/api/auth/me", token=token)
+        enabled = device_config(server, token, device)["features"]["cloud_upload_enabled"]
+        info = {"server": server, "username": user["username"], "device_id": device, "cloud_upload_enabled": enabled}
     if args.json:
         print(json.dumps(info))
     else:
-        print(f'{user["username"]} @ {server}')
-        print(t("云端投递已启用", "Cloud uploads enabled") if enabled else t("云端投递已禁用", "Cloud uploads disabled"))
+        print(f'{info["username"]} @ {info["server"]}')
+        print(t("云端投递已启用", "Cloud uploads enabled") if info["cloud_upload_enabled"] else t("云端投递已禁用", "Cloud uploads disabled"))
 
 
 def chunks(file, size, label, interactive):
@@ -292,12 +370,18 @@ def deliver_snapshot(server, token, snapshot, payload, key, sha, interactive):
 
 
 def push(args):
-    server, token, device = active_session()
+    cfg = desktop_config(args)
+    if cfg is not None:
+        info = desktop_request(cfg)
+        device = info["device_id"]
+        enabled = info["cloud_upload_enabled"]
+    else:
+        server, token, device = active_session()
+        enabled = device_config(server, token, device)["features"]["cloud_upload_enabled"]
     path = Path(args.file)
     if not path.is_file():
         raise Failure(t(f"请选择一个普通文件：{path}", f"Expected one regular file: {path}"), "invalid_file")
-    config = device_config(server, token, device)
-    if not config["features"]["cloud_upload_enabled"]:
+    if not enabled:
         raise Failure(t("当前账号未启用云端上传。", "Cloud upload is disabled for this account."), "forbidden")
     interactive = not args.json and sys.stderr.isatty()
     # Capture exactly the bytes hashed, even if a build replaces its output during upload.
@@ -318,7 +402,10 @@ def push(args):
                    "transfer_mode": "cloud_cached", "mime_type": mimetypes.guess_type(path.name)[0]}
         for attempt in range(2):
             try:
-                receipt = deliver_snapshot(server, token, snapshot, payload, key, sha, interactive)
+                if cfg is not None:
+                    receipt = desktop_request(cfg, snapshot=snapshot, payload=payload, sha=sha, scope=info["scope"])
+                else:
+                    receipt = deliver_snapshot(server, token, snapshot, payload, key, sha, interactive)
                 break
             except Failure as exc:
                 if attempt or not exc.retryable:
@@ -361,6 +448,8 @@ def main():
     send = commands.add_parser("push", help=t("推送一个文件到自己的抽屉", "Upload one file to your own drawer"))
     send.add_argument("file", help=t("要投递的本地文件路径", "Path to the local file to deliver"))
     send.add_argument("--json", action="store_true", help=t("输出机器可读的投递回执", "Print a machine-readable receipt"))
+    for command in (info, send):
+        command.add_argument("--standalone", action="store_true", help=t("使用独立 CLI 账号", "Use the standalone CLI account"))
     commands.add_parser("logout", help=t("清除本地保存的登录会话", "Forget the saved local session"))
     args = parser.parse_args()
     if not args.command:
@@ -398,7 +487,7 @@ def main():
                                     "retryable": failure.retryable}}), file=sys.stderr)
     else:
         print(f"dropdrawer: {failure}", file=sys.stderr)
-    return {"auth_required": 4, "cancelled": 130}.get(failure.code, 1)
+    return {"auth_required": 4, "desktop_login": 4, "cancelled": 130}.get(failure.code, 1)
 
 
 if __name__ == "__main__":

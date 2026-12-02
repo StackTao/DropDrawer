@@ -28,6 +28,7 @@ class PreferencesView extends StatefulWidget {
 class _PreferencesViewState extends State<PreferencesView> {
   String _effectiveDir = '';
   bool _recordingHotkey = false;
+  bool _deliverySettingFailed = false;
   String? _hotkeyHint;
 
   @override
@@ -1171,6 +1172,23 @@ class _PreferencesViewState extends State<PreferencesView> {
                     ),
                   ],
                 ),
+              ],
+              if (!c.windowService.isMobile) ...[
+                const SizedBox(height: 16),
+                _GroupBox(children: [
+                  _SwitchRow(
+                    title: l10n.aiDelivery,
+                    subtitle: c.desktopDeliveryBusy ? l10n.aiDeliveryWorking
+                        : _deliverySettingFailed ? l10n.aiDeliveryFailed
+                        : c.desktopDeliveryEnabled ? l10n.aiDeliveryReady : l10n.aiDeliveryHint,
+                    value: c.desktopDeliveryEnabled,
+                    onChanged: (enabled) async {
+                      if (c.desktopDeliveryBusy) return;
+                      await c.setDesktopDelivery(enabled);
+                      if (mounted) setState(() => _deliverySettingFailed = c.desktopDeliveryEnabled != enabled);
+                    },
+                  ),
+                ]),
               ],
               // Rarely needed, so last: account security, then version and updates.
               if (username != null) ...[

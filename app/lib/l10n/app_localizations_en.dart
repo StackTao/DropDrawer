@@ -9,6 +9,24 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
+  String get aiDelivery => 'AI file delivery';
+
+  @override
+  String get aiDeliveryHint =>
+      'Install the Codex skill to send selected files to the current account while DropDrawer is running.';
+
+  @override
+  String get aiDeliveryReady =>
+      'Enabled. Start a new Codex chat to send a file.';
+
+  @override
+  String get aiDeliveryWorking => 'Updating delivery settings…';
+
+  @override
+  String get aiDeliveryFailed =>
+      'Could not update AI file delivery. Check write access and conflicting files in the skills directory, then try again.';
+
+  @override
   String get p2pRelaySetting => 'P2P relay';
 
   @override

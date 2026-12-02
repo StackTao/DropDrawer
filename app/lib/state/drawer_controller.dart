@@ -15,6 +15,7 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../models/models.dart';
 import '../services/api_client.dart';
+import '../services/desktop_delivery.dart';
 import '../services/session_token_store.dart';
 import '../services/drawer_window_service.dart';
 import '../services/p2p_ffi.dart';
@@ -58,6 +59,38 @@ class DropDrawerController extends ChangeNotifier {
   final P2pFfiBridge p2p = P2pFfiBridge();
 
   ApiClient? _api;
+  late final _delivery = DesktopDelivery(() {
+    final api = _api, profile = user, device = deviceId;
+    return api == null || profile == null || device == null ? null :
+        (api: api, username: profile.username, device: device, cloud: canUploadToCloud);
+  });
+  bool _deliveryBusy = false;
+  bool get desktopDeliveryEnabled => _delivery.running;
+  bool get desktopDeliveryBusy => _deliveryBusy;
+  Future<void> setDesktopDelivery(bool enabled, {bool restore = false}) async {
+    if (_deliveryBusy || windowService.isMobile) return;
+    _deliveryBusy = true;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (enabled) {
+        await _delivery.installSkill();
+        await _delivery.start();
+      } else {
+        await _delivery.stop();
+      }
+      if (!restore) {
+        if (!await prefs.setBool('desktop_delivery', enabled)) throw StateError('Preferences');
+        statusBanner = enabled ? l10n.aiDeliveryReady : null;
+      }
+    } catch (_) {
+      if (enabled) await _delivery.stop();
+      statusBanner = l10n.aiDeliveryFailed;
+    } finally {
+      _deliveryBusy = false;
+      notifyListeners();
+    }
+  }
   WebSocketChannel? _ws;
   StreamSubscription<dynamic>? _wsSub;
   Timer? _p2pPollTimer;
@@ -458,6 +491,9 @@ class DropDrawerController extends ChangeNotifier {
       statusBanner = l10n.sessionStoreLocked;
     }
 
+    if (!windowService.isMobile && prefs.getBool('desktop_delivery') == true) {
+      await setDesktopDelivery(true, restore: true);
+    }
     if (isLoggedIn) {
       // Transition immediately to DrawerScreen before network/P2P init so the
       // login screen never flashes on relaunch.
@@ -742,6 +778,7 @@ class DropDrawerController extends ChangeNotifier {
     } catch (_) {
       statusBanner = l10n.sessionOnlyUntilQuit;
     }
+    _delivery.cancelTransfers();
     serverUrl = api.baseUrl;
     _api = api;
     token = tok;
@@ -752,6 +789,7 @@ class DropDrawerController extends ChangeNotifier {
   }
 
   Future<void> logout() async {
+    _delivery.cancelTransfers();
     // A signed-out phone must not keep receiving notifications for this account.
     final pushApi = _api;
     final pushDevice = deviceId;
@@ -1265,6 +1303,7 @@ class DropDrawerController extends ChangeNotifier {
 
   @override
   void dispose() {
+    unawaited(_delivery.stop());
     _api = null;
     _wsReconnectTimer?.cancel();
     _p2pPollTimer?.cancel();

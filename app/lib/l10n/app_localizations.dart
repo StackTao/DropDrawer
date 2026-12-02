@@ -98,6 +98,36 @@ abstract class AppLocalizations {
     Locale('zh'),
   ];
 
+  /// No description provided for @aiDelivery.
+  ///
+  /// In zh, this message translates to:
+  /// **'AI 文件投递'**
+  String get aiDelivery;
+
+  /// No description provided for @aiDeliveryHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'为 Codex 安装 Skill。桌面端运行时，AI 可以把指定文件发到当前账号的抽屉。'**
+  String get aiDeliveryHint;
+
+  /// No description provided for @aiDeliveryReady.
+  ///
+  /// In zh, this message translates to:
+  /// **'已启用。新开一个 Codex 会话即可发送文件。'**
+  String get aiDeliveryReady;
+
+  /// No description provided for @aiDeliveryWorking.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在更新投递设置…'**
+  String get aiDeliveryWorking;
+
+  /// No description provided for @aiDeliveryFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法更新 AI 文件投递。请检查技能目录的写入权限及同名文件后重试。'**
+  String get aiDeliveryFailed;
+
   /// No description provided for @p2pRelaySetting.
   ///
   /// In zh, this message translates to:

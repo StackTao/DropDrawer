@@ -112,6 +112,8 @@ DropDrawer 的发布版本每天自动检查一次更新，有新版时在抽屉
 
 ### 给 AI 一行指令安装 Skill
 
+已安装桌面端时，在**偏好设置 → AI 文件投递**启用即可为当前用户装好 Codex Skill。保持 DropDrawer 运行（可收进托盘），新开一个 Codex 会话即可发送文件。投递跟随桌面当前账号，切换账号后也随之切换。需要 Python 3.9+。如需明确使用独立 CLI 账号，可为 `push` 或 `status` 添加 `--standalone`。
+
 让 Codex 执行：
 
 ```sh

@@ -9,6 +9,21 @@ class AppLocalizationsZh extends AppLocalizations {
   AppLocalizationsZh([String locale = 'zh']) : super(locale);
 
   @override
+  String get aiDelivery => 'AI 文件投递';
+
+  @override
+  String get aiDeliveryHint => '为 Codex 安装 Skill。桌面端运行时，AI 可以把指定文件发到当前账号的抽屉。';
+
+  @override
+  String get aiDeliveryReady => '已启用。新开一个 Codex 会话即可发送文件。';
+
+  @override
+  String get aiDeliveryWorking => '正在更新投递设置…';
+
+  @override
+  String get aiDeliveryFailed => '无法更新 AI 文件投递。请检查技能目录的写入权限及同名文件后重试。';
+
+  @override
   String get p2pRelaySetting => 'P2P 中继';
 
   @override

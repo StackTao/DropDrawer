@@ -5,6 +5,7 @@ import 'dart:isolate';
 
 import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
+import 'package:mime/mime.dart';
 import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
@@ -509,10 +510,11 @@ class ApiClient {
     required String transferMode,
     String? storageBackendId,
     int? ttlHours,
+    String? idempotencyKey,
   }) async {
     final resp = await http.post(
       Uri.parse('$_cleanBase/api/drawer/items'),
-      headers: _headers(),
+      headers: {..._headers(), 'Idempotency-Key': ?idempotencyKey},
       body: jsonEncode({
         'device_id': deviceId,
         'kind': kind,
@@ -529,6 +531,48 @@ class ApiClient {
     );
     _check(resp);
     return DrawerItem.fromJson(jsonDecode(resp.body) as Map<String, dynamic>);
+  }
+
+  Future<Map<String, dynamic>> deliverDesktopFile({
+    required String device, required String name, required int size,
+    required String hash, required Stream<List<int>> bytes, required TransferCancelToken cancel,
+  }) async {
+    final key = sha256.convert([...utf8.encode(name), 0,
+      for (var i = 0; i < hash.length; i += 2) int.parse(hash.substring(i, i + 2), radix: 16),
+    ]).toString();
+    var item = await createItem(deviceId: device, kind: 'file', name: name, size: size,
+        mimeType: lookupMimeType(name), transferMode: 'cloud_cached', idempotencyKey: key);
+    final id = item.id;
+    final cached = item.cloudReady;
+    if (cancel.isCancelled) throw TransferCancelledException();
+    if (cached) {
+      await bytes.drain<void>();
+    } else {
+      final client = _createHttpClient();
+      cancel.attach(() => client.close(force: true));
+      try {
+        final put = await client.putUrl(_serverPath('/api/drawer/items/$id/upload'));
+        put.followRedirects = false;
+        _headers(json: false).forEach(put.headers.set);
+        put.headers.contentType = ContentType.binary;
+        put.contentLength = size;
+        await put.addStream(bytes);
+        final response = await put.close();
+        final body = await response.transform(utf8.decoder).join();
+        if (response.statusCode < 200 || response.statusCode >= 300) throw HttpException('HTTP ${response.statusCode}');
+        item = DrawerItem.fromJson(jsonDecode(body) as Map<String, dynamic>);
+      } finally {
+        client.close(force: true);
+      }
+    }
+    if (cancel.isCancelled) throw TransferCancelledException();
+    final plan = await getDownloadPlan(id, requesterDeviceId: device);
+    if (item.id != id || !item.cloudReady || item.size != size || plan.itemId != id ||
+        plan.cloud?.contentSha256 != hash || (plan.cloud?.url.isEmpty ?? true)) {
+      throw const FormatException('Unverified cloud copy');
+    }
+    return {'item_id': id, 'name': name, 'size': size, 'sha256': hash,
+      'cloud_ready': true, 'already_available': cached, 'expires_at': item.expiresAt?.toIso8601String()};
   }
 
   Future<void> deleteItem(String itemId) async {
