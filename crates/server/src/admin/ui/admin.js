@@ -488,6 +488,7 @@
     draft: null,
     secrets: { google: "", smtp: "", turnstile: "" },
     overview: null,
+    githubDownloads: undefined,
     system: null,
     users: [],
     invites: [],
@@ -749,10 +750,25 @@
     if (booted && PAGE_LOADERS[S.page]) PAGE_LOADERS[S.page]();
   }
 
+  let fetchingGithubDownloads = false;
+  async function loadGithubDownloads() {
+    if (S.page !== "overview" || fetchingGithubDownloads) return;
+    fetchingGithubDownloads = true;
+    try {
+      S.githubDownloads = await api("/api/admin/github-downloads");
+    } catch {
+      S.githubDownloads ??= null;
+    } finally {
+      fetchingGithubDownloads = false;
+    }
+    if (S.page === "overview") renderPage({ keepScroll: true });
+  }
+
   async function loadOverview() {
     const results = await run(null, () => Promise.all([api("/api/admin/overview"), api("/api/admin/system")]));
     if (!results) return;
     [S.overview, S.system] = results;
+    loadGithubDownloads();
     renderNav();
     if (S.page === "overview") renderPage({ keepScroll: true });
   }
@@ -850,6 +866,13 @@
 
     return h("div", { class: "page" },
       kpis,
+      sectionTitle(t("官网与安装包")),
+      h("div", { class: "kpis" },
+        kpi("globe", t("官网访问次数"), fmtNum(o.website_page_views), null, t("首页每次加载计一次，含刷新")),
+        kpi("download", t("官网下载点击"), fmtNum(o.website_download_clicks), null, t("从官网点击安装包链接的次数")),
+        kpi("download", t("GitHub 安装包下载量"), S.githubDownloads ? fmtNum(S.githubDownloads.total) : "—", null,
+          S.githubDownloads ? t("所有公开版本 · 更新于 {time}", { time: fmtDate(S.githubDownloads.updated_at) })
+            : S.githubDownloads === undefined ? t("正在读取 GitHub 统计") : t("暂时无法获取 GitHub 统计"))),
       h("div", { class: "grid-3" }, policies, h("div", { class: "page" }, kinds, maintenance)),
       h("div", { class: "grid-3" }, recent, sysCard));
   }
@@ -1793,6 +1816,7 @@
     if (!results) return false;
     const [overview, system, settings, users, invites, shares, audit, clients, admins] = results;
     Object.assign(S, { overview, system, users, invites, shares, audit, clients, admins });
+    loadGithubDownloads();
     if (!isDirty()) acceptSettings(settings); else S.settings = settings;
     renderNav();
     renderPage({ keepScroll: true });

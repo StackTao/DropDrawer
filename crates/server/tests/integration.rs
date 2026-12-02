@@ -4667,3 +4667,34 @@ async fn pushes_reach_background_and_offline_devices() {
     server.abort();
     let _ = server.await;
 }
+
+#[tokio::test]
+async fn website_statistics_count_only_supported_events_and_persist() {
+    let (app, _, tmp) = admin_test_server();
+    let admin = admin_login(&app).await;
+    let (status, _) = send_raw(&app, "GET", "/api/admin/github-downloads", None, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (_, before): (_, serde_json::Value) =
+        send_json(&app, "GET", "/api/admin/overview", Some(&admin), None).await;
+    assert_eq!(before["website_page_views"], 0);
+    assert_eq!(before["website_download_clicks"], 0);
+    for event in ["page_view", "page_view", "download_click"] {
+        let (status, _) = send_raw(&app, "POST", "/api/website/event", None, Some(json!(event))).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+    }
+    let (status, _) = send_raw(&app, "POST", "/api/website/event", None, Some(json!("other"))).await;
+    assert!(status.is_client_error());
+    let cross_site = Request::post("/api/website/event")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header("sec-fetch-site", "cross-site")
+        .body(Body::from("\"download_click\"")).unwrap();
+    assert_eq!(app.clone().oneshot(cross_site).await.unwrap().status(), StatusCode::FORBIDDEN);
+    let (_, after): (_, serde_json::Value) =
+        send_json(&app, "GET", "/api/admin/overview", Some(&admin), None).await;
+    assert_eq!(after["website_page_views"], 2);
+    assert_eq!(after["website_download_clicks"], 1);
+    assert_eq!(after["total_share_downloads"], 0);
+    drop(app);
+    let db = Database::open(tmp.path().join("admin-policy.db")).unwrap();
+    assert_eq!(db.admin_overview_stats().unwrap().website_page_views, 2);
+}

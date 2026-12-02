@@ -2019,6 +2019,30 @@ footer { border-top: 1px solid var(--line); padding-block: 30px calc(30px + env(
 </script>
 <script>
 (() => {
+  if (!['http:', 'https:'].includes(location.protocol)) return;
+  const record = (event) => {
+    fetch('/api/website/event', {
+      method: 'POST', mode: 'same-origin', credentials: 'omit', keepalive: true,
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(event),
+      referrerPolicy: 'no-referrer',
+    }).catch(() => {});
+  };
+  if (document.prerendering) {
+    document.addEventListener('prerenderingchange', () => record('page_view'), { once: true });
+  } else {
+    record('page_view');
+  }
+  // The hero and navigation buttons can point to the same packages as the platform cards.
+  const packages = new Set(Array.from(document.querySelectorAll('.dl-card a[href]'), a => a.href));
+  function downloadClick(e) {
+    if (packages.has(e.target.closest?.('a[href]')?.href)) record('download_click');
+  }
+  document.addEventListener('click', e => { if (e.button === 0) downloadClick(e); });
+  document.addEventListener('auxclick', e => { if (e.button === 1) downloadClick(e); });
+})();
+</script>
+<script>
+(() => {
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const { t } = window.DDSite;
   const $ = (s, el = document) => el.querySelector(s);

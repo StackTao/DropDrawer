@@ -137,6 +137,7 @@ pub struct AppState {
     pub google_starts_by_ip: AttemptLimiter,
     /// Browser LAN download offers per client IP.
     pub browser_share_offers_by_ip: AttemptLimiter,
+    pub(crate) website_events_by_ip: AttemptLimiter,
     /// APNs / FCM delivery, when configured (see [`crate::push`]).
     push: std::sync::OnceLock<Arc<crate::push::PushService>>,
     p2p_relay_url: std::sync::OnceLock<String>,
@@ -355,6 +356,7 @@ impl AppState {
             registrations_by_ip: AttemptLimiter::new(10, Duration::from_secs(60 * 60)),
             google_starts_by_ip: AttemptLimiter::new(20, Duration::from_secs(60)),
             browser_share_offers_by_ip: AttemptLimiter::new(60, Duration::from_secs(60)),
+            website_events_by_ip: AttemptLimiter::new(240, Duration::from_secs(60)),
             push: std::sync::OnceLock::new(),
             p2p_relay_url: std::sync::OnceLock::new(),
         })

@@ -38,6 +38,7 @@ mod settings;
 mod shares;
 pub mod totp;
 mod users;
+mod website;
 
 pub use auth::AdminSession;
 pub use accounts::local_account_command;
@@ -49,6 +50,9 @@ pub(crate) type ApiResult<T> = Result<T, ApiError>;
 /// the console is only ever used same-origin.
 pub fn router() -> Router<Arc<AppState>> {
     Router::new()
+        .route("/api/website/event", post(website::record_event)
+            .layer(axum::extract::DefaultBodyLimit::max(64)))
+        .route("/api/admin/github-downloads", get(website::github_downloads))
         .route("/admin", get(assets::page))
         .route("/admin/assets/{file}", get(assets::asset))
         .route("/api/admin/auth/config", get(turnstile::public_config))

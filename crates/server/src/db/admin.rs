@@ -44,6 +44,8 @@ pub struct AdminOverviewStats {
     pub total_shares: i64,
     pub total_share_downloads: i64,
     pub total_backends: i64,
+    pub website_page_views: i64,
+    pub website_download_clicks: i64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -145,6 +147,10 @@ pub(super) fn migrate(conn: &Connection) -> rusqlite::Result<()> {
              iroh_node_id TEXT,
              removed_at TEXT NOT NULL,
              PRIMARY KEY (user_id, device_id)
+         );
+         CREATE TABLE IF NOT EXISTS website_counters (
+             event TEXT PRIMARY KEY CHECK(event IN ('page_view', 'download_click')),
+             total INTEGER NOT NULL
          );",
     )
 }
@@ -195,6 +201,15 @@ fn map_user_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<AdminUserSummar
 }
 
 impl Database {
+    pub(crate) fn record_website_event(&self, event: &str) -> anyhow::Result<()> {
+        self.lock_conn().execute(
+            "INSERT INTO website_counters(event, total) VALUES (?1, 1)
+             ON CONFLICT(event) DO UPDATE SET total = total + 1",
+            [event],
+        )?;
+        Ok(())
+    }
+
     pub fn admin_overview_stats(&self) -> anyhow::Result<AdminOverviewStats> {
         let conn = self.lock_conn();
         let count = |sql: &str| -> rusqlite::Result<i64> { conn.query_row(sql, [], |r| r.get(0)) };
@@ -232,6 +247,8 @@ impl Database {
             total_shares,
             total_share_downloads,
             total_backends: count("SELECT COUNT(*) FROM storage_backends")?,
+            website_page_views: count("SELECT COALESCE(MAX(total), 0) FROM website_counters WHERE event = 'page_view'")?,
+            website_download_clicks: count("SELECT COALESCE(MAX(total), 0) FROM website_counters WHERE event = 'download_click'")?,
         })
     }
 

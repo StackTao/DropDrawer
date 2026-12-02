@@ -12,6 +12,15 @@
 (() => {
   const KEY = "dd_admin_lang";
   const EN = {
+    "官网与安装包": "Website and packages",
+    "官网访问次数": "Website page views",
+    "首页每次加载计一次，含刷新": "Each homepage load counts, including reloads",
+    "官网下载点击": "Website download clicks",
+    "从官网点击安装包链接的次数": "Clicks on package links from the website",
+    "GitHub 安装包下载量": "GitHub package downloads",
+    "所有公开版本 · 更新于 {time}": "All public releases · Updated {time}",
+    "正在读取 GitHub 统计": "Loading GitHub statistics",
+    "暂时无法获取 GitHub 统计": "GitHub statistics temporarily unavailable",
     "（已删除）": "(deleted)",
     " · 两步验证": " · Two-step verification",
     " · 已禁用 {v}": " · {v} disabled",
