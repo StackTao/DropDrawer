@@ -176,6 +176,11 @@ fn changed_sections(before: &SanitizedRuntimeSettings, after: &SanitizedRuntimeS
         .join(",")
 }
 
+fn smtp_connection_changed(current: &SmtpSettings, next: &SmtpSettings) -> bool {
+    current.host != next.host || current.port != next.port || current.security != next.security
+        || current.username != next.username || current.password != next.password
+}
+
 pub(super) async fn update_settings(
     admin: AdminSession,
     State(state): State<Arc<AppState>>,
@@ -191,6 +196,7 @@ pub(super) async fn update_settings(
         || next.google.client_secret != current.google.client_secret
         || next.google.redirect_uri != current.google.redirect_uri
         || next.admin_turnstile != current.admin_turnstile
+        || smtp_connection_changed(&current.smtp, &next.smtp)
     {
         admin.require_super()?;
     }
@@ -244,7 +250,13 @@ pub(super) async fn test_smtp(
     }
     let current = state.runtime_settings().smtp;
     let smtp = match req.smtp {
-        Some(input) => smtp_from_input(input, true, &current.password),
+        Some(input) => {
+            let proposed = smtp_from_input(input, true, &current.password);
+            if smtp_connection_changed(&current, &proposed) {
+                admin.require_super()?;
+            }
+            proposed
+        }
         None => current,
     };
     let email = build_test_email(to);

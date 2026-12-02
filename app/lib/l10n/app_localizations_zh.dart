@@ -28,6 +28,23 @@ class AppLocalizationsZh extends AppLocalizations {
   String get dismissAnnouncement => '关闭公告';
 
   @override
+  String get sessionOnlyUntilQuit => '系统密钥库不可用，本次登录仅在退出应用前有效。';
+
+  @override
+  String get sessionStoreLocked => '无法读取系统密钥库。请解锁密钥库或重新登录。';
+
+  @override
+  String get cloudChecksumMismatch => '下载文件校验失败';
+
+  @override
+  String oauthDeviceCode(String code) {
+    return '请在浏览器中输入 $code，授权这台设备。';
+  }
+
+  @override
+  String get httpLoginWarning => 'HTTP 会明文发送密码和登录令牌。在不可信网络上请使用 HTTPS。';
+
+  @override
   String get cancel => '取消';
 
   @override

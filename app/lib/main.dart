@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'l10n/l10n.dart';
 import 'state/drawer_controller.dart';
+import 'services/session_token_store.dart';
 import 'ui/drawer_screen.dart';
 import 'ui/login_screen.dart';
 import 'ui/theme.dart';
@@ -27,12 +28,14 @@ Future<void> main() async {
     _applySystemBars();
   }
   SharedPreferences? initialPrefs;
+  String? initialToken;
   try {
     initialPrefs = await SharedPreferences.getInstance();
+    initialToken = await SessionTokenStore.restore(initialPrefs);
   } catch (_) {}
   await initializeDateFormatting();
   AppLocale.apply(AppLanguage.fromId(initialPrefs?.getString(AppLocale.prefsKey)));
-  runApp(DropDrawerApp(initialPrefs: initialPrefs));
+  runApp(DropDrawerApp(initialPrefs: initialPrefs, initialToken: initialToken));
 }
 
 void _applySystemBars() {
@@ -53,7 +56,9 @@ void _applySystemBars() {
 class DropDrawerApp extends StatefulWidget {
   final SharedPreferences? initialPrefs;
 
-  const DropDrawerApp({super.key, this.initialPrefs});
+  final String? initialToken;
+
+  const DropDrawerApp({super.key, this.initialPrefs, this.initialToken});
 
   @override
   State<DropDrawerApp> createState() => _DropDrawerAppState();
@@ -63,6 +68,7 @@ class _DropDrawerAppState extends State<DropDrawerApp>
     with WidgetsBindingObserver {
   late final DropDrawerController _controller = DropDrawerController(
     initialPrefs: widget.initialPrefs,
+    initialToken: widget.initialToken,
   );
 
   @override

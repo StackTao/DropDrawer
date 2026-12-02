@@ -3,7 +3,7 @@ use std::sync::Arc;
 use axum::{
     Json,
     extract::{FromRequestParts, State},
-    http::{HeaderMap, Method, StatusCode, header, request::Parts},
+    http::{Method, StatusCode, header, request::Parts},
     response::{IntoResponse, Response},
 };
 use serde::{Deserialize, Serialize};
@@ -139,22 +139,18 @@ pub(super) struct AdminLoginRequest {
 /// Body returned with 401 when the password was right but a TOTP code is needed.
 pub(super) const TOTP_REQUIRED: &str = "TOTP_REQUIRED";
 
-pub(super) fn session_cookie(headers: &HeaderMap, token: &str) -> String {
-    let is_https = headers
-        .get("x-forwarded-proto")
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|p| p.eq_ignore_ascii_case("https"));
+pub(super) fn session_cookie(is_https: bool, token: &str) -> String {
     let secure_attr = if is_https { "; Secure" } else { "" };
     format!(
         "{ADMIN_COOKIE_NAME}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={ADMIN_SESSION_SECS}{secure_attr}"
     )
 }
 
-pub(super) fn session_response(headers: &HeaderMap, token: String) -> Response {
+pub(super) fn session_response(is_https: bool, token: String) -> Response {
     (
         StatusCode::OK,
         [
-            (header::SET_COOKIE, session_cookie(headers, &token)),
+            (header::SET_COOKIE, session_cookie(is_https, &token)),
             (header::CACHE_CONTROL, "no-store".to_string()),
         ],
         Json(serde_json::json!({ "token": token })),
@@ -254,7 +250,7 @@ pub(super) fn complete_login(
 pub(super) async fn login(
     State(state): State<Arc<AppState>>,
     ClientIp(ip): ClientIp,
-    headers: HeaderMap,
+    super::ProxyHttps(https): super::ProxyHttps,
     Json(req): Json<AdminLoginRequest>,
 ) -> ApiResult<Response> {
     if !state.admin_enabled {
@@ -279,7 +275,7 @@ pub(super) async fn login(
     let hash = account
         .as_ref()
         .map(|a| a.password_hash.clone())
-        .unwrap_or_else(dummy_hash);
+        .unwrap_or_else(crate::auth::dummy_password_hash);
     let password_ok = verify_password_blocking(password, hash).await;
     let Some(account) = account.filter(|a| password_ok && !a.disabled) else {
         return Err(fail_login(
@@ -301,16 +297,7 @@ pub(super) async fn login(
         &ip,
         account.totp_enabled.then_some("totp"),
     )?;
-    Ok(session_response(&headers, token))
-}
-
-/// Real Argon2 hash verified when the username does not exist, so the response
-/// time does not reveal which administrator names are valid.
-fn dummy_hash() -> String {
-    static DUMMY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    DUMMY
-        .get_or_init(|| crate::auth::hash_password(&totp::generate_secret()).unwrap_or_default())
-        .clone()
+    Ok(session_response(https, token))
 }
 
 /// Sign out and revoke the account session.

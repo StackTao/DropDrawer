@@ -1,6 +1,9 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "HTTP 会明文发送密码和登录令牌。在不可信网络上请使用 HTTPS。" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "HTTP sends your password and session token without encryption. Use HTTPS on untrusted networks." } } } },
+    "请在浏览器中输入 %@，授权这台设备。" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Enter %@ in the browser to authorize this device." } } } },
+    "确认授权" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Confirm authorization" } } } },
     "诊断日志": {
       "localizations": {
         "en": {

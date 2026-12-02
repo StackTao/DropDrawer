@@ -9,6 +9,23 @@ import 'package:dropdrawer_app/services/api_client.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('a cloud integrity failure preserves the original file', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((req) => req.response..write('different')..close());
+    final dir = await Directory.systemTemp.createTemp();
+    addTearDown(() => dir.delete(recursive: true));
+    final dest = await File('${dir.path}/original').writeAsString('original');
+    final url = 'http://127.0.0.1:${server.port}';
+    final download = ApiClient(baseUrl: url).downloadFromCloud(
+      cloud: CloudDownloadInfo(url: url, isDirectUrl: true, backendName: 'test', contentSha256: '0' * 64),
+      destPath: dest.path,
+    );
+    await expectLater(download, throwsFormatException);
+    expect(await dest.readAsString(), 'original');
+    expect(await dir.list().length, 1);
+  });
+
   test(
     'cancelling a cloud download preserves the existing destination',
     () async {

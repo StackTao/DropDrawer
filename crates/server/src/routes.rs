@@ -91,7 +91,7 @@ pub fn build_router_with_cors(state: Arc<AppState>, allowed_origins: Option<&[St
         .route("/api/auth/email/send-code", post(send_email_code))
         .route("/api/auth/password/reset", post(reset_password))
         .route("/api/auth/google/start", post(crate::google_login::start))
-        .route("/api/auth/google/callback", get(crate::google_login::callback))
+        .route("/api/auth/google/callback", get(crate::google_login::callback).post(crate::google_login::confirm))
         .route("/api/auth/google/poll", post(crate::google_login::poll))
         // Self-service account management (authenticated)
         .route("/api/auth/me", get(get_own_account))
@@ -122,7 +122,7 @@ pub fn build_router_with_cors(state: Arc<AppState>, allowed_origins: Option<&[St
         .route("/api/storage/{id}/default", put(set_default_storage_backend))
         .route("/api/storage/{id}/health", post(check_storage_health))
         .route("/api/oauth/google/start", post(start_google_oauth))
-        .route("/api/oauth/google/callback", get(google_oauth_callback))
+        .route("/api/oauth/google/callback", get(google_oauth_callback).post(google_drive_oauth::confirm))
         // Drawer items
         .route(
             "/api/drawer/items",

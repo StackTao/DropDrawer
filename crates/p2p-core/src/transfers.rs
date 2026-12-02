@@ -52,8 +52,27 @@ impl Transfers {
                 finished: false,
                 saved_path: None,
                 error: None,
+                browser_session: None,
             },
         }
+    }
+
+    /// Reports that browser share `session_id` sent all `size` bytes of `item_id`.
+    pub fn report_browser_delivery(&self, item_id: String, session_id: String, size: u64) {
+        self.report(&P2pTransferProgress {
+            transfer_id: Uuid::new_v4().to_string(),
+            item_id,
+            sending_to: None,
+            cancelled: false,
+            bytes_transferred: size,
+            total_bytes: size,
+            speed_bps: 0,
+            path_kind: P2pPathKind::Direct,
+            finished: true,
+            saved_path: None,
+            error: None,
+            browser_session: Some(session_id),
+        });
     }
 
     pub fn cancel(&self, id: &str) {

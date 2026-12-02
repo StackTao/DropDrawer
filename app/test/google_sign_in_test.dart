@@ -48,6 +48,7 @@ void main() {
               'state': 'fixture-state',
               'poll_key': 'fixture-key',
               'expires_in': 10,
+              'confirmation_code': '76543210',
             }),
           );
         } else if (request.uri.path == '/api/auth/google/poll') {
@@ -70,6 +71,7 @@ void main() {
           url: 'http://127.0.0.1:${server.port}',
           isCancelled: () => false,
           canPoll: () => foreground,
+          confirmDevice: (code) async => code == '76543210',
           onBrowserOpened: browserOpened.complete,
         ),
         _LocalHttp(),

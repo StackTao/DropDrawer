@@ -26,6 +26,9 @@ pub(crate) struct Prepare {
     blake3_hash: Option<String>,
     sdp: String,
     start_token: String,
+    /// The server's session id, reported back once every byte was sent.
+    #[serde(default)]
+    session_id: Option<String>,
 }
 
 enum Signal {
@@ -143,11 +146,19 @@ impl P2pNode {
         };
 
         let shutdown = self.browser_share_shutdown.clone();
+        let transfers = self.transfers.clone();
+        let (item_id, session_id, size) = (request.item_id, request.session_id, request.size);
+        // The visitor confirms after closing its writer or assembling the blob.
+        let delivered = move || {
+            if let Some(session_id) = session_id {
+                transfers.report_browser_delivery(item_id, session_id, size);
+            }
+        };
         tokio::spawn(async move {
             let _permit = permit;
             tokio::select! {
                 _ = shutdown.cancelled() => {}
-                result = send_file(file, request.size, request.blake3_hash.as_deref(), incoming) => {
+                result = send_file(file, size, request.blake3_hash.as_deref(), incoming, delivered) => {
                     if let Err(error) = result {
                         tracing::debug!(%error, "browser share ended before receipt");
                     }
@@ -178,6 +189,7 @@ async fn send_file(
     size: u64,
     expected_hash: Option<&str>,
     mut incoming: mpsc::Receiver<Signal>,
+    delivered: impl FnOnce(),
 ) -> anyhow::Result<()> {
     let Signal::Start(channel) = signal(&mut incoming, Duration::from_secs(25)).await? else {
         anyhow::bail!("missing browser download grant")
@@ -212,5 +224,6 @@ async fn send_file(
         matches!(signal(&mut incoming, IDLE).await?, Signal::Received),
         "browser did not confirm the download"
     );
+    delivered();
     Ok(())
 }

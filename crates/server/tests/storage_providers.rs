@@ -116,6 +116,7 @@ async fn s3_health_checks_the_bucket_and_keeps_the_object_prefix() {
         let status = match (request.method.as_str(), host, request.path.as_str()) {
             ("HEAD", "s3.test", "/dropdrawer") | ("HEAD", "dropdrawer.s3.test", "/") => 200,
             ("HEAD", "s3.test", "/denied") => 403,
+            ("GET", _, _) => return (200, vec![], b"shared bytes".to_vec()),
             ("PUT", "s3.test", "/dropdrawer/file.txt" | "/dropdrawer/dropdrawer/file.txt")
             | ("PUT", "dropdrawer.s3.test", "/nested/folder/file.txt") => 200,
             _ => 404,
@@ -158,6 +159,8 @@ async fn s3_health_checks_the_bucket_and_keeps_the_object_prefix() {
             continue;
         }
         health.unwrap();
+        assert!(matches!(provider.resolve_download("file.txt").await.unwrap(), DownloadResolution::DirectUrl(_)));
+        assert_eq!(read_download(provider.resolve_share_download("file.txt").await.unwrap()).await, b"shared bytes");
         let upload = provider.presign_upload("file.txt", 120).unwrap();
         let url = url::Url::parse(&upload.url).unwrap();
         let expected_path = match (path_style, prefix) {
@@ -363,12 +366,16 @@ async fn quark_uses_instant_upload_when_the_cloud_has_the_file() {
             "/1/clouddrive/file/sort" => quark_envelope(json!({"list": []})),
             "/1/clouddrive/file/upload/pre" => quark_envelope(json!({"task_id": "task-1", "finish": false})),
             "/1/clouddrive/file/update/hash" => quark_envelope(json!({"finish": true, "fid": "fid-instant"})),
+            "/1/clouddrive/file/download" if req.json()["fids"] == json!(["ambiguous"]) => json_reply(json!({"code": 0})),
             "/1/clouddrive/file/download" if req.json()["fids"] == json!(["missing"]) => quark_envelope(json!([])),
             "/1/clouddrive/file/download" => {
                 let host = req.headers["host"].clone();
                 quark_envelope(json!([{"download_url": format!("http://{host}/blob/fid-instant"), "size": 5}]))
             }
             "/blob/fid-instant" => (200, vec![], b"quark".to_vec()),
+            "/1/clouddrive/file/delete" if req.json()["filelist"] != json!(["fid-instant"]) => {
+                json_reply(json!({"status": 400, "code": 41004, "message": "file not exist"}))
+            }
             "/1/clouddrive/file/delete" => quark_envelope(json!({"task_id": "del-1"})),
             _ => (404, vec![], vec![]),
         }
@@ -407,6 +414,9 @@ async fn quark_uses_instant_upload_when_the_cloud_has_the_file() {
     provider.delete("fid-instant").await.unwrap();
     let delete = mock.requests().into_iter().find(|r| r.path.ends_with("/file/delete")).unwrap().json();
     assert_eq!(delete["filelist"], json!(["fid-instant"]));
+    // A file already removed in the Quark app counts as deleted.
+    provider.delete("missing").await.unwrap();
+    assert!(provider.delete("ambiguous").await.is_err());
 
     let expired = QuarkProvider::new(reqwest::Client::new(), "__pus=stale".into(), "0".into(), Some(base));
     let err = expired.health_check().await.unwrap_err().to_string();
@@ -541,7 +551,14 @@ async fn spawn_baidu_mock() -> (String, Mock, Arc<Mutex<Vec<String>>>) {
                 }
                 "filemanager" => {
                     assert_eq!(req.query["opera"], "delete");
-                    json_reply(json!({"errno": 0}))
+                    let filelist = req.form()["filelist"].clone();
+                    if filelist.contains("gone-batch") {
+                        json_reply(json!({"errno": 12, "info": [{"errno": -9, "path": "/apps/dropdrawer/gone-batch"}]}))
+                    } else if filelist.contains("gone") || filelist.contains("busy") {
+                        json_reply(json!({"errno": 31066}))
+                    } else {
+                        json_reply(json!({"errno": 0}))
+                    }
                 }
                 _ => (404, vec![], vec![]),
             },
@@ -657,6 +674,12 @@ async fn baidu_saves_each_single_use_refresh_token() {
         .unwrap()
         .form();
     assert_eq!(delete["filelist"], r#"["/apps/dropdrawer/item_notes.txt"]"#);
+    // Files already removed in Baidu Netdisk count as deleted, whether the
+    // batch reports them missing or `filemetas` no longer knows the fs_id.
+    fresh.delete("555|/apps/dropdrawer/gone-batch").await.unwrap();
+    fresh.delete("556|/apps/dropdrawer/gone").await.unwrap();
+    // A failure for a file that still exists is still an error.
+    assert!(fresh.delete("4242|/apps/dropdrawer/busy").await.is_err());
 
     // A config snapshot with a stale expiry uses the session's valid token.
     let expired = provider(baidu_config(&base, &rotated.refresh_token, &rotated.access_token, Some(0)));

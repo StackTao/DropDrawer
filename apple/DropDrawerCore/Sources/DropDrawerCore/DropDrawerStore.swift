@@ -898,6 +898,14 @@ public final class DropDrawerStore: ObservableObject {
     private func pollP2PEvents() {
         guard p2pReady, let events = try? p2p.pollEvents(), !events.isEmpty else { return }
         for ev in events {
+            if let session = ev.browserSession {
+                // The visitor received every byte over the LAN, so the server
+                // ends this session's free cloud fallback.
+                if let wsTask {
+                    sendWSJSON(task: wsTask, type: "browser_share_delivered", payload: ["session_id": session])
+                }
+                continue
+            }
             let channel: String = switch ev.pathKind {
             case "direct" where ev.sendingTo == nil && replicaDownloads.contains(ev.itemId):
                 "p2p_replica"
@@ -1890,7 +1898,7 @@ public final class DropDrawerStore: ObservableObject {
         clientSecret: String,
         folderId: String,
         isDefault: Bool
-    ) async throws -> URL {
+    ) async throws -> (url: URL, confirmation: String?) {
         guard let api else { throw APIError.message(String(localized: "未登录", bundle: Bundle.module)) }
         return try await api.startGoogleOAuth(
             name: name,

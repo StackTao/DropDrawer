@@ -356,8 +356,12 @@ struct StorageSettingsView: View {
                 folderId: pathOrFolder.trimmingCharacters(in: .whitespaces).isEmpty ? "root" : pathOrFolder.trimmingCharacters(in: .whitespaces),
                 isDefault: isDefault
             )
-            openURL(url)
-            feedback = (true, String(localized: "已打开浏览器授权 Google Drive，同意后下拉刷新即可"))
+            if let code = url.confirmation {
+                feedback = (true, String(localized: "请在浏览器中输入 \(code)，授权这台设备。"))
+            } else {
+                feedback = (true, String(localized: "已打开浏览器授权 Google Drive，同意后下拉刷新即可"))
+            }
+            openURL(url.url)
             tab = 0
         } catch {
             feedback = (false, String(localized: "发起授权失败：\(error.localizedDescription)"))

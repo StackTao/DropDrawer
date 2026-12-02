@@ -214,6 +214,19 @@ impl StorageProvider for S3Provider {
         Ok(DownloadResolution::DirectUrl(url))
     }
 
+    async fn resolve_share_download(&self, remote_key: &str) -> anyhow::Result<DownloadResolution> {
+        let response = self.http.get(self.presign_url("GET", remote_key, 60))
+            .send().await.and_then(reqwest::Response::error_for_status)
+            .map_err(reqwest::Error::without_url)?;
+        anyhow::ensure!(response.status().is_success(), "S3 download was redirected");
+        Ok(DownloadResolution::Stream {
+            content_length: response.content_length(),
+            content_type: response.headers().get(reqwest::header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok()).map(str::to_owned),
+            stream: Box::pin(response.bytes_stream().map_err(|err| err.without_url().into())),
+        })
+    }
+
     async fn object_exists(&self, remote_key: &str) -> anyhow::Result<bool> {
         Ok(self.head_object(remote_key).await?.status().is_success())
     }

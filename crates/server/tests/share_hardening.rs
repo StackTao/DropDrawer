@@ -1,0 +1,236 @@
+//! Browser share fallback after confirmed LAN delivery.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::{
+    body::Body,
+    http::{header, HeaderMap, Request, StatusCode},
+    Router,
+};
+use dropdrawer_server::{db::Database, routes::build_router, state::AppState};
+use futures_util::{SinkExt, StreamExt};
+use protocol::{AuthResponse, DeviceInfo, DrawerItem, ShareLinkInfo, UploadPlan};
+use serde_json::{json, Value};
+use tempfile::TempDir;
+use tower::ServiceExt;
+
+fn test_server() -> (Router, Arc<AppState>, TempDir) {
+    let tmp = TempDir::new().unwrap();
+    let db = Database::open(tmp.path().join("test.db")).unwrap();
+    let state = AppState::new(db, "test-jwt-secret".into(), tmp.path().join("local_blobs"));
+    (build_router(state.clone()), state, tmp)
+}
+
+async fn request(
+    app: &Router,
+    method: &str,
+    uri: &str,
+    token: Option<&str>,
+    extra: &[(&str, &str)],
+    body: Option<Value>,
+) -> (StatusCode, HeaderMap, Vec<u8>) {
+    let mut builder = Request::builder().method(method).uri(uri);
+    if let Some(token) = token {
+        builder = builder.header(header::AUTHORIZATION, format!("Bearer {token}"));
+    }
+    for (name, value) in extra {
+        builder = builder.header(*name, *value);
+    }
+    let req = match body {
+        Some(body) => builder
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(serde_json::to_vec(&body).unwrap()))
+            .unwrap(),
+        None => builder.body(Body::empty()).unwrap(),
+    };
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let (status, headers) = (resp.status(), resp.headers().clone());
+    let bytes = axum::body::to_bytes(resp.into_body(), 10 * 1024 * 1024).await.unwrap();
+    (status, headers, bytes.to_vec())
+}
+
+async fn json<T: serde::de::DeserializeOwned>(
+    app: &Router,
+    method: &str,
+    uri: &str,
+    token: Option<&str>,
+    body: Option<Value>,
+) -> (StatusCode, T) {
+    let (status, _, bytes) = request(app, method, uri, token, &[], body).await;
+    let parsed = serde_json::from_slice(&bytes)
+        .unwrap_or_else(|e| panic!("{status}: {e}: {}", String::from_utf8_lossy(&bytes)));
+    (status, parsed)
+}
+
+async fn register(app: &Router, name: &str) -> String {
+    let (_, auth): (_, AuthResponse) = json(
+        app,
+        "POST",
+        "/api/auth/register",
+        None,
+        Some(json!({"username": name, "password": "test-password"})),
+    )
+    .await;
+    auth.token
+}
+
+async fn create_item(app: &Router, token: &str, device: &str, item: Value) -> DrawerItem {
+    let mut body = item;
+    body["device_id"] = json!(device);
+    let (status, item) = json(app, "POST", "/api/drawer/items", Some(token), Some(body)).await;
+    assert_eq!(status, StatusCode::OK);
+    item
+}
+
+async fn upload_local(app: &Router, token: &str, item_id: &str, bytes: &'static [u8]) {
+    let (_, plan): (_, UploadPlan) = json(
+        app,
+        "POST",
+        &format!("/api/drawer/items/{item_id}/upload-plan"),
+        Some(token),
+        Some(json!({})),
+    )
+    .await;
+    let UploadPlan::ServerStreamPut { url, .. } = plan else {
+        panic!("expected local disk upload");
+    };
+    let req = Request::builder()
+        .method("PUT")
+        .uri(url)
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .body(Body::from(bytes))
+        .unwrap();
+    assert_eq!(app.clone().oneshot(req).await.unwrap().status(), StatusCode::OK);
+}
+
+async fn share(app: &Router, token: &str, item_id: &str, terms: Value) -> ShareLinkInfo {
+    let (status, share) = json(
+        app,
+        "POST",
+        &format!("/api/drawer/items/{item_id}/share"),
+        Some(token),
+        Some(terms),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    share
+}
+
+#[tokio::test]
+async fn delivered_browser_share_has_no_free_fallback() {
+    use tokio_tungstenite::{connect_async, tungstenite::Message};
+
+    let (app, state, _tmp) = test_server();
+    let token = register(&app, "delivered").await;
+    let (_, device): (_, DeviceInfo) = json(
+        &app,
+        "POST",
+        "/api/devices",
+        Some(&token),
+        Some(json!({"name": "Sender", "platform": "macos", "iroh_node_id": "test-node"})),
+    )
+    .await;
+    let item = create_item(
+        &app,
+        &token,
+        &device.id,
+        json!({"kind": "file", "name": "share.bin", "size": 4, "transfer_mode": "p2p_only"}),
+    )
+    .await;
+    upload_local(&app, &token, &item.id, b"test").await;
+    let share = share(&app, &token, &item.id, json!({"max_downloads": 1})).await;
+    let base = format!("/api/s/{}", share.code);
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let router = app.clone();
+    let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let (mut sender, _) = connect_async(format!(
+        "ws://127.0.0.1:{port}/ws?token={token}&device_id={}",
+        device.id
+    ))
+    .await
+    .unwrap();
+
+    // Waits until the server has handled every command sent before.
+    async fn sync<S>(sender: &mut S)
+    where
+        S: SinkExt<Message> + StreamExt<Item = Result<Message, tokio_tungstenite::tungstenite::Error>> + Unpin,
+        <S as futures_util::Sink<Message>>::Error: std::fmt::Debug,
+    {
+        sender.send(Message::text(r#"{"type":"ping"}"#)).await.unwrap();
+        while let Some(Ok(Message::Text(text))) = sender.next().await {
+            if serde_json::from_str::<Value>(&text).unwrap()["type"] == "pong" {
+                return;
+            }
+        }
+        panic!("socket closed before pong");
+    }
+
+    let session = tokio::time::timeout(Duration::from_secs(4), async {
+        sender
+            .send(Message::text(r#"{"type":"browser_share_ready","payload":{}}"#))
+            .await
+            .unwrap();
+        sync(&mut sender).await;
+        let offer = json!({"item_id": item.id,
+            "sdp": "v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n"});
+        let answer = async {
+            while let Some(Ok(Message::Text(text))) = sender.next().await {
+                let event: Value = serde_json::from_str(&text).unwrap();
+                if event["type"] != "browser_share_offer" {
+                    continue;
+                }
+                sender
+                    .send(Message::text(
+                        json!({"type": "browser_share_answer", "payload": {
+                            "session_id": event["payload"]["session_id"],
+                            "sdp": "v=0\r\na=ice-lite\r\na=candidate:1 1 udp 100 192.168.1.3 7777 typ host\r\n",
+                        }})
+                        .to_string(),
+                    ))
+                    .await
+                    .unwrap();
+                return;
+            }
+            panic!("sender closed before the offer");
+        };
+        let offer_path = format!("{base}/peer");
+        let ((status, answer), ()) = tokio::join!(
+            json::<Value>(&app, "POST", &offer_path, None, Some(offer)),
+            answer
+        );
+        assert_eq!(status, StatusCode::OK);
+        answer["session"].as_str().unwrap().to_owned()
+    })
+    .await
+    .unwrap();
+
+    let (status, _, _) = request(
+        &app,
+        "POST",
+        &format!("{base}/peer/{session}/claim"),
+        None,
+        &[],
+        Some(json!({"item_id": item.id})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // The source reports that every byte went out over the LAN.
+    sender
+        .send(Message::text(
+            json!({"type": "browser_share_delivered", "payload": {"session_id": session}}).to_string(),
+        ))
+        .await
+        .unwrap();
+    sync(&mut sender).await;
+
+    let fallback = format!("{base}/download?item_id={}&peer_session={session}", item.id);
+    let (status, _, _) = request(&app, "GET", &fallback, None, &[], None).await;
+    assert_eq!(status, StatusCode::GONE, "the one allowed download was used");
+    assert_eq!(state.db.get_share_link(&share.code).unwrap().unwrap().download_count, 1);
+    server.abort();
+    let _ = server.await;
+}

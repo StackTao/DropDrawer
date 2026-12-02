@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../state/drawer_controller.dart';
 import 'phone_page.dart';
+import 'oauth_confirmation.dart';
 import 'theme.dart';
 import '../l10n/l10n.dart';
 
@@ -150,7 +151,12 @@ class _StorageSettingsViewState extends State<StorageSettingsView> {
         folderId: _pathCtrl.text.trim().isEmpty ? 'root' : _pathCtrl.text.trim(),
         isDefault: _isDefault,
       );
-      await widget.controller.windowService.openExternalUrl(authUrl);
+      if (!mounted) return;
+      if (authUrl.confirmationCode case final code?) {
+        if (!await showOAuthConfirmation(context, code) || !mounted) return;
+      }
+      await widget.controller.windowService.openExternalUrl(authUrl.url);
+      if (!mounted) return;
       setState(() {
         _feedbackOk = true;
         _feedback = l10n.googleDriveAuthorizationOpenedInYour;

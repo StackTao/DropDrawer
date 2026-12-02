@@ -275,7 +275,9 @@ class MainFlutterWindow: NSWindow {
     self.minSize = NSSize(width: 360, height: 460)
 
     let screen = activeScreen().visibleFrame
-    let hasSavedSession = !(UserDefaults.standard.string(forKey: "flutter.auth_token")?.isEmpty ?? true)
+    let defaults = UserDefaults.standard
+    let hasSavedSession = defaults.string(forKey: "flutter.secure_session_key")?.hasPrefix("session-") == true
+      || !(defaults.string(forKey: "flutter.auth_token")?.isEmpty ?? true)
     if hasSavedSession {
       // Pre-place silently (alpha=0) at the docked edge and orderFrontRegardless so FlutterViewController
       // immediately boots the Dart engine without ever flashing an off-position window.

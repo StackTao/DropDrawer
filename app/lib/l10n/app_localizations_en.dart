@@ -28,6 +28,27 @@ class AppLocalizationsEn extends AppLocalizations {
   String get dismissAnnouncement => 'Dismiss announcement';
 
   @override
+  String get sessionOnlyUntilQuit =>
+      'System credential storage is unavailable. This session lasts until you quit the app.';
+
+  @override
+  String get sessionStoreLocked =>
+      'System credential storage is unavailable. Unlock it or sign in again.';
+
+  @override
+  String get cloudChecksumMismatch =>
+      'Downloaded file failed its integrity check';
+
+  @override
+  String oauthDeviceCode(String code) {
+    return 'Enter $code in the browser to authorize this device.';
+  }
+
+  @override
+  String get httpLoginWarning =>
+      'HTTP sends your password and session token without encryption. Use HTTPS on untrusted networks.';
+
+  @override
   String get cancel => 'Cancel';
 
   @override

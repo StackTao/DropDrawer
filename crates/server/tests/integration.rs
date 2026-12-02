@@ -1996,12 +1996,25 @@ async fn test_local_storage_cannot_escape_server_storage_area() {
 }
 
 #[tokio::test]
+async fn drive_authorization_limits_pending_requests_per_account() {
+    let (app, _, _tmp) = spawn_test_server().await;
+    let alice = register_user(&app, "drive-alice").await;
+    let bob = register_user(&app, "drive-bob").await;
+    let body = json!({"name":"Drive","client_id":"fixture","client_secret":"fixture","redirect_uri":"https://example.invalid/callback"});
+    for expected in [StatusCode::OK, StatusCode::OK, StatusCode::OK, StatusCode::OK, StatusCode::TOO_MANY_REQUESTS] {
+        assert_eq!(send_raw(&app, "POST", "/api/oauth/google/start", Some(&alice.token), Some(body.clone())).await.0, expected);
+    }
+    assert_eq!(send_raw(&app, "POST", "/api/oauth/google/start", Some(&bob.token), Some(body)).await.0, StatusCode::OK);
+}
+
+#[tokio::test]
 async fn google_drive_callback_uses_static_html_and_expires_pending_states() {
     use std::time::{Duration, Instant};
     use dropdrawer_server::state::PendingGoogleOAuth;
 
     let (app, state, _tmp) = spawn_test_server().await;
     let pending = PendingGoogleOAuth {
+        confirmation: "12345678".into(),
         user_id: "test-user".into(),
         name: "test-drive".into(),
         client_id: "test-client".into(),
@@ -2011,7 +2024,7 @@ async fn google_drive_callback_uses_static_html_and_expires_pending_states() {
         redirect_uri: "http://example.test/callback".into(),
         expires_at: Instant::now() + Duration::from_secs(60),
     };
-    state.pending_google_oauth.insert("cancelled".into(), pending.clone());
+    state.pending_google_oauth.lock().await.insert("cancelled".into(), pending.clone());
     let uri = "/api/oauth/google/callback?error=%3Cb%3Ecallback-marker%3C%2Fb%3E&state=cancelled";
     let response = app.clone().oneshot(Request::get(uri).body(Body::empty()).unwrap())
         .await.unwrap();
@@ -2021,25 +2034,36 @@ async fn google_drive_callback_uses_static_html_and_expires_pending_states() {
     assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
     let body = axum::body::to_bytes(response.into_body(), 8192).await.unwrap();
     assert!(!String::from_utf8_lossy(&body).contains("callback-marker"));
-    assert!(!state.pending_google_oauth.contains_key("cancelled"));
+    assert!(!state.pending_google_oauth.lock().await.contains_key("cancelled"));
+
+    let nonce = uuid::Uuid::new_v4();
+    state.pending_google_oauth.lock().await.insert(nonce.to_string(), pending.clone());
+    let (status, page) = send_raw(&app, "GET", &format!("/api/oauth/google/callback?state={nonce}&code=fixture"), None, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(!String::from_utf8_lossy(&page).contains(&pending.confirmation));
+    let req = Request::post("/api/oauth/google/callback")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from(format!("state={nonce}&code=fixture&confirmation=wrong"))).unwrap();
+    assert_eq!(app.clone().oneshot(req).await.unwrap().status(), StatusCode::BAD_REQUEST);
+    assert!(!state.pending_google_oauth.lock().await.contains_key(&nonce.to_string()));
 
     let expired = PendingGoogleOAuth {
         expires_at: Instant::now() - Duration::from_secs(1),
         ..pending.clone()
     };
-    state.pending_google_oauth.insert("callback-expired".into(), expired.clone());
+    state.pending_google_oauth.lock().await.insert("callback-expired".into(), expired.clone());
     let (status, body) = send_raw(
         &app, "GET", "/api/oauth/google/callback?state=callback-expired&code=unused", None, None,
     ).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert!(String::from_utf8_lossy(&body).contains("授权会话已过期"));
-    assert!(!state.pending_google_oauth.contains_key("callback-expired"));
+    assert!(!state.pending_google_oauth.lock().await.contains_key("callback-expired"));
 
-    state.pending_google_oauth.insert("cleanup-expired".into(), expired);
-    state.pending_google_oauth.insert("still-valid".into(), pending);
+    state.pending_google_oauth.lock().await.insert("cleanup-expired".into(), expired);
+    state.pending_google_oauth.lock().await.insert("still-valid".into(), pending);
     run_ttl_cleanup_once(&state).await.unwrap();
-    assert!(!state.pending_google_oauth.contains_key("cleanup-expired"));
-    assert!(state.pending_google_oauth.contains_key("still-valid"));
+    assert!(!state.pending_google_oauth.lock().await.contains_key("cleanup-expired"));
+    assert!(state.pending_google_oauth.lock().await.contains_key("still-valid"));
 }
 
 #[tokio::test]
@@ -2101,6 +2125,22 @@ async fn forged_forwarded_entries_do_not_reset_the_login_limit() {
     // A different real client behind the same proxy is unaffected.
     let response = behind_proxy.oneshot(login("203.0.113.21".into(), "password123")).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn ordinary_login_only_reveals_disabled_status_after_password_verification() {
+    let (app, state, _tmp) = spawn_test_server().await;
+    let user = register_user(&app, "fixture").await;
+    state.db.set_user_disabled(&user.user.id, true).unwrap();
+    for (password, expected) in [("incorrect", StatusCode::UNAUTHORIZED), ("password123", StatusCode::FORBIDDEN)] {
+        let (status, _) = send_raw(&app, "POST", "/api/auth/login", None,
+            Some(json!({"username": "fixture", "password": password}))).await;
+        assert_eq!(status, expected);
+    }
+    for _ in 0..40 { state.failed_account_logins.record_failure("fixture"); }
+    let (status, _) = send_raw(&app, "POST", "/api/auth/login", None,
+        Some(json!({"username": "fixture", "password": "password123"}))).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
 }
 
 #[tokio::test]
@@ -2632,6 +2672,11 @@ async fn test_cloud_upload_deduplication_and_refcounted_deletion() {
         .unwrap();
     let put_resp = app.clone().oneshot(put_req).await.unwrap();
     assert_eq!(put_resp.status(), StatusCode::OK);
+
+    let (status, download): (_, DownloadPlan) = send_json(&app, "GET",
+        &format!("/api/drawer/items/{}/download-plan", item1.id), Some(&alice.token), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(download.cloud.unwrap().content_sha256.as_deref(), Some(digest.as_str()));
 
     let alice_blob_root = state.user_local_storage_dir(&alice.user.id);
     let alice_blob_dir = alice_blob_root.join(&alice.user.id);
@@ -3987,7 +4032,7 @@ async fn test_admin_accounts_roles_totp_and_backup() {
     let owner = admin_login(&app).await;
 
     // Owner creates a super admin and a read-only admin.
-    for (name, role) in [("ops-lead", "super"), ("auditor", "viewer")] {
+    for (name, role) in [("ops-lead", "super"), ("auditor", "viewer"), ("operator", "admin")] {
         let (st, _) = send_raw(
             &app,
             "POST",
@@ -4028,6 +4073,16 @@ async fn test_admin_accounts_roles_totp_and_backup() {
     assert_eq!(st, StatusCode::FORBIDDEN);
     let (st, _) = send_raw(&app, "GET", "/api/admin/maintenance/backup", Some(&auditor), None).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
+
+    let (_, operator): (_, serde_json::Value) =
+        send_json(&app, "POST", "/api/admin/login", None, Some(account_login("operator", None))).await;
+    let operator = operator["token"].as_str().unwrap();
+    let mut smtp = admin_settings_payload()["smtp"].clone();
+    smtp["host"] = json!("mail.example.invalid");
+    assert_eq!(put_settings(&app, operator, json!({"smtp": &smtp})).await, StatusCode::FORBIDDEN);
+    let (status, _) = send_raw(&app, "POST", "/api/admin/smtp/test", Some(operator),
+        Some(json!({"smtp": smtp, "to": "recipient@example.invalid"}))).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
 
     // Super admin enrolls TOTP; afterwards logins need a fresh code.
     let (_, body): (_, serde_json::Value) =

@@ -183,6 +183,7 @@ pub(super) async fn reset_password(
     state.revoke_user_sessions(&user.id, None).await.map_err(internal_err)?;
     state.failed_logins.reset(&login_limit_key(&ip, &user.username));
     state.failed_logins.reset(&login_limit_key(&ip, &email));
+    state.failed_account_logins.reset(&user.username.trim().to_lowercase());
 
     Ok(Json(serde_json::json!({ "ok": true })))
 }
@@ -336,15 +337,27 @@ pub(super) async fn login(
             "too many failed login attempts, try again later".to_string(),
         ));
     }
-    let invalid = || {
+    let user = state.db.find_user_by_identifier(req.username.trim()).map_err(internal_err)?;
+    let account_key = user.as_ref().map_or(req.username.trim(), |u| &u.username).to_lowercase();
+    if state.failed_account_logins.is_blocked(&account_key) {
+        return Err((StatusCode::TOO_MANY_REQUESTS,
+            t!("尝试次数过多，请稍后再试", "Too many attempts. Try again later").into()));
+    }
+    let slot = state.password_login_slots.clone().try_acquire_owned().map_err(|_| (
+        StatusCode::TOO_MANY_REQUESTS,
+        t!("登录服务繁忙，请稍后再试", "Sign-in is busy. Try again shortly").to_owned(),
+    ))?;
+    let hash = user.as_ref().map(|u| u.password_hash.clone()).filter(|h| !h.is_empty());
+    let verified = tokio::task::spawn_blocking(move || {
+        // Keep the memory budget reserved even if the HTTP request is cancelled.
+        let _slot = slot;
+        verify_password(&req.password, &hash.unwrap_or_else(crate::auth::dummy_password_hash))
+    }).await.map_err(internal_err)?;
+    let Some(user_rec) = user.filter(|u| verified && !u.password_hash.is_empty()) else {
         state.failed_logins.record_failure(&limit_key);
-        (StatusCode::UNAUTHORIZED, t!("用户名或密码错误", "Incorrect username or password").to_string())
+        state.failed_account_logins.record_failure(&account_key);
+        return Err((StatusCode::UNAUTHORIZED, t!("用户名或密码错误", "Incorrect username or password").into()));
     };
-    let user_rec = state
-        .db
-        .find_user_by_identifier(req.username.trim())
-        .map_err(internal_err)?
-        .ok_or_else(invalid)?;
 
     if user_rec.disabled {
         return Err((
@@ -353,9 +366,7 @@ pub(super) async fn login(
         ));
     }
 
-    if !verify_password_blocking(&req.password, &user_rec.password_hash).await {
-        return Err(invalid());
-    }
+    state.failed_account_logins.reset(&account_key);
     state.failed_logins.reset(&limit_key);
 
     let token = create_versioned_jwt(

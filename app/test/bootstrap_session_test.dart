@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:dropdrawer_app/state/drawer_controller.dart';
 import 'package:flutter/services.dart';
+import 'package:dropdrawer_app/services/session_token_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -52,6 +53,11 @@ void main() {
     });
 
     await controller.bootstrap();
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.containsKey('auth_token'), isFalse);
+    expect(await SessionTokenStore.restore(prefs), 'saved-jwt');
+    await prefs.setString('server_url', 'https://different.example');
+    expect(await SessionTokenStore.restore(prefs), isNull);
     expect(becameLoggedInDuringBootstrap, isTrue);
     expect(controller.isBootstrapping, isFalse);
     expect(controller.isLoggedIn, isTrue);

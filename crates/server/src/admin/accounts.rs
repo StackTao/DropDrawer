@@ -6,7 +6,7 @@ use std::sync::Arc;
 use axum::{
     body::Body,
     extract::{Path, State},
-    http::{header, HeaderMap, StatusCode},
+    http::{header, StatusCode},
     response::{IntoResponse, Response},
     Json,
 };
@@ -218,7 +218,7 @@ pub(super) struct ChangeOwnPasswordRequest {
 pub(super) async fn change_own_password(
     admin: AdminSession,
     State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
+    super::ProxyHttps(https): super::ProxyHttps,
     Json(req): Json<ChangeOwnPasswordRequest>,
 ) -> ApiResult<Response> {
     let account = own_account(&state, &admin)?;
@@ -242,7 +242,7 @@ pub(super) async fn change_own_password(
     let token = account_token(&state, &refreshed)?;
     Ok((
         StatusCode::OK,
-        [(header::SET_COOKIE, session_cookie(&headers, &token))],
+        [(header::SET_COOKIE, session_cookie(https, &token))],
         Json(serde_json::json!({ "ok": true })),
     )
         .into_response())
@@ -366,27 +366,22 @@ pub(super) async fn backup(
     State(state): State<Arc<AppState>>,
 ) -> ApiResult<Response> {
     admin.require_super()?;
-    let path = std::env::temp_dir().join(format!(
-        "dropdrawer-backup-{}.db",
-        uuid::Uuid::new_v4()
-    ));
     let db = state.db.clone();
-    let target = path.clone();
-    let bytes = tokio::task::spawn_blocking(move || -> anyhow::Result<Vec<u8>> {
-        db.backup_to(&target)?;
-        let bytes = std::fs::read(&target)?;
-        Ok(bytes)
+    let file = tokio::task::spawn_blocking(move || -> anyhow::Result<std::fs::File> {
+        let snapshot = tempfile::NamedTempFile::new()?;
+        db.backup_to(snapshot.path())?;
+        Ok(snapshot.into_file())
     })
     .await
+    .map_err(internal_err)?
     .map_err(internal_err)?;
-    let _ = std::fs::remove_file(&path);
-    let bytes = bytes.map_err(internal_err)?;
+    let size = file.metadata().map_err(internal_err)?.len();
     audit(
         &state,
         &admin,
         "maintenance.backup",
         None,
-        Some(&format!("bytes={}", bytes.len())),
+        Some(&format!("bytes={size}")),
     );
     let filename = format!(
         "dropdrawer-backup-{}.db",
@@ -396,13 +391,14 @@ pub(super) async fn backup(
         StatusCode::OK,
         [
             (header::CONTENT_TYPE, "application/vnd.sqlite3".to_string()),
+            (header::CONTENT_LENGTH, size.to_string()),
             (
                 header::CONTENT_DISPOSITION,
                 format!("attachment; filename=\"{filename}\""),
             ),
             (header::CACHE_CONTROL, "no-store".to_string()),
         ],
-        Body::from(bytes),
+        Body::from_stream(tokio_util::io::ReaderStream::new(tokio::fs::File::from_std(file))),
     )
         .into_response())
 }

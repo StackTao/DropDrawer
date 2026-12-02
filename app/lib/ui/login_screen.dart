@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../state/drawer_controller.dart';
 import 'phone_page.dart';
+import 'oauth_confirmation.dart';
 import 'theme.dart';
 import '../l10n/l10n.dart';
 
@@ -62,6 +63,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   void _onServerUrlChanged() {
+    setState(() {});
     _configDebounce?.cancel();
     _configDebounce = Timer(const Duration(milliseconds: 500), () {
       if (mounted) unawaited(_loadServerAuthConfig());
@@ -215,6 +217,7 @@ class _LoginScreenState extends State<LoginScreen> {
           return !(window.isAndroid || window.isIOS) ||
               WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
         },
+        confirmDevice: (code) => showOAuthConfirmation(context, code),
         onBrowserOpened: () => setState(() => _waitingForGoogle = true),
       );
     } catch (e) {
@@ -428,6 +431,8 @@ class _LoginScreenState extends State<LoginScreen> {
                         ],
                       ),
                     ),
+                    if (Uri.tryParse(_serverCtrl.text.trim())?.scheme == 'http')
+                      Text(l10n.httpLoginWarning, style: TextStyle(color: MacPalette.amber)),
                     if (_info != null) ...[
                       const SizedBox(height: 10),
                       Text(

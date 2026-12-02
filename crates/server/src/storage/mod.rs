@@ -133,6 +133,10 @@ pub trait StorageProvider: Send + Sync {
     /// Resolve a download either as a direct URL or as a server stream.
     async fn resolve_download(&self, stored_key: &str) -> anyhow::Result<DownloadResolution>;
 
+    async fn resolve_share_download(&self, stored_key: &str) -> anyhow::Result<DownloadResolution> {
+        self.resolve_download(stored_key).await
+    }
+
     /// Check whether a stored object still physically exists before deduplicating onto it.
     async fn object_exists(&self, _stored_key: &str) -> anyhow::Result<bool> {
         Ok(false)

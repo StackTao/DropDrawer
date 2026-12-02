@@ -445,6 +445,8 @@ pub struct P2pSourceInfo {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CloudDownloadInfo {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_sha256: Option<String>,
     /// Either a direct CDN/presigned/OpenList 302 URL or server streaming download URL.
     pub url: String,
     pub is_direct_url: bool,
@@ -556,6 +558,11 @@ pub enum WsClientCommand {
         session_id: String,
         sdp: Option<String>,
     },
+    /// The source sent the whole file to the visitor of `session_id`, so the
+    /// session's free HTTP fallback no longer applies.
+    BrowserShareDelivered {
+        session_id: String,
+    },
     UpdateReadyFiles {
         files: std::collections::BTreeMap<String, String>,
     },
@@ -586,6 +593,11 @@ pub struct P2pTransferProgress {
     pub finished: bool,
     pub saved_path: Option<String>,
     pub error: Option<String>,
+    /// Set on the single event that reports a browser share session (the
+    /// server's `session_id`) sent every byte of its file. The client forwards
+    /// it as [`WsClientCommand::BrowserShareDelivered`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub browser_session: Option<String>,
 }
 
 fn default_true() -> bool {

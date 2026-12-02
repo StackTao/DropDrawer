@@ -174,6 +174,29 @@ impl BaiduNetdiskProvider {
             .ok_or_else(|| anyhow::anyhow!("Baidu filemetas returned empty list"))
     }
 
+    /// Whether Baidu no longer knows `stored_key`'s `fs_id`: `filemetas`
+    /// succeeds with an empty list. Any other failure is not treated as missing.
+    async fn is_missing(&self, stored_key: &str, token: &str) -> bool {
+        let (fs_id, _) = Self::parse_stored_key(stored_key);
+        if fs_id == 0 {
+            return false;
+        }
+        let url = format!(
+            "{}/rest/2.0/xpan/multimedia?method=filemetas&access_token={}&fsids=[{}]",
+            self.pan_base(),
+            urlencoding::encode(token),
+            fs_id
+        );
+        let Ok(resp) = self.http.get(&url).send().await else {
+            return false;
+        };
+        if !resp.status().is_success() { return false; }
+        let Ok(metas) = resp.json::<serde_json::Value>().await else {
+            return false;
+        };
+        metas["errno"].as_i64() == Some(0) && metas["list"].as_array().is_some_and(Vec::is_empty)
+    }
+
     pub fn new(http: reqwest::Client, cfg: BaiduNetdiskConfig) -> Self {
         let session_key = format!("refresh:{}", cfg.refresh_token.trim());
         Self {
@@ -356,6 +379,19 @@ impl BaiduNetdiskProvider {
     }
 }
 
+/// `filemanager` reports a missing path as errno `-9`, or as batch errno `12`
+/// whose per-file entries all carry `-9`.
+fn delete_reports_missing(body: &serde_json::Value) -> bool {
+    const NOT_FOUND: i64 = -9;
+    match body["errno"].as_i64() {
+        Some(NOT_FOUND) => true,
+        Some(12) => body["info"].as_array().is_some_and(|info| {
+            !info.is_empty() && info.iter().all(|entry| entry["errno"].as_i64() == Some(NOT_FOUND))
+        }),
+        _ => false,
+    }
+}
+
 #[async_trait]
 impl StorageProvider for BaiduNetdiskProvider {
     async fn put_stream(
@@ -437,9 +473,12 @@ impl StorageProvider for BaiduNetdiskProvider {
             .form(&[("async", "0"), ("filelist", filelist.as_str())])
             .send()
             .await.map_err(reqwest::Error::without_url)?;
+        let http_ok = resp.status().is_success();
         let body: serde_json::Value = resp.json().await.map_err(reqwest::Error::without_url)?;
         let errno = body["errno"].as_i64().unwrap_or(-1);
-        if errno != 0 {
+        // A file already removed in Baidu Netdisk counts as deleted, as on the
+        // other backends; otherwise its drawer item could never be removed.
+        if !(http_ok && (errno == 0 || delete_reports_missing(&body))) && !self.is_missing(stored_key, &token).await {
             anyhow::bail!("Baidu delete failed (errno {errno})");
         }
         Ok(())

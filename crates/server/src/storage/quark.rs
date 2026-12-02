@@ -104,6 +104,26 @@ impl QuarkProvider {
             .ok_or_else(|| anyhow::anyhow!("Quark returned empty download list"))
     }
 
+    /// Whether Quark no longer knows `stored_key`: the download lookup succeeds
+    /// but returns an explicit empty list. Any other failure
+    /// (expired cookie, network) is not treated as missing.
+    async fn is_missing(&self, stored_key: &str) -> bool {
+        let Ok(resp) = self
+            .apply_headers(self.http.post(self.endpoint("/1/clouddrive/file/download")))
+            .json(&json!({ "fids": [stored_key] }))
+            .send()
+            .await
+        else {
+            return false;
+        };
+        if !resp.status().is_success() { return false; }
+        let Ok(env) = resp.json::<serde_json::Value>().await else {
+            return false;
+        };
+        env["code"].as_i64() == Some(0) && (env.get("status").is_none() || env["status"].as_i64() == Some(200))
+            && env["data"].as_array().is_some_and(Vec::is_empty)
+    }
+
     pub fn new(
         http: reqwest::Client,
         cookie: String,
@@ -230,9 +250,14 @@ impl StorageProvider for QuarkProvider {
             .send()
             .await?;
 
-        let env: QuarkResp<serde_json::Value> = resp.json().await?;
-        if env.code != 0 {
-            anyhow::bail!("Quark delete failed ({}): {}", env.code, env.message);
+        let http_ok = resp.status().is_success();
+        let env: serde_json::Value = resp.json().await?;
+        // A file already removed in the Quark app counts as deleted, as on the
+        // other backends; otherwise its drawer item could never be removed.
+        let success = http_ok && env["code"].as_i64() == Some(0)
+            && (env.get("status").is_none() || env["status"].as_i64() == Some(200));
+        if !success && !self.is_missing(stored_key).await {
+            anyhow::bail!("Quark delete failed (code {:?})", env["code"].as_i64());
         }
         Ok(())
     }

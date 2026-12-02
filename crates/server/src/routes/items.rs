@@ -630,10 +630,12 @@ pub(super) async fn get_download_plan(
             let provider = state
                 .build_storage_provider(&backend)
                 .map_err(internal_err)?;
+            let content_sha256 = state.db.cloud_sha256(&item.id, backend_id, storage_path).map_err(internal_err)?;
             match provider.resolve_download(storage_path).await {
                 Ok(DownloadResolution::DirectUrl(url)) => {
                     cloud = Some(CloudDownloadInfo {
                         url,
+                        content_sha256,
                         is_direct_url: true,
                         backend_name: backend.name,
                     });
@@ -641,6 +643,7 @@ pub(super) async fn get_download_plan(
                 Ok(DownloadResolution::Stream { .. }) => {
                     cloud = Some(CloudDownloadInfo {
                         url: format!("/api/drawer/items/{}/download", item.id),
+                        content_sha256,
                         is_direct_url: false,
                         backend_name: backend.name,
                     });

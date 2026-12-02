@@ -79,6 +79,7 @@ public struct GoogleSignInStart: Sendable, Equatable {
     public let state: String
     public let pollKey: String
     public let expiresIn: Int
+    public var confirmationCode: String? = nil
 }
 
 public struct AuthResult: Codable, Sendable, Equatable {
@@ -634,6 +635,7 @@ public final class APIClient: @unchecked Sendable {
             let state: String
             let poll_key: String
             let expires_in: Int
+            let confirmation_code: String?
         }
         let decoded = try JSONDecoder().decode(Resp.self, from: data)
         guard let authURL = URL(string: decoded.authorization_url),
@@ -647,7 +649,8 @@ public final class APIClient: @unchecked Sendable {
             url: authURL,
             state: decoded.state,
             pollKey: decoded.poll_key,
-            expiresIn: decoded.expires_in
+            expiresIn: decoded.expires_in,
+            confirmationCode: decoded.confirmation_code
         )
     }
 
@@ -1027,6 +1030,13 @@ public final class APIClient: @unchecked Sendable {
         }
 
         if cancelToken?.isCancelled == true { throw TransferCancelledError() }
+        if let expected = cloud.contentSHA256 {
+            let actual = try await Self.computeSHA256(fileURL: partialURL, cancelToken: cancelToken)
+            guard actual == expected else {
+                throw APIError.message(String(localized: "下载文件校验失败", bundle: Bundle.module))
+            }
+        }
+        if cancelToken?.isCancelled == true { throw TransferCancelledError() }
         // Atomic replacement on the same volume preserves any existing destination on error.
         _ = try fm.replaceItemAt(destURL, withItemAt: partialURL)
         return destURL
@@ -1161,7 +1171,7 @@ public final class APIClient: @unchecked Sendable {
         clientSecret: String,
         folderId: String = "root",
         isDefault: Bool = true
-    ) async throws -> URL {
+    ) async throws -> (url: URL, confirmation: String?) {
         let redirectUri = "\(cleanBase)/api/oauth/google/callback"
         let req = try makeRequest(
             "/api/oauth/google/start",
@@ -1176,7 +1186,7 @@ public final class APIClient: @unchecked Sendable {
             ]
         )
         let data = try await perform(req)
-        struct Resp: Decodable { let auth_url: String }
+        struct Resp: Decodable { let auth_url: String; let confirmation_code: String? }
         let decoded = try JSONDecoder().decode(Resp.self, from: data)
         guard let url = URL(string: decoded.auth_url),
               url.scheme?.lowercased() == "https",
@@ -1185,7 +1195,7 @@ public final class APIClient: @unchecked Sendable {
         else {
             throw APIError.message(String(localized: "服务器返回了无效的 Google 授权地址。", bundle: Bundle.module))
         }
-        return url
+        return (url, decoded.confirmation_code)
     }
 
     // MARK: - WebSocket

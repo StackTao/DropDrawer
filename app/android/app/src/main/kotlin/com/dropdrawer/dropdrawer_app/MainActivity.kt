@@ -414,9 +414,14 @@ class MainActivity : FlutterActivity() {
             FileProvider.getUriForFile(this, authority, file)
         } catch (_: IllegalArgumentException) {
             val outDir = File(cacheDir, "shared_outgoing").apply { mkdirs() }
-            val staged = File(outDir, file.name)
-            file.copyTo(staged, overwrite = true)
-            FileProvider.getUriForFile(this, authority, staged)
+            val staged = reserveImportFile(outDir, file.name)
+            try {
+                file.inputStream().use { input -> staged.outputStream().use { input.copyTo(it) } }
+                FileProvider.getUriForFile(this, authority, staged)
+            } catch (e: Exception) {
+                staged.delete()
+                throw e
+            }
         }
     }
 

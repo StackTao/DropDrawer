@@ -142,14 +142,16 @@ std::string InstallBundle(const std::string& package, GApplication* application)
 
   // GNU tar drops leading "/" and refuses "../" members, so nothing lands
   // outside the staging folder.
-  const gchar* argv[] = {"tar", "--no-same-owner", "-xzf", package.c_str(),
+  const gchar* tar = access("/usr/bin/tar", X_OK) == 0 ? "/usr/bin/tar" : "/bin/tar";
+  gchar path_env[] = "PATH=/usr/bin:/bin";
+  gchar* env[] = {path_env, nullptr};
+  const gchar* argv[] = {tar, "--no-same-owner", "-xzf", package.c_str(),
                          "-C", staging.c_str(), nullptr};
   gint status = 0;
   g_autoptr(GError) error = nullptr;
   const bool unpacked =
-      g_spawn_sync(nullptr, const_cast<gchar**>(argv), nullptr,
-                   static_cast<GSpawnFlags>(G_SPAWN_SEARCH_PATH |
-                                            G_SPAWN_STDOUT_TO_DEV_NULL |
+      g_spawn_sync(nullptr, const_cast<gchar**>(argv), env,
+                   static_cast<GSpawnFlags>(G_SPAWN_STDOUT_TO_DEV_NULL |
                                             G_SPAWN_STDERR_TO_DEV_NULL),
                    nullptr, nullptr, nullptr, nullptr, &status, &error) &&
       WIFEXITED(status) && WEXITSTATUS(status) == 0;

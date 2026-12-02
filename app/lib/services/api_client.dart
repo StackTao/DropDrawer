@@ -255,7 +255,7 @@ class ApiClient {
     return (token!, UserProfile.fromJson(data['user'] as Map<String, dynamic>));
   }
 
-  Future<({String url, String state, String pollKey, int expiresIn})>
+  Future<({String url, String state, String pollKey, int expiresIn, String? confirmationCode})>
       startGoogleSignIn({String? inviteCode}) async {
     final server = Uri.parse(_cleanBase);
     final loopback = const ['localhost', '127.0.0.1', '::1'].contains(
@@ -289,6 +289,7 @@ class ApiClient {
       url: url.toString(),
       state: data['state'] as String,
       pollKey: data['poll_key'] as String,
+      confirmationCode: data['confirmation_code'] as String?,
       expiresIn: data['expires_in'] as int,
     );
   }
@@ -870,6 +871,11 @@ class ApiClient {
       await sink.close();
       sink = null;
       if (cancelToken?.isCancelled ?? false) throw TransferCancelledException();
+      if (cloud.contentSha256 case final expected?) {
+        final actual = await _computeFileSha256Cancellable(partial.path, cancelToken);
+        if (actual != expected) throw FormatException(l10n.cloudChecksumMismatch);
+        if (cancelToken?.isCancelled ?? false) throw TransferCancelledException();
+      }
       // Staging is on the same volume. A failed replacement preserves the destination.
       await partial.rename(destPath);
       return destPath;
@@ -1046,7 +1052,7 @@ class ApiClient {
     return (data['ok'] as bool? ?? false, data['message'] as String? ?? '');
   }
 
-  Future<String> startGoogleOAuth({
+  Future<({String url, String? confirmationCode})> startGoogleOAuth({
     required String name,
     required String clientId,
     required String clientSecret,
@@ -1074,7 +1080,7 @@ class ApiClient {
         url.userInfo.isNotEmpty) {
       throw HttpException(l10n.theServerReturnedAnInvalidGoogle);
     }
-    return url.toString();
+    return (url: url.toString(), confirmationCode: data['confirmation_code'] as String?);
   }
 
   WebSocketChannel connectWebSocket(String deviceId) {

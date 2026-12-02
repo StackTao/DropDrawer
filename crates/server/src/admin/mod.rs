@@ -120,6 +120,23 @@ pub(crate) fn not_found(what: &str) -> ApiError {
 #[derive(Clone, Copy)]
 pub struct TrustProxy(pub bool);
 
+fn trusted_proxy(parts: &Parts) -> bool {
+    parts.extensions.get::<TrustProxy>().is_some_and(|trust| trust.0)
+        && parts.extensions.get::<ConnectInfo<SocketAddr>>()
+            .is_some_and(|peer| crate::policy::is_restricted_ip(peer.0.ip().to_canonical()))
+}
+
+pub(super) struct ProxyHttps(pub bool);
+
+impl<S: Send + Sync> FromRequestParts<S> for ProxyHttps {
+    type Rejection = Infallible;
+
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        Ok(Self(trusted_proxy(parts) && parts.headers.get("x-forwarded-proto")
+            .and_then(|v| v.to_str().ok()).is_some_and(|value| value.eq_ignore_ascii_case("https"))))
+    }
+}
+
 /// Client address for rate limiting and the audit log.
 #[derive(Debug, Clone)]
 pub struct ClientIp(pub String);
@@ -135,8 +152,7 @@ impl<S: Send + Sync> FromRequestParts<S> for ClientIp {
         else {
             return Ok(Self("unknown".to_string()));
         };
-        if parts.extensions.get::<TrustProxy>().is_some_and(|trust| trust.0)
-            && crate::policy::is_restricted_ip(peer)
+        if trusted_proxy(parts)
             && let Some(ip) = forwarded_client_ip(&parts.headers)
         {
             return Ok(Self(ip.to_canonical().to_string()));
@@ -207,6 +223,18 @@ mod tests {
 
     fn ip(pairs: &[(&'static str, &'static str)]) -> Option<String> {
         forwarded_client_ip(&headers(pairs)).map(|ip| ip.to_string())
+    }
+
+    #[tokio::test]
+    async fn secure_cookie_scheme_requires_a_trusted_socket_peer() {
+        use super::{ConnectInfo, FromRequestParts, ProxyHttps, TrustProxy};
+        for (trust, peer, expected) in [(false, "127.0.0.1:443", false), (true, "8.8.8.8:443", false), (true, "127.0.0.1:443", true)] {
+            let (mut parts, _) = axum::http::Request::builder().header("x-forwarded-proto", "https")
+                .body(()).unwrap().into_parts();
+            parts.extensions.insert(TrustProxy(trust));
+            parts.extensions.insert(ConnectInfo(peer.parse::<std::net::SocketAddr>().unwrap()));
+            assert_eq!(ProxyHttps::from_request_parts(&mut parts, &()).await.unwrap().0, expected);
+        }
     }
 
     #[test]

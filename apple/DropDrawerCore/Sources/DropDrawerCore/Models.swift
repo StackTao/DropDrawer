@@ -413,6 +413,7 @@ public struct P2PSourceInfo: Codable, Sendable, Equatable {
 }
 
 public struct CloudDownloadInfo: Codable, Sendable, Equatable {
+    public let contentSHA256: String?
     public let url: String
     public let isDirectUrl: Bool
     public let backendName: String
@@ -421,9 +422,11 @@ public struct CloudDownloadInfo: Codable, Sendable, Equatable {
         case url
         case isDirectUrl = "is_direct_url"
         case backendName = "backend_name"
+        case contentSHA256 = "content_sha256"
     }
 
-    public init(url: String, isDirectUrl: Bool, backendName: String) {
+    public init(url: String, isDirectUrl: Bool, backendName: String, contentSHA256: String? = nil) {
+        self.contentSHA256 = contentSHA256
         self.url = url
         self.isDirectUrl = isDirectUrl
         self.backendName = backendName
@@ -433,6 +436,7 @@ public struct CloudDownloadInfo: Codable, Sendable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         url = try c.decode(String.self, forKey: .url)
         isDirectUrl = try c.decodeIfPresent(Bool.self, forKey: .isDirectUrl) ?? false
+        contentSHA256 = try c.decodeIfPresent(String.self, forKey: .contentSHA256)
         backendName = try c.decodeIfPresent(String.self, forKey: .backendName) ?? "Cloud"
     }
 }

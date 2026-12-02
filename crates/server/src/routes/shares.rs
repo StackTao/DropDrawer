@@ -440,10 +440,13 @@ pub(super) async fn public_share_download(
         .ok_or_else(|| (StatusCode::NOT_FOUND, t!("存储策略不存在", "Storage not found").to_string()))?;
 
     let provider = provider_for(&state, &backend).await?;
-    let resolved = provider.resolve_download(storage_path).await.map_err(|_| {
+    let resolved = provider.resolve_share_download(storage_path).await.map_err(|_| {
         tracing::warn!(backend_id, "public share storage download failed");
         (StatusCode::BAD_GATEWAY, t!("云盘下载暂时不可用", "Storage download is temporarily unavailable").to_string())
     })?;
+    let DownloadResolution::Stream { stream, content_length, content_type } = resolved else {
+        return Err((StatusCode::BAD_GATEWAY, t!("云盘下载暂时不可用", "Storage download is temporarily unavailable").into()));
+    };
     let reserved = match retry_session {
         Some(session) => state.browser_shares.take_fallback(session, &code, &item.id).await,
         None => false,
@@ -458,32 +461,24 @@ pub(super) async fn public_share_download(
         return Err((StatusCode::GONE, t!("该分享链接已达到下载次数上限", "This share link has reached its download limit").to_string()));
     }
 
-    match resolved {
-        DownloadResolution::DirectUrl(url) => Ok(Redirect::temporary(&url).into_response()),
-        DownloadResolution::Stream {
-            stream,
-            content_length,
-            content_type,
-        } => {
-            let mut builder = Response::builder().status(StatusCode::OK);
-            let ct = content_type.unwrap_or_else(|| "application/octet-stream".to_string());
-            builder = builder.header(header::CONTENT_TYPE, ct);
-            if let Some(len) = content_length {
-                builder = builder.header(header::CONTENT_LENGTH, len.to_string());
-            }
-            let encoded_name = urlencoding::encode(&item.name);
-            builder = builder.header(
-                header::CONTENT_DISPOSITION,
-                format!("attachment; filename*=UTF-8''{encoded_name}"),
-            );
-            // Uploaded content never runs as a page of this origin.
-            builder = builder
-                .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
-                .header(header::CONTENT_SECURITY_POLICY, "sandbox");
-            let body = Body::from_stream(stream);
-            builder.body(body).map_err(internal_err)
-        }
+    let mut builder = Response::builder().status(StatusCode::OK);
+    let ct = content_type.unwrap_or_else(|| "application/octet-stream".to_string());
+    builder = builder.header(header::CONTENT_TYPE, ct);
+    if let Some(len) = content_length {
+        builder = builder.header(header::CONTENT_LENGTH, len.to_string());
     }
+    let encoded_name = urlencoding::encode(&item.name);
+    builder = builder.header(
+        header::CONTENT_DISPOSITION,
+        format!("attachment; filename*=UTF-8''{encoded_name}"),
+    );
+    // Uploaded content never runs as a page of this origin.
+    builder = builder
+        .header(header::CACHE_CONTROL, "private, no-store")
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .header(header::CONTENT_SECURITY_POLICY, "sandbox");
+    let body = Body::from_stream(stream);
+    builder.body(body).map_err(internal_err)
 }
 
 pub(super) fn lookup_public_share(

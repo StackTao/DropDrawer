@@ -45,9 +45,16 @@ pub(super) async fn start_google_oauth(
     } else {
         req.folder_id.trim().to_string()
     };
-    state.pending_google_oauth.insert(
+    let confirmation_code = crate::google_login::confirmation_code();
+    let mut attempts = state.pending_google_oauth.lock().await;
+    attempts.retain(|_, a| a.expires_at > Instant::now());
+    if attempts.len() >= 1024 || attempts.values().filter(|a| a.user_id == auth.user_id).count() >= 4 {
+        return Err((StatusCode::TOO_MANY_REQUESTS, t!("授权请求过多，请稍后重试", "Too many authorization requests. Try again later").into()));
+    }
+    attempts.insert(
         nonce.clone(),
         PendingGoogleOAuth {
+            confirmation: confirmation_code.clone(),
             user_id: auth.user_id,
             name: req.name.trim().to_string(),
             client_id: req.client_id.trim().to_string(),
@@ -70,6 +77,7 @@ pub(super) async fn start_google_oauth(
     Ok(Json(serde_json::json!({
         "auth_url": auth_url,
         "state": nonce,
+        "confirmation_code": confirmation_code,
     })))
 }
 
@@ -89,25 +97,39 @@ pub(super) async fn google_oauth_callback(
     State(state): State<Arc<AppState>>,
     Query(query): Query<GoogleOAuthCallbackQuery>,
 ) -> Response {
-    let pending = query.state.and_then(|nonce| {
-        state
-            .pending_google_oauth
-            .remove(&nonce)
-            .map(|(_, pending)| pending)
-    });
+    let nonce = query.state.unwrap_or_default();
+    let mut attempts = state.pending_google_oauth.lock().await;
     if query.error.is_some() {
+        attempts.remove(&nonce);
         return callback_page(StatusCode::BAD_REQUEST, t!("授权已取消或失败", "Authorization was canceled or failed"));
     }
     let Some(code) = query.code else {
         return callback_page(StatusCode::BAD_REQUEST, t!("缺少授权参数", "Missing authorization parameters"));
     };
-    let Some(pending) = pending.filter(|pending| pending.expires_at > Instant::now()) else {
+    if attempts.get(&nonce).is_some_and(|a| a.expires_at > Instant::now()) {
+        return crate::google_login::confirmation_form(&nonce, &code);
+    }
+    attempts.remove(&nonce);
+    callback_page(StatusCode::BAD_REQUEST, t!("授权会话已过期，请回到 DropDrawer 重新发起", "The authorization session has expired. Return to DropDrawer and start again"))
+}
+
+pub(super) async fn confirm(
+    State(state): State<Arc<AppState>>,
+    axum::Form(form): axum::Form<crate::google_login::Confirmation>,
+) -> Response {
+    let pending = state.pending_google_oauth.lock().await.remove(&form.state.to_string());
+    let code = form.code;
+    let Some(pending) = pending.filter(|p| p.expires_at > Instant::now() && p.confirmation == form.confirmation) else {
         return callback_page(
             StatusCode::BAD_REQUEST,
             t!("授权会话已过期，请回到 DropDrawer 重新发起", "The authorization session has expired. Return to DropDrawer and start again"),
         );
     };
 
+    if policy::ensure_backend_kind_allowed(&state.runtime_settings().storage_policy, protocol::StorageBackendKind::GoogleDrive).is_err()
+        || state.db.is_user_disabled_or_missing(&pending.user_id).unwrap_or(true) {
+        return callback_page(StatusCode::FORBIDDEN, t!("授权已取消或失败", "Authorization was canceled or failed"));
+    }
     let response = state
         .http
         .post("https://oauth2.googleapis.com/token")

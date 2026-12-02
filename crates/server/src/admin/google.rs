@@ -231,7 +231,7 @@ pub(crate) async fn callback(
     };
     let mut response = redirect("/admin");
     // The redirect URI is a validated HTTPS origin (or local loopback for development).
-    let cookie = auth::session_cookie(headers, &token);
+    let cookie = auth::session_cookie(flow_cookie_name(provider) == SECURE_FLOW_COOKIE, &token);
     if let Ok(cookie) = cookie.parse() {
         response.headers_mut().append(header::SET_COOKIE, cookie);
     }
@@ -270,7 +270,7 @@ pub(super) async fn finish_totp(
     auth::verify_totp(&state, &account, &ip, &body.code)?;
     attempts.remove(&flow_id);
     let token = auth::complete_login(&state, &account, &ip, Some("google,totp"))?;
-    let mut response = auth::session_response(&headers, token);
+    let mut response = auth::session_response(flow_cookie_name(&provider) == SECURE_FLOW_COOKIE, token);
     if let Ok(cookie) = flow_cookie("", 0, &provider).parse() {
         response.headers_mut().append(header::SET_COOKIE, cookie);
     }

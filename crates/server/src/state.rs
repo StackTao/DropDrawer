@@ -72,6 +72,7 @@ pub const WS_QUEUE_CAPACITY: usize = 4096;
 
 #[derive(Debug, Clone)]
 pub struct PendingGoogleOAuth {
+    pub confirmation: String,
     pub user_id: String,
     pub name: String,
     pub client_id: String,
@@ -106,9 +107,11 @@ pub struct AppState {
     has_custom_email_sender: AtomicBool,
     pub admin_enabled: bool,
     /// Short-lived Google OAuth2 authorization flows keyed by `state` nonce.
-    pub pending_google_oauth: DashMap<String, PendingGoogleOAuth>,
+    pub pending_google_oauth: Mutex<std::collections::HashMap<String, PendingGoogleOAuth>>,
     /// Failed logins per client IP and normalized username.
     pub failed_logins: AttemptLimiter,
+    pub failed_account_logins: AttemptLimiter,
+    pub(crate) password_login_slots: Arc<tokio::sync::Semaphore>,
     /// Public share lookups that found no matching code, per client IP.
     pub failed_share_lookups: AttemptLimiter,
     /// Failed passcode attempts per share code.
@@ -335,7 +338,9 @@ impl AppState {
             email_sender: RwLock::new(Arc::new(SmtpEmailSender)),
             has_custom_email_sender: AtomicBool::new(false),
             admin_enabled,
-            pending_google_oauth: DashMap::new(),
+            pending_google_oauth: Mutex::default(),
+            password_login_slots: Arc::new(tokio::sync::Semaphore::new(4)),
+            failed_account_logins: AttemptLimiter::new(40, Duration::from_secs(15 * 60)),
             failed_logins: AttemptLimiter::new(10, Duration::from_secs(15 * 60)),
             failed_share_lookups: AttemptLimiter::new(60, Duration::from_secs(60)),
             failed_passcodes: AttemptLimiter::new(10, Duration::from_secs(15 * 60)),
@@ -607,6 +612,7 @@ impl AppState {
 
     /// Clears the per-IP login counters of an account (keys are `"{ip}|{name}"`).
     pub(crate) fn reset_login_failures(&self, username: &str, email: Option<&str>) {
+        self.failed_account_logins.reset(&username.trim().to_lowercase());
         for name in std::iter::once(username).chain(email) {
             self.failed_logins
                 .reset_suffix(&format!("|{}", name.trim().to_lowercase()));

@@ -422,11 +422,13 @@ class P2pSourceInfo {
 }
 
 class CloudDownloadInfo {
+  final String? contentSha256;
   final String url;
   final bool isDirectUrl;
   final String backendName;
 
   CloudDownloadInfo({
+    this.contentSha256,
     required this.url,
     required this.isDirectUrl,
     required this.backendName,
@@ -437,6 +439,7 @@ class CloudDownloadInfo {
         url: json['url'] as String,
         isDirectUrl: json['is_direct_url'] as bool? ?? false,
         backendName: json['backend_name'] as String? ?? 'Cloud',
+        contentSha256: json['content_sha256'] as String?,
       );
 }
 

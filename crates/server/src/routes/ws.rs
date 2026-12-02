@@ -168,6 +168,13 @@ pub(super) async fn handle_ws(socket: WebSocket, state: Arc<AppState>, claims: C
                     }
                     state.browser_shares.answer(&session_id, &key, sdp).await;
                 }
+                Ok(WsClientCommand::BrowserShareDelivered { session_id }) => {
+                    let _presence = state.presence_changes.lock().await;
+                    if !is_current() {
+                        break;
+                    }
+                    state.browser_shares.delivered(&session_id, &key).await;
+                }
                 Ok(WsClientCommand::UpdateReadyFiles { files }) => {
                     let _presence = state.presence_changes.lock().await;
                     if !is_current() {

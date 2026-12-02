@@ -26,6 +26,8 @@ struct LoginView: View {
     @State private var configTask: Task<Void, Never>?
     @State private var googleBusy: Bool = false
     @State private var googleTask: Task<Void, Never>?
+    @State private var pendingGoogleStart: GoogleSignInStart?
+    @State private var showGoogleCode = false
     @State private var authCoordinator = WebAuthCoordinator()
 
     private var showPasswordForm: Bool {
@@ -105,6 +107,9 @@ struct LoginView: View {
                             .multilineTextAlignment(.trailing)
                     }
 
+                    if URLComponents(string: serverUrl.trimmingCharacters(in: .whitespacesAndNewlines))?.scheme?.lowercased() == "http" {
+                        Text(String(localized: "HTTP 会明文发送密码和登录令牌。在不可信网络上请使用 HTTPS。")).font(.footnote)
+                    }
                     if showPasswordForm && mode != .resetPassword {
                         LabeledContent(String(localized: "账号")) {
                             TextField(mode == .login ? String(localized: "用户名或已验证邮箱") : String(localized: "输入用户名"), text: $username)
@@ -267,6 +272,19 @@ struct LoginView: View {
                 if serverUrl.isEmpty { serverUrl = store.serverUrl }
                 scheduleFetchConfig(immediate: true)
             }
+            .alert(String(localized: "确认授权"), isPresented: $showGoogleCode, presenting: pendingGoogleStart) { start in
+                Button(String(localized: "继续")) {
+                    googleBusy = true
+                    googleTask = Task {
+                        defer { googleBusy = false }
+                        authCoordinator.start(url: start.url)
+                        await store.completeGoogleSignIn(start: start)
+                    }
+                }
+                Button(String(localized: "取消"), role: .cancel) {}
+            } message: { start in
+                Text(String(localized: "请在浏览器中输入 \(start.confirmationCode ?? "")，授权这台设备。"))
+            }
             .onChange(of: serverUrl) { _ in
                 scheduleFetchConfig(immediate: false)
             }
@@ -410,6 +428,12 @@ struct LoginView: View {
                     server: serverUrl,
                     inviteCode: trimmedInvite.isEmpty ? nil : trimmedInvite
                 )
+                guard !Task.isCancelled else { return }
+                if start.confirmationCode != nil {
+                    pendingGoogleStart = start
+                    showGoogleCode = true
+                    return
+                }
                 authCoordinator.start(url: start.url)
                 await store.completeGoogleSignIn(start: start)
             } catch {

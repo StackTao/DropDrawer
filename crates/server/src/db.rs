@@ -1515,6 +1515,13 @@ impl Database {
         Ok(affected > 0)
     }
 
+    pub(crate) fn cloud_sha256(&self, item_id: &str, backend: &str, path: &str) -> anyhow::Result<Option<String>> {
+        Ok(self.lock_conn().query_row(
+            "SELECT content_sha256 FROM drawer_items WHERE id = ?1 AND storage_backend_id = ?2 AND storage_path = ?3",
+            params![item_id, backend, path], |row| row.get(0),
+        ).optional()?.flatten())
+    }
+
     /// Find an existing cloud-ready storage path for the exact same user,
     /// storage backend, SHA-256 digest, and byte size.
     pub fn find_reusable_cloud_object(

@@ -13,6 +13,8 @@ public struct P2PEvent: Codable, Sendable, Equatable {
     public let savedPath: String?
     public let sendingTo: String?
     public let error: String?
+    /// Server session id of a browser share that sent every byte of its file.
+    public let browserSession: String?
 
     enum CodingKeys: String, CodingKey {
         case transferId = "transfer_id"
@@ -26,6 +28,7 @@ public struct P2PEvent: Codable, Sendable, Equatable {
         case savedPath = "saved_path"
         case sendingTo = "sending_to"
         case error
+        case browserSession = "browser_session"
     }
 
     public init(from decoder: Decoder) throws {
@@ -41,6 +44,7 @@ public struct P2PEvent: Codable, Sendable, Equatable {
         savedPath = try c.decodeIfPresent(String.self, forKey: .savedPath)
         sendingTo = try c.decodeIfPresent(String.self, forKey: .sendingTo)
         error = try c.decodeIfPresent(String.self, forKey: .error)
+        browserSession = try c.decodeIfPresent(String.self, forKey: .browserSession)
     }
 }
 

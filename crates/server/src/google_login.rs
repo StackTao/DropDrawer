@@ -149,6 +149,7 @@ pub(crate) struct GoogleLogin {
 }
 
 struct Attempt {
+    confirmation: String,
     poll_key: String,
     started: Instant,
     proof: Option<Proof>,
@@ -197,6 +198,7 @@ impl GoogleLogin {
 
 #[derive(Serialize)]
 pub(crate) struct StartResponse {
+    confirmation_code: String,
     authorization_url: String,
     state: Uuid,
     poll_key: String,
@@ -269,6 +271,7 @@ pub(crate) async fn start(
     let proof = Proof::new();
     let flow_id = Uuid::new_v4();
     let poll_key = random_secret();
+    let confirmation_code = confirmation_code();
     let authorization_url = proof.authorization_url(&google.config, flow_id);
     let mut attempts = google.attempts.lock().await;
     attempts.retain(|_, attempt| attempt.started.elapsed() < LIFETIME);
@@ -281,6 +284,7 @@ pub(crate) async fn start(
     attempts.insert(
         flow_id,
         Attempt {
+            confirmation: confirmation_code.clone(),
             poll_key: poll_key.clone(),
             started: Instant::now(),
             proof: Some(proof),
@@ -291,6 +295,7 @@ pub(crate) async fn start(
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
         Json(StartResponse {
+            confirmation_code,
             authorization_url: authorization_url.into(),
             state: flow_id,
             poll_key,
@@ -344,6 +349,54 @@ pub(crate) async fn callback(
     if !state.runtime_settings().google.enabled {
         return browser_page(Err(UNAVAILABLE));
     }
+    if let Some(code) = code {
+        let attempts = google.attempts.lock().await;
+        if attempts.get(&flow_id).is_some_and(|a| a.started.elapsed() < LIFETIME && a.proof.is_some()) {
+            return confirmation_form(&flow_id.to_string(), code);
+        }
+        return browser_page(Err(EXPIRED));
+    }
+    finish_app_callback(&state, &google, flow_id, None).await
+}
+
+pub(crate) fn confirmation_code() -> String {
+    format!("{:08}", rand::Rng::gen_range(&mut OsRng, 0..100_000_000u32))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct Confirmation {
+    pub state: Uuid,
+    pub code: String,
+    pub confirmation: String,
+}
+
+pub(crate) fn confirmation_form(state: &str, code: &str) -> Response {
+    let escape = |s: &str| s.replace('&', "&amp;").replace('"', "&quot;")
+        .replace('<', "&lt;").replace('>', "&gt;");
+    let prompt = t!("输入本机 DropDrawer 显示的确认码。如果你没有在本机发起授权，请关闭此页。若应用未显示确认码，请更新后重试。", "Enter the code shown in DropDrawer on this device. Close this page if you did not start this request. If your app did not show a code, update it and try again.");
+    let submit = t!("确认授权", "Confirm authorization");
+    let lang = t!("zh", "en");
+    let page = format!(r#"<!doctype html>
+<html lang="{lang}">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{submit}</title></head>
+<body><form method="post" action="?">
+  <input type="hidden" name="state" value="{}">
+  <input type="hidden" name="code" value="{}">
+  <label>{prompt} <input name="confirmation" inputmode="numeric" pattern="[0-9]{{8}}" required maxlength="8" autocomplete="off"></label>
+  <button>{submit}</button>
+</form></body></html>"#, escape(state), escape(code));
+    ([(header::CACHE_CONTROL, "no-store"), (header::REFERRER_POLICY, "no-referrer"),
+      (header::CONTENT_SECURITY_POLICY, "default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")], Html(page)).into_response()
+}
+
+pub(crate) async fn confirm(State(state): State<Arc<AppState>>, axum::Form(form): axum::Form<Confirmation>) -> Response {
+    let Some(google) = state.google_login().filter(|_| state.runtime_settings().google.enabled) else {
+        return browser_page(Err(UNAVAILABLE));
+    };
+    finish_app_callback(&state, &google, form.state, Some(form)).await
+}
+
+async fn finish_app_callback(state: &AppState, google: &GoogleLogin, flow_id: Uuid, form: Option<Confirmation>) -> Response {
     let taken = google
         .attempts
         .lock()
@@ -352,14 +405,14 @@ pub(crate) async fn callback(
         .filter(|attempt| attempt.started.elapsed() < LIFETIME)
         .and_then(|attempt| {
             let proof = attempt.proof.take()?;
-            Some((proof, attempt.invite_code.clone()))
+            Some((proof, attempt.invite_code.clone(), attempt.confirmation.clone()))
         });
-    let Some((proof, invite_code)) = taken else {
+    let Some((proof, invite_code, confirmation)) = taken else {
         return browser_page(Err(EXPIRED));
     };
-    let result = match query.code.as_deref() {
-        Some(code) if query.error.is_none() => {
-            complete(&state, &google.config, code, &proof, invite_code.as_deref()).await
+    let result = match form {
+        Some(form) if form.confirmation == confirmation => {
+            complete(state, &google.config, &form.code, &proof, invite_code.as_deref()).await
         }
         _ => Err(DENIED),
     };
@@ -682,6 +735,14 @@ mod tests {
                 .contains(start["poll_key"].as_str().unwrap())
         );
 
+        let confirmation = start["confirmation_code"].as_str().unwrap();
+        assert_eq!(confirmation.len(), 8);
+        assert!(!authorization_url.as_str().contains(confirmation));
+        let form = send(&router, "GET", &format!("{CALLBACK_PATH}?state={}&code=fixture", start["state"].as_str().unwrap()), Value::Null).await;
+        let form = String::from_utf8(to_bytes(form.into_body(), 8192).await.unwrap().to_vec()).unwrap();
+        assert!(form.contains("name=\"confirmation\""));
+        assert!(!form.contains(confirmation));
+
         let correct_poll = json!({"state": start["state"], "poll_key": start["poll_key"]});
         let wrong_poll = json!({"state": start["state"], "poll_key": "another-app"});
         let pending = send(
@@ -730,6 +791,18 @@ mod tests {
         );
         let replay = send(&router, "POST", "/api/auth/google/poll", correct_poll).await;
         assert_eq!(replay.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn incorrect_device_confirmation_cannot_issue_a_session() {
+        let router = crate::routes::build_router(test_state());
+        let start = response_json(send(&router, "POST", "/api/auth/google/start", Value::Null).await).await;
+        let form = format!("state={}&code=fixture&confirmation=incorrect", start["state"].as_str().unwrap());
+        let request = Request::post(CALLBACK_PATH).header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(Body::from(form)).unwrap();
+        assert_eq!(router.clone().oneshot(request).await.unwrap().status(), StatusCode::BAD_REQUEST);
+        let poll = json!({"state": start["state"], "poll_key": start["poll_key"]});
+        assert_eq!(send(&router, "POST", "/api/auth/google/poll", poll).await.status(), StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]

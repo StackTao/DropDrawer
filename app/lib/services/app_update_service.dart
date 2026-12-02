@@ -4,6 +4,7 @@ import 'dart:ffi';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:cryptography/cryptography.dart' as signing;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
@@ -184,10 +185,12 @@ class AppUpdateService {
   static final _sha256Digest = RegExp(r'^sha256:([a-f0-9]{64})$');
   static final _safeTag = RegExp(r'^[A-Za-z0-9.+-]+$');
 
+  final String releasePublicKey;
   final http.Client _http;
   final Future<Directory> Function() _tempDir;
 
-  AppUpdateService({http.Client? client, Future<Directory> Function()? tempDir})
+  AppUpdateService({http.Client? client, Future<Directory> Function()? tempDir,
+      this.releasePublicKey = const String.fromEnvironment('DROPDRAWER_UPDATE_PUBLIC_KEY')})
       : _http = client ?? http.Client(),
         _tempDir = tempDir ?? (Platform.isLinux ? getApplicationCacheDirectory : getTemporaryDirectory);
 
@@ -256,6 +259,10 @@ class AppUpdateService {
       for (final name in platform.assetNames) {
         final asset = _findAsset(release.tag, name, release.assets);
         if (asset == null) continue;
+        if (_requiresSignature(name) && (releasePublicKey.isEmpty ||
+            !release.assets.any((a) => a is Map && a['name'] == '$name.sig' && a['size'] == 64))) {
+          continue;
+        }
         final page = Uri.https('github.com', '$_repo/tag/${release.tag}');
         return (
           update: AppUpdate(release.version, page, asset),
@@ -294,6 +301,28 @@ class AppUpdateService {
     return null;
   }
 
+  static bool _requiresSignature(String name) =>
+      name.startsWith('DropDrawer-Windows-') || name.startsWith('DropDrawer-Linux-');
+
+  Future<void> _verifySignature(ReleaseAsset asset) async {
+    if (!_requiresSignature(asset.name)) return;
+    final publicKey = base64.decode(releasePublicKey);
+    if (publicKey.length != 32) throw const UpdateException(UpdateFailure.corrupted);
+    final response = await _openAsset(asset.url.replace(path: '${asset.url.path}.sig'));
+    final signature = <int>[];
+    await for (final chunk in response.stream.timeout(_timeout)) {
+      if (signature.length + chunk.length > 64) throw const UpdateException(UpdateFailure.corrupted);
+      signature.addAll(chunk);
+    }
+    final tag = asset.url.pathSegments.reversed.elementAt(1);
+    final message = utf8.encode('$tag\n${asset.name}\n${asset.sha256Digest}\n');
+    if (signature.length != 64 || !await signing.Ed25519().verify(message, signature: signing.Signature(
+      signature, publicKey: signing.SimplePublicKey(publicKey, type: signing.KeyPairType.ed25519),
+    ))) {
+      throw const UpdateException(UpdateFailure.corrupted);
+    }
+  }
+
   Future<Directory> _cache() async =>
       Directory(p.join((await _tempDir()).path, cacheFolder));
 
@@ -321,6 +350,7 @@ class AppUpdateService {
     final folder = await cache.createTemp('package-');
     final file = File(p.join(folder.path, asset.name));
     try {
+      await _verifySignature(asset);
       final mirror = asset.mirrorUrl;
       if (mirror != null) {
         try {

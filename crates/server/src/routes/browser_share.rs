@@ -86,6 +86,15 @@ impl Sessions {
         }
     }
 
+    /// The source sent the whole file, so the claimed session no longer
+    /// grants a free HTTP fallback.
+    pub(crate) async fn delivered(&self, id: &str, source: &(String, String)) {
+        let mut sessions = self.0.lock().await;
+        if sessions.get(id).is_some_and(|s| &s.source == source && s.claimed) {
+            sessions.remove(id);
+        }
+    }
+
     pub(super) async fn can_fallback(&self, id: &str, code: &str, item: &str) -> bool {
         self.0
             .lock()

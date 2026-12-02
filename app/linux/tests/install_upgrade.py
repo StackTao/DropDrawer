@@ -90,7 +90,8 @@ def check_upgrade(package, driver, root):
 
         def check_data():
             saved = json.loads(prefs.read_text())
-            assert saved["flutter.auth_token"] == "test-only-session"
+            assert "flutter.auth_token" not in saved
+            assert saved["flutter.secure_session_key"].startswith("session-")
             assert json.loads(saved["flutter.local_file_paths"]) == paths
             assert key.read_bytes() == original_key
             for path, content in files.items():

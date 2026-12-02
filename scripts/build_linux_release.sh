@@ -11,7 +11,7 @@
 #       install.sh                          per-user install / --uninstall
 #
 # Needs: Flutter, Rust, and the GTK 3 build packages (on Ubuntu/Debian:
-# clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libx11-dev
+# clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev liblzma-dev libx11-dev
 # libxfixes-dev). The tray icon uses libayatana-appindicator3 at run time
 # when the system has it.
 #
@@ -67,6 +67,7 @@ echo "[2/4] Building Flutter Linux release bundle..."
   cd "$ROOT_DIR/app"
   flutter build linux --release \
     "--dart-define=DROPDRAWER_RELEASE_TAG=$RELEASE_TAG" \
+    "--dart-define=DROPDRAWER_UPDATE_PUBLIC_KEY=${DROPDRAWER_UPDATE_PUBLIC_KEY:-}" \
     "--target-platform=linux-$ARCH"
 )
 BUNDLE="$ROOT_DIR/app/build/linux/$ARCH/release/bundle"

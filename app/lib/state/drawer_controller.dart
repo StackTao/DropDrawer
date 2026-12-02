@@ -15,6 +15,7 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../models/models.dart';
 import '../services/api_client.dart';
+import '../services/session_token_store.dart';
 import '../services/drawer_window_service.dart';
 import '../services/p2p_ffi.dart';
 import 'app_update_controller.dart';
@@ -194,9 +195,9 @@ class DropDrawerController extends ChangeNotifier {
     return AppUpdateController(window: windowService);
   }
 
-  DropDrawerController({SharedPreferences? initialPrefs}) {
+  DropDrawerController({SharedPreferences? initialPrefs, String? initialToken}) {
     if (initialPrefs != null) {
-      _restorePrefsSync(initialPrefs);
+      _restorePrefsSync(initialPrefs, initialToken ?? initialPrefs.getString('auth_token'));
     }
     windowService.onStateChanged = notifyListeners;
     windowService.onSharedPayload = (files, texts) {
@@ -204,10 +205,10 @@ class DropDrawerController extends ChangeNotifier {
     };
   }
 
-  void _restorePrefsSync(SharedPreferences prefs) {
+  void _restorePrefsSync(SharedPreferences prefs, String? restoredToken) {
     _dismissedAnnouncementId = prefs.getString('dismissed_announcement');
     serverUrl = prefs.getString('server_url') ?? serverUrl;
-    token = prefs.getString('auth_token');
+    token = restoredToken;
     // The old unclaimed loopback default is safe to replace. A saved account
     // or session stays bound to its original server.
     if (serverUrl == 'http://127.0.0.1:8080' &&
@@ -235,11 +236,18 @@ class DropDrawerController extends ChangeNotifier {
     if (savedPathsRaw != null) {
       try {
         final decoded = Map<String, dynamic>.from(jsonDecode(savedPathsRaw) as Map);
+        var removedMissingPath = false;
         for (final entry in decoded.entries) {
           final path = entry.value.toString();
           if (File(path).existsSync()) {
             localFilePaths[entry.key] = path;
+          } else {
+            localFilePaths.remove(entry.key);
+            removedMissingPath = true;
           }
+        }
+        if (removedMissingPath) {
+          unawaited(prefs.setString('local_file_paths', jsonEncode(localFilePaths)));
         }
       } catch (_) {}
     }
@@ -441,7 +449,14 @@ class DropDrawerController extends ChangeNotifier {
     _bootstrapping = true;
     unawaited(updates.start());
     final prefs = await SharedPreferences.getInstance();
-    _restorePrefsSync(prefs);
+    try {
+      _restorePrefsSync(prefs, await SessionTokenStore.restore(prefs));
+    } catch (_) {
+      token = null;
+      user = null;
+      _api = null;
+      statusBanner = l10n.sessionStoreLocked;
+    }
 
     if (isLoggedIn) {
       // Transition immediately to DrawerScreen before network/P2P init so the
@@ -480,7 +495,7 @@ class DropDrawerController extends ChangeNotifier {
         } else if (isUnauthorized) {
           statusBanner = l10n.yourSessionHasExpiredSignIn;
           // The server rejected this token; don't keep it on disk.
-          await prefs.remove('auth_token');
+          await SessionTokenStore.clear(prefs);
           token = null;
           user = null;
           _api = null;
@@ -579,7 +594,11 @@ class DropDrawerController extends ChangeNotifier {
       );
     }
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('auth_token', tok);
+    try {
+      await SessionTokenStore.save(prefs, tok);
+    } catch (_) {
+      statusBanner = l10n.sessionOnlyUntilQuit;
+    }
     // Reconnect WS with the newly issued token_version so live sync stays up.
     _closeWs();
     unawaited(_connectWs());
@@ -656,12 +675,16 @@ class DropDrawerController extends ChangeNotifier {
     required bool Function() isCancelled,
     required bool Function() canPoll,
     required void Function() onBrowserOpened,
+    Future<bool> Function(String code)? confirmDevice,
     String? inviteCode,
   }) async {
     final api = ApiClient(baseUrl: url.trim().replaceAll(RegExp(r'/+$'), ''));
     final clock = Stopwatch()..start();
     final attempt = await api.startGoogleSignIn(inviteCode: inviteCode);
     if (isCancelled()) return;
+    if (attempt.confirmationCode case final code?) {
+      if (confirmDevice == null || !await confirmDevice(code) || isCancelled()) return;
+    }
     if (!await windowService.openExternalUrl(attempt.url)) {
       throw HttpException(l10n.couldnTOpenTheBrowser);
     }
@@ -702,23 +725,27 @@ class DropDrawerController extends ChangeNotifier {
     String tok,
     UserProfile profile,
   ) async {
-    serverUrl = api.baseUrl;
-    _api = api;
-    token = tok;
-    user = profile;
-
     final prefs = await SharedPreferences.getInstance();
     deviceId = prefs.getString('device_id.${profile.id}');
     if (deviceId == null &&
-        prefs.getString('server_url') == serverUrl &&
+        prefs.getString('server_url') == api.baseUrl &&
         prefs.getString('user_id') == profile.id) {
       deviceId = prefs.getString('device_id');
     }
     if (deviceId == null) await prefs.remove('device_id');
-    await prefs.setString('server_url', serverUrl);
-    await prefs.setString('auth_token', tok);
+    await SessionTokenStore.clear(prefs);
+    await prefs.setString('server_url', api.baseUrl);
     await prefs.setString('username', profile.username);
     await prefs.setString('user_id', profile.id);
+    try {
+      await SessionTokenStore.save(prefs, tok);
+    } catch (_) {
+      statusBanner = l10n.sessionOnlyUntilQuit;
+    }
+    serverUrl = api.baseUrl;
+    _api = api;
+    token = tok;
+    user = profile;
 
     await _postLoginInit();
     notifyListeners();
@@ -764,7 +791,7 @@ class DropDrawerController extends ChangeNotifier {
     localNodeInfo = null;
 
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove('auth_token');
+    await SessionTokenStore.clear(prefs);
     await prefs.remove('pending_cloud_uploads');
     await windowService.setEdgeDrawerMode(false);
     notifyListeners();
@@ -962,6 +989,7 @@ class DropDrawerController extends ChangeNotifier {
         customRelayUrl: preferredP2pRelayUrl,
       );
       p2pReady = true;
+      final previousCount = localFilePaths.length;
       // Re-register persisted local files so P2P seeding survives app restarts.
       for (final entry in localFilePaths.entries.toList()) {
         if (File(entry.value).existsSync()) {
@@ -972,6 +1000,7 @@ class DropDrawerController extends ChangeNotifier {
           localFilePaths.remove(entry.key);
         }
       }
+      if (localFilePaths.length != previousCount) unawaited(_persistLocalFilePaths());
       _p2pPollTimer?.cancel();
       _p2pPollTimer = Timer.periodic(
         const Duration(milliseconds: 220),
@@ -993,6 +1022,11 @@ class DropDrawerController extends ChangeNotifier {
     var structural = false;
     final changedItems = <String>{};
     for (final ev in events) {
+      final browserSession = ev['browser_session'] as String?;
+      if (browserSession != null) {
+        _reportBrowserShareDelivered(browserSession);
+        continue;
+      }
       final itemId = ev['item_id'] as String;
       final pathKind = ev['path_kind'] as String? ?? 'unknown';
       final channel = switch (pathKind) {
@@ -1144,6 +1178,19 @@ class DropDrawerController extends ChangeNotifier {
       'type': 'browser_share_answer',
       'payload': {'session_id': request['session_id'], 'sdp': answer},
     }));
+  }
+
+  /// A browser visitor received every byte of a shared file over the LAN, so
+  /// the server ends that session's free cloud fallback.
+  void _reportBrowserShareDelivered(String sessionId) {
+    try {
+      _ws?.sink.add(jsonEncode({
+        'type': 'browser_share_delivered',
+        'payload': {'session_id': sessionId},
+      }));
+    } on StateError {
+      // A closed socket leaves the normal fallback available.
+    }
   }
 
   void _publishNodeAddress(WebSocketChannel channel, {bool force = false}) {
@@ -2309,7 +2356,7 @@ class DropDrawerController extends ChangeNotifier {
     return _api!.checkStorageHealth(id);
   }
 
-  Future<String> startGoogleDriveOAuth({
+  Future<({String url, String? confirmationCode})> startGoogleDriveOAuth({
     required String name,
     required String clientId,
     required String clientSecret,

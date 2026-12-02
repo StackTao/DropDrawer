@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:cryptography/cryptography.dart' as signing;
 import 'package:dropdrawer_app/services/app_update_service.dart';
 import 'package:dropdrawer_app/services/drawer_window_service.dart';
 import 'package:dropdrawer_app/state/app_update_controller.dart';
@@ -160,7 +161,7 @@ void main() {
       );
       addTearDown(service.close);
       final from = Version.parse('0.9.0');
-      expect((await service.check(from, UpdatePlatform.windowsX64)).update?.version.toString(), '0.20.0');
+      expect(await service.check(from, UpdatePlatform.windowsX64), (update: null, hasNewerRelease: true));
       expect(
         (await service.check(from, UpdatePlatform.androidArm64)).update?.version.toString(),
         '0.10.0-preview.2',
@@ -170,6 +171,36 @@ void main() {
         await service.check(Version.parse('0.20.0'), UpdatePlatform.macosArm64),
         (update: null, hasNewerRelease: false),
       );
+    });
+
+    test('Windows updater requires a signature for this tag, filename and digest', () async {
+      final pair = await signing.Ed25519().newKeyPair();
+      final key = await pair.extractPublicKey();
+      const tag = 'v0.20.0';
+      const name = 'DropDrawer-Windows-x64-Setup.exe';
+      const body = 'test package';
+      final digest = sha256.convert(utf8.encode(body));
+      final signature = await signing.Ed25519().sign(utf8.encode('$tag\n$name\n$digest\n'), keyPair: pair);
+      var valid = true;
+      final temp = await Directory.systemTemp.createTemp();
+      addTearDown(() => temp.delete(recursive: true));
+      final service = AppUpdateService(
+        releasePublicKey: base64.encode(key.bytes), tempDir: () async => temp,
+        client: MockClient((req) async {
+          if (req.url.host == 'api.github.com') {
+            return http.Response(jsonEncode([_release(tag, [_asset(name, body), {'name': '$name.sig', 'size': 64}])]), 200);
+          }
+          if (req.url.path.endsWith('.sig')) {
+            return http.Response.bytes(valid ? signature.bytes : List.filled(64, 0), 200);
+          }
+          return http.Response(body, 200);
+        }),
+      );
+      addTearDown(service.close);
+      final update = (await service.check(Version.parse('0.10.0'), UpdatePlatform.windowsX64)).update!;
+      expect(await (await service.download(update, onProgress: (_, _) {})).readAsString(), body);
+      valid = false;
+      await expectLater(service.download(update, onProgress: (_, _) {}), throwsA(isA<UpdateException>()));
     });
 
     test('tells offline, rate limited and unavailable apart', () async {

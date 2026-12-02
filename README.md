@@ -151,7 +151,7 @@ Run `./scripts/build_macos_release.sh` to create a DMG, or add `--install` to up
 
 ### Linux
 
-Install the GTK build packages (on Ubuntu or Debian: `sudo apt install clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libx11-dev libxfixes-dev`), then run:
+Install the GTK build packages (on Ubuntu or Debian: `sudo apt install clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev liblzma-dev libx11-dev libxfixes-dev`), then run:
 
 ```bash
 cargo build --release -p p2p-core

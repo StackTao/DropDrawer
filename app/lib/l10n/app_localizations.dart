@@ -134,6 +134,36 @@ abstract class AppLocalizations {
   /// **'关闭公告'**
   String get dismissAnnouncement;
 
+  /// No description provided for @sessionOnlyUntilQuit.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统密钥库不可用，本次登录仅在退出应用前有效。'**
+  String get sessionOnlyUntilQuit;
+
+  /// No description provided for @sessionStoreLocked.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法读取系统密钥库。请解锁密钥库或重新登录。'**
+  String get sessionStoreLocked;
+
+  /// No description provided for @cloudChecksumMismatch.
+  ///
+  /// In zh, this message translates to:
+  /// **'下载文件校验失败'**
+  String get cloudChecksumMismatch;
+
+  /// No description provided for @oauthDeviceCode.
+  ///
+  /// In zh, this message translates to:
+  /// **'请在浏览器中输入 {code}，授权这台设备。'**
+  String oauthDeviceCode(String code);
+
+  /// No description provided for @httpLoginWarning.
+  ///
+  /// In zh, this message translates to:
+  /// **'HTTP 会明文发送密码和登录令牌。在不可信网络上请使用 HTTPS。'**
+  String get httpLoginWarning;
+
   /// No description provided for @cancel.
   ///
   /// In zh, this message translates to:
