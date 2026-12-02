@@ -32,6 +32,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Verify CLI installation, session protection and agent output
+        run: python cli/test_push.py InteractionTest
+
       - name: Set up Flutter
         run: |
           $PSNativeCommandUseErrorActionPreference = $true

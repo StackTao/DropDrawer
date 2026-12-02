@@ -1,11 +1,18 @@
 #!/usr/bin/env python3
 """Install the CLI and its companion Skill for the current user from this checkout."""
 import argparse
+import locale
 import os
 from pathlib import Path
+import shlex
 import shutil
 import sys
 import tempfile
+
+
+def t(zh, en):
+    lang = os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or locale.getlocale()[0] or ""
+    return zh if lang.lower().startswith("zh") else en
 
 
 def install_file(target, data, mode):
@@ -22,6 +29,7 @@ def install_file(target, data, mode):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--uninstall", action="store_true", help=t("移除工具和 Skill，保留登录会话", "Remove CLI and Skill, keeping the saved session"))
     parser.add_argument("--skill-dir", type=Path, help="Agent's skills directory (default: Codex)")
     args = parser.parse_args()
     repo = Path(__file__).resolve().parents[1]
@@ -39,17 +47,59 @@ def main():
         launcher = ('@rem DropDrawer CLI launcher\r\n@echo off\r\n"'
                     + sys.executable.replace("%", "%%") + '" "%~dp0dropdrawer.py" %*\r\n')
         files.append((exe, launcher.encode("mbcs"), 0o755, b"@rem DropDrawer CLI launcher"))
-    for target, _, _, marker in files:
-        if target.is_symlink() or (target.exists() and marker not in target.read_bytes()):
-            sys.exit(f"Another file already uses {target}. Move it before installing.")
-    for target, data, mode, _ in files:
-        install_file(target, data, mode)
-    print(f"CLI: {exe}\nSkill: {files[1][0]}\nRestart your agent to discover the Skill.")
-    if shutil.which("dropdrawer") != str(exe):
-        print(f"Use the CLI's full path or add {bin_dir} to PATH.")
+    changes = []
+    for target, data, mode, marker in files:
+        if target.is_symlink() or (target.exists() and not target.is_file()):
+            sys.exit(t(f"请先移走冲突的路径 {target}", f"Move the conflicting path first: {target}"))
+        old = target.read_bytes() if target.exists() else None
+        if old is not None and marker not in old.replace(b"\r\n", b"\n"):
+            sys.exit(t(f"请先移走同名文件 {target}", f"Move the unrelated file first: {target}"))
+        if args.uninstall and old is not None and old != data:
+            sys.exit(t(f"文件内容与此版本不同，请手动处理 {target}", f"File differs from this checkout; review it manually: {target}"))
+        old_mode = target.stat().st_mode & 0o777 if old is not None else None
+        if args.uninstall:
+            changed = old is not None
+        else:
+            changed = old != data or (not windows and old_mode != mode)
+        if changed:
+            changes.append((target, data, mode, old, old_mode))
+    applied = []
+    try:
+        for target, data, mode, old, old_mode in changes:
+            if args.uninstall:
+                target.unlink()
+            else:
+                install_file(target, data, mode)
+            applied.append((target, old, old_mode))
+    except OSError:
+        for target, old, old_mode in reversed(applied):
+            if old is None:
+                target.unlink(missing_ok=True)
+            else:
+                install_file(target, old, old_mode)
+        raise
+    if args.uninstall:
+        print(t("CLI 和 Skill 已移除。", "CLI and Skill removed."))
+        return
+    print(f"CLI: {exe}\nSkill: {files[1][0]}")
+    on_path = shutil.which("dropdrawer")
+    if on_path and os.path.samefile(on_path, exe):
+        command = "dropdrawer"
+    elif windows:
+        command = "& '" + str(exe).replace("'", "''") + "'"
+    else:
+        command = shlex.quote(str(exe))
+    print(t("在终端登录，然后重启 AI 工具以加载 Skill：", "Sign in, then restart your agent to load the Skill:"))
+    print(f"  {command} login\n  {command} status")
+    if command != "dropdrawer":
+        print(t(f"要直接使用 dropdrawer 命令，请将 {bin_dir} 放在 PATH 前面。",
+                f"To use the short command, put {bin_dir} first in PATH."))
 
 
 if __name__ == "__main__":
     if sys.version_info < (3, 9):
         sys.exit("DropDrawer CLI requires Python 3.9 or later.")
-    main()
+    try:
+        main()
+    except OSError as exc:
+        sys.exit(str(exc))

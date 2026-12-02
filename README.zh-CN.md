@@ -127,6 +127,14 @@ dropdrawer push --json -- "./build/My App.apk"
 
 登录由用户在终端完成。Google 账号可用 `login --google`；自托管可用 `login --server https://drop.example.com`。登录后告诉 AI「把 build/My App.apk 发到我的抽屉」即可。CLI 会临时复制指定文件，通过服务端上传到账号默认存储，在确认云端下载计划与 SHA-256 后返回文件名、大小和条目 ID。手机和其他电脑用同一账号即可在条目有效期内下载，发送端可以退出。重复推送同名同内容时会复用本 CLI 设备的现有条目。网络中断后可重试原命令；放弃重试时可在抽屉里移出未完成的条目。
 
+裸运行 `dropdrawer` 可查看快速用法。登录时会先显示目标服务器，并按服务器实际启用的方式提供密码或 Google 登录。远程终端可用 `login --google --no-browser`。重新登录会沿用上次服务器；换服务器时请显式指定 `--server`。
+
+`dropdrawer status` 会向服务器核实当前账号、设备会话和上传权限。交互终端上的 `push` 会显示准备文件、上传进度和云端确认。若上传响应丢失，CLI 会先查询同一条目，再决定是否重传，最多自动重试一次。
+
+脚本可使用 `status --json` 和 `push --json`。成功时 stdout 输出 JSON；执行失败时 stderr 输出包含 `error.code`、`message` 和 `retryable` 的 JSON，stdout 留空。退出码 4 表示需要登录，130 表示已取消。回执包含 `already_available` 和服务端提供的有效期 `expires_at`。
+
+重复执行安装命令可更新 CLI 和 Skill。要移除本版本的安装文件，运行 `python3 scripts/install_cli.py --uninstall`；自定义 Skill 目录时带上原来的 `--skill-dir`。如需清除登录会话，请先运行 `dropdrawer logout`。
+
 `dropdrawer logout` 清除本地登录令牌。macOS/Linux 的会话文件仅当前用户可读写，Windows 使用当前用户的 DPAPI 保护令牌。
 
 ## 自托管服务端

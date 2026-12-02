@@ -30,6 +30,11 @@ jobs:
       - name: Run Rust workspace tests
         run: cargo test --workspace --locked
 
+      - name: Verify CLI installation and private drawer delivery
+        run: |
+          cargo build --locked --bin dropdrawer-server
+          python3 cli/test_push.py
+
   docker:
     runs-on: ubuntu-latest
     timeout-minutes: 30

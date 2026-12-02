@@ -1,5 +1,7 @@
 """Run with python3 cli/test_push.py after cargo build --bin dropdrawer-server."""
 import argparse
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
@@ -16,6 +18,79 @@ from urllib import error, request
 import dropdrawer as cli
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+class InteractionTest(unittest.TestCase):
+    def test_install_status_and_safe_uninstall(self):
+        with tempfile.TemporaryDirectory(prefix="drawer cli ") as tmp:
+            root = Path(tmp)
+            env = dict(os.environ, HOME=tmp, USERPROFILE=tmp, LOCALAPPDATA=tmp,
+                       XDG_CONFIG_HOME=tmp, CODEX_HOME=str(root / "codex"))
+            installer = [sys.executable, str(ROOT / "scripts/install_cli.py")]
+            exe = root / ("DropDrawerCLI/bin/dropdrawer.cmd" if os.name == "nt" else ".local/bin/dropdrawer")
+            subprocess.run(installer, env=env, check=True, capture_output=True)
+            help_text = subprocess.check_output([str(exe)], env=env)
+            self.assertIn(b"dropdrawer push", help_text)
+            result = subprocess.run([str(exe), "status", "--json"], env=env, capture_output=True)
+            self.assertEqual((result.returncode, result.stdout), (4, b""))
+            self.assertEqual(json.loads(result.stderr)["error"]["code"], "auth_required")
+            skill = root / "codex/skills/dropdrawer-push/SKILL.md"
+            skill.write_text("locally edited skill")
+            conflict = subprocess.run(installer + ["--uninstall"], env=env, capture_output=True)
+            self.assertNotEqual(conflict.returncode, 0)
+            self.assertTrue(exe.is_file())
+            self.assertEqual(skill.read_text(), "locally edited skill")
+
+    def test_google_prompt_follows_saved_server_and_keeps_browser_optional(self):
+        base = "https://example.test"
+        args = argparse.Namespace(server=None, username=None, google=False, no_browser=True)
+        replies = [
+            {"password_login_enabled": True, "providers": [{"id": "google", "enabled": True}]},
+            {"authorization_url": "https://accounts.google.com/login", "confirmation_code": "12345678",
+             "expires_in": 60, "state": "state", "poll_key": "fixture-poll-key"},
+            None, {"token": "fixture-token", "user": {"id": "u", "username": "tester"}},
+            {"id": "device"},
+        ]
+        output = io.StringIO()
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(patch.object(cli, "read_session", return_value={"server": base}))
+            save = stack.enter_context(patch.object(cli, "save_session"))
+            call = stack.enter_context(patch.object(cli, "api", side_effect=replies))
+            stack.enter_context(patch("sys.stdin.isatty", return_value=True))
+            stack.enter_context(patch("builtins.input", side_effect=["invalid", "2"]))
+            stack.enter_context(patch("time.sleep"))
+            browser = stack.enter_context(patch("webbrowser.open"))
+            stack.enter_context(contextlib.redirect_stderr(output))
+            stack.enter_context(contextlib.redirect_stdout(output))
+            cli.login(args)
+        self.assertTrue(all(c.args[0] == base for c in call.call_args_list))
+        self.assertIn("12345678", output.getvalue())
+        self.assertNotIn("fixture-poll-key", output.getvalue())
+        self.assertNotIn("fixture-token", output.getvalue())
+        browser.assert_not_called()
+        saved = save.call_args.args[0]
+        if os.name == "nt":
+            self.assertNotEqual(saved["token"], "fixture-token")
+            self.assertEqual(cli.windows_token(saved["token"], protect=False), "fixture-token")
+
+    def test_progress_and_quiet_machine_output(self):
+        for interactive in (True, False):
+            output = io.StringIO()
+            with contextlib.redirect_stderr(output):
+                data = b"".join(cli.chunks(io.BytesIO(b"abc"), 3, "Uploading", interactive))
+            self.assertEqual(data, b"abc")
+            if interactive:
+                self.assertIn("100%", output.getvalue())
+            else:
+                self.assertEqual(output.getvalue(), "")
+
+    def test_tls_failure_is_not_retried(self):
+        import ssl
+        with patch.object(cli.HTTP, "open", side_effect=error.URLError(ssl.SSLError("test"))):
+            with self.assertRaises(cli.Failure) as result:
+                cli.api("https://example.test", "GET", "/health")
+        self.assertEqual(result.exception.code, "tls_error")
+        self.assertFalse(result.exception.retryable)
 
 
 class PushTest(unittest.TestCase):
@@ -45,7 +120,9 @@ class PushTest(unittest.TestCase):
                 try:
                     cli.api(server, "GET", "/health")
                     break
-                except OSError:
+                except cli.Failure as exc:
+                    if not exc.retryable:
+                        raise
                     time.sleep(.05)
             else:
                 self.fail("Timed out waiting for test server")
@@ -67,6 +144,9 @@ class PushTest(unittest.TestCase):
         cli.api(server, "POST", "/api/auth/register", payload=account)
         with patch("sys.stdin.isatty", return_value=True), patch("getpass.getpass", return_value=password):
             cli.login(argparse.Namespace(server=server, username=account["username"], google=False))
+        status = json.loads(subprocess.check_output([str(exe), "status", "--json"]))
+        self.assertEqual((status["username"], status["server"], status["cloud_upload_enabled"]),
+                         (account["username"], server, True))
         phone_token = cli.api(server, "POST", "/api/auth/login", payload=account)["token"]
         phone = cli.api(server, "POST", "/api/devices", token=phone_token, payload={"name": "Test phone", "platform": "ios"})
         path = work / "-测试 build.apk"
@@ -74,18 +154,23 @@ class PushTest(unittest.TestCase):
         path.write_bytes(payload)
         command = [str(exe), "push", "--json", "--", str(path)]
         # A committed upload whose HTTP reply was lost must be safe to repeat.
-        api = cli.api
-        def lose_upload_reply(server, method, endpoint, **kwargs):
-            result = api(server, method, endpoint, **kwargs)
-            if method == "PUT":
-                raise ConnectionResetError("lost upload response")
-            return result
-        with patch.object(cli, "api", side_effect=lose_upload_reply):
-            with self.assertRaises(ConnectionResetError):
-                cli.push(argparse.Namespace(file=path, json=True))
-        first = json.loads(subprocess.check_output(command, cwd=work))
-        again = json.loads(subprocess.check_output(command, cwd=work))
-        self.assertEqual(first, again)
+        send_request = cli.HTTP.open
+        writes = []
+        def lose_upload_reply(req, **kwargs):
+            response = send_request(req, **kwargs)
+            if req.method == "PUT":
+                writes.append(req.full_url)
+                response.close()
+                raise error.URLError(ConnectionResetError("lost upload response"))
+            return response
+        stdout = io.StringIO()
+        with patch.object(cli.HTTP, "open", side_effect=lose_upload_reply), contextlib.redirect_stdout(stdout):
+            cli.push(argparse.Namespace(file=path, json=True))
+        self.assertEqual(len(writes), 1)
+        first = json.loads(stdout.getvalue())
+        again = json.loads(subprocess.check_output(command, cwd=work, env=dict(os.environ, PYTHONIOENCODING="ascii")))
+        self.assertEqual(first["item_id"], again["item_id"])
+        self.assertTrue(again["already_available"])
         self.assertTrue(first["cloud_ready"])
         self.assertEqual(first["size"], len(payload))
         self.assertEqual(first["name"], path.name)
@@ -105,8 +190,13 @@ class PushTest(unittest.TestCase):
         self.assertEqual(empty["size"], 0)
         subprocess.run([str(exe), "logout"], check=True, stdout=subprocess.DEVNULL)
         failed = subprocess.run(command, capture_output=True)
-        self.assertNotEqual(failed.returncode, 0)
+        self.assertEqual(failed.returncode, 4)
+        self.assertEqual(json.loads(failed.stderr)["error"]["code"], "auth_required")
         self.assertEqual(failed.stdout, b"")
+        self.assertEqual(cli.read_session()["server"], server)
+        subprocess.run(installer + ["--uninstall"], check=True)
+        self.assertFalse(exe.exists())
+        self.assertFalse((work / "codex/skills/dropdrawer-push/SKILL.md").exists())
 
 
 if __name__ == "__main__":

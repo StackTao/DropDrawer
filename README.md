@@ -121,6 +121,14 @@ dropdrawer push --json -- "./build/My App.apk"
 
 Sign in interactively. Use `login --google` for Google or `login --server https://drop.example.com` for self-hosting. The CLI snapshots the specified file and uploads it through the server to the account’s default storage. A successful receipt confirms a cloud download plan with the matching SHA-256. Other devices signed in to the same account can download it until the item expires, even after the CLI exits. Retrying the same name and content on the same CLI device reuses its existing item. If you abandon a failed upload, you can remove its pending item in the drawer.
 
+Run `dropdrawer` for quick-start examples. Login shows the destination server and offers the sign-in methods it enables. Use `login --google --no-browser` on remote terminals. Signing in again reuses the previous server unless you pass `--server`.
+
+`dropdrawer status` checks the current account, device session, and upload access with the server. Interactive pushes show file preparation, upload progress and cloud verification. If an upload response is lost, the CLI checks the same item before retransmitting and retries at most once.
+
+For scripts, use `status --json` or `push --json`. Success writes JSON to stdout. Runtime errors write `error.code`, `message` and `retryable` to stderr and leave stdout empty. Exit code 4 requests sign-in and 130 indicates cancellation. Receipts include `already_available` and the server’s `expires_at`.
+
+Run the installer again to upgrade, or run `python3 scripts/install_cli.py --uninstall` to remove the installed files from this version. Pass the original `--skill-dir` for custom installations. To clear the session, log out before uninstalling.
+
 `dropdrawer logout` clears the local session token. The session file is owner-only on macOS/Linux. Windows protects the token with the current user's DPAPI.
 
 ## Self-host the server

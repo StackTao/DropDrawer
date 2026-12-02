@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Upload an explicit local file to a DropDrawer account."""
 import argparse
+from datetime import datetime
+import errno
 import getpass
 import hashlib
 import http.client
@@ -20,6 +22,7 @@ import tempfile
 import time
 from urllib import error, parse, request
 import uuid
+import webbrowser
 
 VERSION = "0.1.21"
 DEFAULT_SERVER = "https://drop.stacktao.cn"
@@ -31,7 +34,10 @@ def t(zh, en):
 
 
 class Failure(Exception):
-    pass
+    def __init__(self, message, code="failed", *, retryable=False):
+        super().__init__(message)
+        self.code = code
+        self.retryable = retryable
 
 
 def server_url(value):
@@ -61,7 +67,7 @@ HTTP = http_client()
 
 
 def api(server, method, path, *, token=None, payload=None, stream=None, headers=None):
-    h = {"Accept": "application/json", "Accept-Language": "en", **(headers or {})}
+    h = {"Accept": "application/json", "Accept-Language": t("zh", "en"), **(headers or {})}
     body = stream
     if token:
         h["Authorization"] = "Bearer " + token
@@ -73,10 +79,29 @@ def api(server, method, path, *, token=None, payload=None, stream=None, headers=
         with HTTP.open(req, timeout=180) as res:
             return json.load(res)
     except error.HTTPError as exc:
-        if exc.code == 401:
-            raise Failure(t("会话已失效或凭据未通过验证，请运行 dropdrawer login。", "Session expired or credentials rejected. Run dropdrawer login.")) from None
-        # Storage errors may include provider URLs. Keep credentials out of agent logs.
-        raise Failure(f"{method} {path.split('?')[0]} returned HTTP {exc.code}: {exc.reason}") from None
+        status = exc.code
+        exc.close()
+        if status == 401:
+            if path == "/api/auth/login":
+                raise Failure(t("用户名或密码不正确，请重新登录。", "Username or password was rejected. Try signing in again."), "auth_required") from None
+            raise Failure(t("登录信息无效，请运行 dropdrawer login。", "Credentials rejected. Run dropdrawer login."), "auth_required") from None
+        if status == 403:
+            raise Failure(t("账号或存储策略禁止此操作。", "Your account or storage policy forbids this operation."), "forbidden") from None
+        if status == 413:
+            raise Failure(t("文件超过服务端大小限制。", "File exceeds the server size limit."), "too_large") from None
+        if status == 426:
+            raise Failure(t("服务器要求更新版本，请更新 CLI 后重试。", "This server requires a newer CLI. Update and retry."), "upgrade_required") from None
+        if status == 429:
+            raise Failure(t("请求过于频繁，请稍后再试。", "Rate limited. Try again later."), "rate_limited") from None
+        raise Failure(f"{method} {path.split('?')[0]}: HTTP {status}", "http_error",
+                      retryable=status in (408, 502, 503, 504)) from None
+    except (error.URLError, TimeoutError, ConnectionError, http.client.IncompleteRead) as exc:
+        cause = getattr(exc, "reason", exc)
+        if isinstance(cause, ssl.SSLError):
+            raise Failure(t("TLS 连接失败，请检查服务器证书和本机信任设置。",
+                            "TLS failed. Check the server certificate and local trust settings."), "tls_error") from None
+        raise Failure(t("连接中断，请检查网络和服务器地址。", "Connection failed. Check the network and server address."),
+                      "network_error", retryable=True) from None
 
 
 def session_path():
@@ -107,7 +132,19 @@ def read_session():
         with path.open(encoding="utf-8") as f:
             if os.name != "nt" and os.fstat(f.fileno()).st_mode & 0o077:
                 raise Failure(t(f"会话文件权限过宽，请将 {path} 设为 600。", f"Session permissions are too broad. Run chmod 600 on {path}."))
-            return json.load(f)
+            try:
+                session = json.load(f)
+                if not isinstance(session, dict):
+                    raise ValueError
+                uuid.UUID(session["installation"])
+                if "token" in session:
+                    if not isinstance(session["token"], str) or not isinstance(session["server"], str):
+                        raise ValueError
+                    uuid.UUID(session["device"])
+                return session
+            except (ValueError, AttributeError, KeyError, TypeError):
+                raise Failure(t(f"会话文件损坏。请移走 {path} 后重新登录。",
+                                f"Invalid session file. Move {path} aside, then run dropdrawer login."), "invalid_session") from None
     except FileNotFoundError:
         return {}
 
@@ -125,16 +162,37 @@ def save_session(session):
 
 
 def login(args):
-    server = server_url(args.server)
     if not sys.stdin.isatty():
-        raise Failure(t("请在自己的交互式终端中运行登录命令。", "Run login in your own interactive terminal."))
-    if args.google:
+        raise Failure(t("请在自己的交互式终端中运行登录命令。", "Run login in your own interactive terminal."), "auth_required")
+    session = read_session()
+    server = server_url(args.server or session.get("server") or DEFAULT_SERVER)
+    print(t(f"登录服务器：{server}", f"Signing in to {server}"), file=sys.stderr)
+    methods = api(server, "GET", "/api/auth/config")
+    google = any(p["id"] == "google" and p["enabled"] for p in methods["providers"])
+    password = methods["password_login_enabled"]
+    use_google = args.google or (not password and not args.username)
+    if google and password and not args.google and not args.username:
+        while True:
+            choice = input(t("登录方式 [1 密码 / 2 Google]（默认 1）：",
+                             "Sign-in method [1 password / 2 Google] (default 1): ")).strip() or "1"
+            if choice in ("1", "2"):
+                break
+            print(t("请选择 1 或 2。", "Choose 1 or 2."), file=sys.stderr)
+        use_google = choice == "2"
+    if (use_google and not google) or (not use_google and not password):
+        raise Failure(t("服务器未启用此登录方式。", "The server has not enabled this sign-in method."), "method_unavailable")
+    if use_google:
         start = api(server, "POST", "/api/auth/google/start", payload={})
         url = parse.urlsplit(start["authorization_url"])
         if url.scheme != "https" or url.netloc != "accounts.google.com" or not re.fullmatch(r"[0-9]{8}", start["confirmation_code"]):
             raise Failure(t("服务端返回的 Google 登录信息无效。", "Server returned an invalid Google sign-in prompt."))
         print(t(f'请打开 {url.geturl()}\n确认码：{start["confirmation_code"]}',
                 f'Open {url.geturl()}\nConfirmation code: {start["confirmation_code"]}'), file=sys.stderr)
+        if not args.no_browser:
+            try:
+                webbrowser.open(url.geturl())
+            except (OSError, webbrowser.Error):
+                pass  # The terminal also shows the URL for headless sessions.
         until = time.monotonic() + start["expires_in"]
         while time.monotonic() < until:
             time.sleep(2)
@@ -148,7 +206,6 @@ def login(args):
         username = args.username or input(t("用户名：", "Username: ")).strip()
         auth = api(server, "POST", "/api/auth/login",
                    payload={"username": username, "password": getpass.getpass(t("密码：", "Password: "))})
-    session = read_session()
     installation = session.get("installation") or str(uuid.uuid4())
     user = auth["user"]
     device_id = str(uuid.uuid5(uuid.UUID(installation), server + "/" + user["id"]))
@@ -163,26 +220,93 @@ def login(args):
     print(t(f'已登录 {server}，账号 {user["username"]}。', f'Signed in as {user["username"]} on {server}.'))
 
 
-def push(args):
+def active_session():
     session = read_session()
     if not session.get("token"):
-        raise Failure(t("请先运行 dropdrawer login 登录。", "Sign in first with dropdrawer login."))
-    server = server_url(session["server"])
+        raise Failure(t("请先运行 dropdrawer login 登录。", "Sign in first with dropdrawer login."), "auth_required")
     token = windows_token(session["token"], protect=False) if os.name == "nt" else session["token"]
-    device = session["device"]
+    return server_url(session["server"]), token, session["device"]
+
+
+def device_config(server, token, device):
+    return api(server, "GET", "/api/client/config?" + parse.urlencode({"device_id": device}), token=token)
+
+
+def status(args):
+    server, token, device = active_session()
+    user = api(server, "GET", "/api/auth/me", token=token)
+    enabled = device_config(server, token, device)["features"]["cloud_upload_enabled"]
+    info = {"server": server, "username": user["username"], "device_id": device, "cloud_upload_enabled": enabled}
+    if args.json:
+        print(json.dumps(info))
+    else:
+        print(f'{user["username"]} @ {server}')
+        print(t("云端投递已启用", "Cloud uploads enabled") if enabled else t("云端投递已禁用", "Cloud uploads disabled"))
+
+
+def chunks(file, size, label, interactive):
+    done = 0
+    next_update = 0
+    if interactive:
+        print(label, end="", file=sys.stderr, flush=True)
+    try:
+        while chunk := file.read(1024 * 1024):
+            yield chunk
+            done += len(chunk)
+            now = time.monotonic()
+            if interactive and (now >= next_update or done == size):
+                print(f"\r{label} {done / max(size, 1):.0%}  {done / 1048576:.1f} / {size / 1048576:.1f} MiB",
+                      end="", file=sys.stderr, flush=True)
+                next_update = now + 0.3
+    finally:
+        if interactive:
+            print(file=sys.stderr)
+
+
+def deliver_snapshot(server, token, snapshot, payload, key, sha, interactive):
+    size = payload["size"]
+    # Reconcile the same item before retransmitting after a lost reply.
+    item = api(server, "POST", "/api/drawer/items", token=token,
+               headers={"Idempotency-Key": key}, payload=payload)
+    item_id = str(uuid.UUID(item["id"]))
+    base = "/api/drawer/items/" + item_id
+    already_available = item["cloud_ready"]
+    if not already_available:
+        snapshot.seek(0)
+        body = chunks(snapshot, size, t("上传", "Uploading"), interactive)
+        try:
+            item = api(server, "PUT", base + "/upload", token=token, stream=body,
+                       headers={"Content-Type": "application/octet-stream", "Content-Length": str(size)})
+        finally:
+            body.close()
+    if interactive:
+        print(t("正在确认云端副本…", "Verifying cloud copy…"), file=sys.stderr)
+    plan = api(server, "GET", base + "/download-plan", token=token)
+    cloud = plan.get("cloud") or {}
+    if not (item["id"] == item_id and item["cloud_ready"] and item["size"] == size
+            and plan["item_id"] == item_id and cloud.get("url") and cloud.get("content_sha256") == sha):
+        raise Failure(t(f"无法确认条目 {item_id} 的可下载副本及 SHA-256。",
+                        f"Could not confirm a downloadable copy with matching SHA-256 for {item_id}."), "unverified")
+    return {"item_id": item_id, "name": payload["name"], "size": size, "sha256": sha,
+            "cloud_ready": True, "already_available": already_available, "expires_at": item.get("expires_at")}
+
+
+def push(args):
+    server, token, device = active_session()
     path = Path(args.file)
     if not path.is_file():
-        raise Failure(t(f"请选择一个普通文件：{path}", f"Expected one regular file: {path}"))
-    config = api(server, "GET", "/api/client/config?" + parse.urlencode({"device_id": device}), token=token)
+        raise Failure(t(f"请选择一个普通文件：{path}", f"Expected one regular file: {path}"), "invalid_file")
+    config = device_config(server, token, device)
     if not config["features"]["cloud_upload_enabled"]:
-        raise Failure(t("当前账号未启用云端上传。", "Cloud upload is disabled for this account."))
+        raise Failure(t("当前账号未启用云端上传。", "Cloud upload is disabled for this account."), "forbidden")
+    interactive = not args.json and sys.stderr.isatty()
     # Capture exactly the bytes hashed, even if a build replaces its output during upload.
     with path.open("rb") as src, tempfile.TemporaryFile() as snapshot:
         before = os.fstat(src.fileno())
         if not stat.S_ISREG(before.st_mode):
             raise Failure(t("请选择普通文件。", "Expected a regular file."))
         digest = hashlib.sha256()
-        while chunk := src.read(1024 * 1024):
+        for chunk in chunks(src, before.st_size, t("准备文件", "Preparing file"), interactive):
             digest.update(chunk)
             snapshot.write(chunk)
         size = snapshot.tell()
@@ -190,55 +314,92 @@ def push(args):
             raise Failure(t("读取期间文件发生变化，请在构建结束后重试。", "File changed during reading. Retry after the build finishes."))
         sha = digest.hexdigest()
         key = hashlib.sha256(path.name.encode() + b"\0" + digest.digest()).hexdigest()
-        item = api(server, "POST", "/api/drawer/items", token=token, headers={"Idempotency-Key": key},
-                   payload={"device_id": device, "kind": "file", "name": path.name, "size": size,
-                            "transfer_mode": "cloud_cached", "mime_type": mimetypes.guess_type(path.name)[0]})
-        item_id = str(uuid.UUID(item["id"]))
-        base = "/api/drawer/items/" + item_id
-        if not item["cloud_ready"]:
-            snapshot.seek(0)
-            item = api(server, "PUT", base + "/upload", token=token, stream=snapshot,
-                       headers={"Content-Type": "application/octet-stream", "Content-Length": str(size)})
-    plan = api(server, "GET", base + "/download-plan", token=token)
-    cloud = plan.get("cloud") or {}
-    if not (item["id"] == item_id and item["cloud_ready"] and item["size"] == size
-            and plan["item_id"] == item_id and cloud.get("url") and cloud.get("content_sha256") == sha):
-        raise Failure(t(f"无法确认条目 {item_id} 的可下载副本及 SHA-256。",
-                        f"Could not confirm a downloadable copy with matching SHA-256 for {item_id}."))
-    receipt = {"item_id": item_id, "name": path.name, "size": size, "sha256": sha, "cloud_ready": True}
-    print(json.dumps(receipt, ensure_ascii=False) if args.json else t(f"抽屉文件可下载：{path.name}（{size} 字节），{item_id}",
-          f"Ready in your drawer: {path.name} ({size} bytes), {item_id}"))
+        payload = {"device_id": device, "kind": "file", "name": path.name, "size": size,
+                   "transfer_mode": "cloud_cached", "mime_type": mimetypes.guess_type(path.name)[0]}
+        for attempt in range(2):
+            try:
+                receipt = deliver_snapshot(server, token, snapshot, payload, key, sha, interactive)
+                break
+            except Failure as exc:
+                if attempt or not exc.retryable:
+                    raise
+                if interactive:
+                    print(t("连接暂时失败，正在重试同一条目…", "Temporary failure. Retrying the same item…"), file=sys.stderr)
+                time.sleep(1)
+    if args.json:
+        print(json.dumps(receipt))
+    else:
+        label = (t("抽屉中已有可下载副本", "Already available in your drawer") if receipt["already_available"]
+                 else t("已推送到你的抽屉", "Ready in your drawer"))
+        print(f"{label}: {path.name} ({size:,} bytes)")
+        print(t("同一账号的手机或电脑现在可以下载。", "Download it on any device signed in to this account."))
+        if receipt["expires_at"]:
+            expires = receipt["expires_at"]
+            # Older Python versions accept fewer fractional digits than Chrono emits.
+            try:
+                iso = re.sub(r"\.\d+(?=Z|[+-]\d\d:\d\d$)", "", expires)
+                expires = datetime.fromisoformat(iso.replace("Z", "+00:00")).astimezone().strftime("%Y-%m-%d %H:%M %Z")
+            except ValueError:
+                pass
+            print(t("有效期至", "Expires") + " " + expires)
 
 
 def main():
-    parser = argparse.ArgumentParser(prog="dropdrawer", description=t("推送指定文件到自己的 DropDrawer 抽屉。", __doc__))
+    parser = argparse.ArgumentParser(prog="dropdrawer", description=t("推送指定文件到自己的 DropDrawer 抽屉。", __doc__),
+                                     formatter_class=argparse.RawDescriptionHelpFormatter,
+                                     epilog='dropdrawer login\ndropdrawer status\ndropdrawer push -- "./build/My App.apk"')
     parser.add_argument("--version", action="version", version="%(prog)s " + VERSION)
-    commands = parser.add_subparsers(dest="command", required=True)
+    commands = parser.add_subparsers(dest="command")
     signin = commands.add_parser("login", help=t("登录并注册此 CLI 设备", "Sign in and register this CLI device"))
-    signin.add_argument("--server", default=DEFAULT_SERVER)
+    signin.add_argument("--server", help=t("官方或自托管服务地址", "Official or self-hosted server URL"))
+    signin.add_argument("--no-browser", action="store_true", help=t("仅显示 Google 登录链接", "Print the Google sign-in URL without opening it"))
     group = signin.add_mutually_exclusive_group()
-    group.add_argument("--username")
-    group.add_argument("--google", action="store_true")
+    group.add_argument("--username", help=t("使用指定账号进行密码登录", "Sign in with this username and a password"))
+    group.add_argument("--google", action="store_true", help=t("通过浏览器完成 Google 登录", "Sign in with Google in a browser"))
+    info = commands.add_parser("status", help=t("检查当前账号、服务器和投递权限", "Check account, server and upload access"))
+    info.add_argument("--json", action="store_true", help=t("输出机器可读的账号状态", "Print machine-readable account status"))
     send = commands.add_parser("push", help=t("推送一个文件到自己的抽屉", "Upload one file to your own drawer"))
-    send.add_argument("file")
+    send.add_argument("file", help=t("要投递的本地文件路径", "Path to the local file to deliver"))
     send.add_argument("--json", action="store_true", help=t("输出机器可读的投递回执", "Print a machine-readable receipt"))
     commands.add_parser("logout", help=t("清除本地保存的登录会话", "Forget the saved local session"))
     args = parser.parse_args()
-    if args.command == "login":
-        login(args)
-    elif args.command == "push":
-        push(args)
+    if not args.command:
+        parser.print_help()
+        return 0
+    try:
+        if args.command == "login":
+            login(args)
+        elif args.command == "push":
+            push(args)
+        elif args.command == "status":
+            status(args)
+        else:
+            session = read_session()
+            if session:
+                save_session({k: session[k] for k in ("installation", "server") if k in session})
+            print(t("已清除本地登录会话。", "Signed out locally."))
+        return 0
+    except Failure as exc:
+        failure = exc
+    except KeyboardInterrupt:
+        failure = Failure(t("操作已取消。", "Cancelled."), "cancelled")
+    except EOFError:
+        failure = Failure(t("输入已结束，登录已取消。", "Input closed. Sign-in cancelled."), "cancelled")
+    except OSError as exc:
+        if exc.errno == errno.ENOSPC:
+            failure = Failure(t("临时目录空间不足，请释放空间后重试。", "Free space in the temporary directory and retry."), "disk_full")
+        else:
+            failure = Failure(str(exc), "io_error")
+    except (ValueError, KeyError, TypeError, http.client.HTTPException):
+        failure = Failure(t("无法读取会话或服务端响应，请检查服务地址和 CLI 版本。",
+                            "Invalid session or server response. Check the server URL and CLI version."), "invalid_data")
+    if getattr(args, "json", False):
+        print(json.dumps({"error": {"code": failure.code, "message": str(failure),
+                                    "retryable": failure.retryable}}), file=sys.stderr)
     else:
-        session = read_session()
-        if session:
-            save_session({"installation": session["installation"]})
-        print(t("已清除本地登录会话。", "Signed out locally."))
+        print(f"dropdrawer: {failure}", file=sys.stderr)
+    return {"auth_required": 4, "cancelled": 130}.get(failure.code, 1)
 
 
 if __name__ == "__main__":
-    try:
-        main()
-    except (Failure, OSError, ValueError, KeyError, http.client.HTTPException) as exc:
-        sys.exit(f"dropdrawer: {exc}")
-    except KeyboardInterrupt:
-        sys.exit(130)
+    sys.exit(main())
