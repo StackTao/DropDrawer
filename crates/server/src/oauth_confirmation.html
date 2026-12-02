@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="{lang}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>{title} · DropDrawer</title>
+  <style>{css}</style>
+</head>
+<body>
+  <main>
+    <header><img src="/admin/assets/logo.svg" width="32" height="32" alt="">DropDrawer</header>
+    <h1>{title}</h1>
+    <p id="prompt">{prompt}</p>
+    <form method="post" action="?">
+      <input type="hidden" name="state" value="{state}">
+      <input type="hidden" name="code" value="{code}">
+      <label for="confirmation">{label}</label>
+      <input id="confirmation" name="confirmation" type="text" inputmode="numeric" pattern="[0-9]{{8}}"
+             required maxlength="8" autocomplete="off" placeholder="········" aria-describedby="prompt invalid">
+      <p id="invalid">{invalid}</p>
+      <button type="submit">{submit}</button>
+    </form>
+    <footer>
+      <p>{warning}</p>
+      <p>{missing}</p>
+    </footer>
+  </main>
+</body>
+</html>

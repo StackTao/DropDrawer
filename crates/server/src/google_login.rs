@@ -373,20 +373,22 @@ pub(crate) struct Confirmation {
 pub(crate) fn confirmation_form(state: &str, code: &str) -> Response {
     let escape = |s: &str| s.replace('&', "&amp;").replace('"', "&quot;")
         .replace('<', "&lt;").replace('>', "&gt;");
-    let prompt = t!("输入本机 DropDrawer 显示的确认码。如果你没有在本机发起授权，请关闭此页。若应用未显示确认码，请更新后重试。", "Enter the code shown in DropDrawer on this device. Close this page if you did not start this request. If your app did not show a code, update it and try again.");
-    let submit = t!("确认授权", "Confirm authorization");
-    let lang = t!("zh", "en");
-    let page = format!(r#"<!doctype html>
-<html lang="{lang}">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{submit}</title></head>
-<body><form method="post" action="?">
-  <input type="hidden" name="state" value="{}">
-  <input type="hidden" name="code" value="{}">
-  <label>{prompt} <input name="confirmation" inputmode="numeric" pattern="[0-9]{{8}}" required maxlength="8" autocomplete="off"></label>
-  <button>{submit}</button>
-</form></body></html>"#, escape(state), escape(code));
+    let lang = crate::i18n::current().html_tag();
+    let title = t!("确认设备授权", "Confirm device access");
+    let prompt = t!("输入发起授权时，DropDrawer 应用或终端显示的 8 位数字。", "Enter the 8-digit code shown in the DropDrawer app or terminal where you started this request.");
+    let label = t!("设备确认码", "Device confirmation code");
+    let invalid = t!("请输入完整的 8 位数字。", "Enter all 8 digits.");
+    let submit = t!("确认授权", "Confirm access");
+    let warning = t!("如果不是你发起的授权，请关闭此页。", "If you didn’t start this request, close this page.");
+    let missing = t!("应用未显示确认码？请更新后重新发起授权。", "No code in the app? Update DropDrawer and start again.");
+    let css = include_str!("oauth_confirmation.css");
+    let page = format!(include_str!("oauth_confirmation.html"), lang = lang, title = title,
+        prompt = prompt, label = label, invalid = invalid, submit = submit, warning = warning,
+        missing = missing, css = css, state = escape(state), code = escape(code));
+    let hash = base64::engine::general_purpose::STANDARD.encode(Sha256::digest(css.as_bytes()));
+    let policy = format!("default-src 'none'; style-src 'sha256-{hash}'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
     ([(header::CACHE_CONTROL, "no-store"), (header::REFERRER_POLICY, "no-referrer"),
-      (header::CONTENT_SECURITY_POLICY, "default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")], Html(page)).into_response()
+      (header::CONTENT_SECURITY_POLICY, policy.as_str())], Html(page)).into_response()
 }
 
 pub(crate) async fn confirm(State(state): State<Arc<AppState>>, axum::Form(form): axum::Form<Confirmation>) -> Response {
