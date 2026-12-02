@@ -637,6 +637,38 @@ class DrawerWindowService {
     }
   }
 
+  /// Keep Android picker results and files imported by older versions after
+  /// Android clears the cache. External originals stay at their existing path.
+  Future<String> retainAndroidImport(String path) async {
+    if (!isAndroid) return path;
+    final cache = await getTemporaryDirectory();
+    const cacheFolders = ['file_picker', 'shared_incoming', 'picked_media'];
+    if (!cacheFolders.any((name) => p.isWithin(p.join(cache.path, name), path))) {
+      return path;
+    }
+    final support = await getApplicationSupportDirectory();
+    final dir = Directory(p.join(support.path, 'drawer_imports'));
+    await dir.create(recursive: true);
+    final name = p.basename(path);
+    final stem = p.basenameWithoutExtension(name);
+    final ext = p.extension(name);
+    for (var attempt = 0; ; attempt++) {
+      final target = File(p.join(dir.path, attempt == 0 ? name : '${stem}_$attempt$ext'));
+      try {
+        await target.create(exclusive: true);
+      } on PathExistsException {
+        continue;
+      }
+      try {
+        await File(path).copy(target.path);
+        return target.path;
+      } catch (_) {
+        await target.delete();
+        rethrow;
+      }
+    }
+  }
+
   /// Removes day-old working copies that nothing refers to any more: folder
   /// ZIPs, pasted images (macOS) and files staged for sharing (Android).
   /// Files still listed in [retainedPaths] (drawer items kept on this device,
@@ -655,6 +687,7 @@ class DrawerWindowService {
         }
       }
       if (isAndroid) {
+        dirs.add(p.join(support.path, 'drawer_imports'));
         final cache = await getTemporaryDirectory();
         for (final name in const ['shared_incoming', 'picked_media', 'shared_outgoing']) {
           dirs.add(p.join(cache.path, name));

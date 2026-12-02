@@ -355,6 +355,7 @@ struct DropDrawerCoreTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let queue = root.appendingPathComponent("group/pending_shares")
         let store = DropDrawerStore(storage: storage, documentsRoot: root, shareQueues: [queue])
+        #expect(store.localFileURL(for: "item-1")?.path == tempFile.path)
 
         store.handleWSMessage("""
         {"type": "item_deleted", "payload": {"item_id": "item-1"}}
@@ -675,6 +676,42 @@ struct DropDrawerCoreTests {
         #expect(restarted.clearLocalCache() == 0)
         #expect(try Data(contentsOf: savedHandoff) == payload)
         #expect(storage.pendingCloudUploads[restored.id] != nil)
+    }
+
+    @Test("A failed refresh and a partial item list preserve this phone's local file")
+    @MainActor
+    func ownFileSurvivesIncompleteRefresh() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("original.txt")
+        try Data("original".utf8).write(to: file)
+        let suite = UUID().uuidString
+        let storage = SessionStorage(suiteName: suite, keychainService: suite)
+        defer { storage.clearSession(); UserDefaults.standard.removePersistentDomain(forName: suite) }
+        storage.user = UserProfile(id: "u", username: "tester")
+        storage.deviceId = "phone"
+        storage.token = "fixture"
+        let host = "refresh.example.test"
+        storage.serverUrl = "https://" + host
+        storage.localFilePaths = ["own": file.path]
+        storage.pendingCloudUploads = ["own": file.path]
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [StubURLProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel(); StubURLProtocol.setHandler(for: host, nil) }
+        let store = DropDrawerStore(storage: storage, documentsRoot: root, shareQueues: [], session: session)
+        store.p2pReady = true
+        StubURLProtocol.setHandler(for: host) { _ in throw URLError(.notConnectedToInternet) }
+        await store.refreshAll()
+        #expect(storage.localFilePaths["own"] == file.path)
+        #expect(storage.pendingCloudUploads["own"] == file.path)
+        store.handleWSMessage(#"{"type":"snapshot","payload":{"items":[]}}"#)
+        #expect(storage.pendingCloudUploads["own"] == file.path)
+        store.handleWSMessage(#"{"type":"snapshot","payload":{"items":[{"id":"own","user_id":"u","owner_device_id":"phone","kind":"file","name":"original.txt","size":8,"transfer_mode":"hybrid","owner_online":true,"cloud_ready":true,"created_at":"2026-01-01T00:00:00Z"}]}}"#)
+        #expect(store.items.first?.ownerDeviceId == store.deviceId)
+        #expect(store.localFileURL(for: "own") == file)
+        #expect(storage.pendingCloudUploads["own"] == nil)
     }
 
     @Test("Cache cleanup removes downloaded cloud copies and preserves local originals")

@@ -649,8 +649,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get nothingToDownloadTextItemsAnd =>
-      'Nothing to download (text items and offline files not in the cloud were skipped)';
+  String get nothingToDownloadTextItemsAnd => 'No files need downloading';
 
   @override
   String downloadingFilesBatch(int filesLength) {

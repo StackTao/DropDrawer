@@ -598,7 +598,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get nothingToDownloadTextItemsAnd => '没有可下载的文件（纯文本或离线未上云文件已跳过）';
+  String get nothingToDownloadTextItemsAnd => '没有需要下载的文件';
 
   @override
   String downloadingFilesBatch(int filesLength) {

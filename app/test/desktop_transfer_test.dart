@@ -17,6 +17,8 @@ class PlatformPaths extends PathProviderPlatform {
   final String dir;
   @override
   Future<String?> getApplicationSupportPath() async => dir;
+  @override
+  Future<String?> getTemporaryPath() async => '$dir/cache';
 }
 
 class LocalHttp extends HttpOverrides {}
@@ -80,8 +82,74 @@ class Controller extends DropDrawerController {
   Bridge get p2p => _bridge;
 }
 
+class AndroidDrawer extends DrawerWindowService {
+  @override
+  bool get isAndroid => true;
+  @override
+  bool get hasDesktopChannel => false;
+  @override
+  bool get supportsEdgeDrawer => false;
+}
+
+class AndroidController extends Controller {
+  final _window = AndroidDrawer();
+  @override
+  AndroidDrawer get windowService => _window;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('Android upgrades indexed cache copies and pending uploads before cache eviction', () async {
+    final dir = await Directory.systemTemp.createTemp();
+    final previousPaths = PathProviderPlatform.instance;
+    final cache = Directory('${dir.path}/cache');
+    final old = File('${cache.path}/shared_incoming/photo.jpg');
+    final picked = File('${cache.path}/file_picker/123/photo.jpg');
+    final existing = File('${dir.path}/drawer_imports/photo.jpg');
+    for (final file in [old, picked, existing]) {
+      await file.parent.create(recursive: true);
+      await file.writeAsString(file.path);
+    }
+    PathProviderPlatform.instance = PlatformPaths(dir.path);
+    SharedPreferences.setMockInitialValues({
+      'auth_token': 'test',
+      'username': 'tester',
+      'user_id': 'u',
+      'device_id': 'd',
+      'server_url': 'http://127.0.0.1:1',
+      'local_file_paths': jsonEncode({'old': old.path, 'alias': old.path}),
+      'pending_cloud_uploads': jsonEncode({'old': {'path': old.path, 'storage_backend_id': 'b'}}),
+    });
+    final ctrl = AndroidController();
+    ctrl.p2p.available = false;
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const mobile = MethodChannel('com.dropdrawer/mobile');
+    messenger.setMockMethodCallHandler(mobile, (_) async => null);
+    try {
+      await ctrl.bootstrap();
+      final prefs = await SharedPreferences.getInstance();
+      final paths = jsonDecode(prefs.getString('local_file_paths')!) as Map;
+      final uploads = jsonDecode(prefs.getString('pending_cloud_uploads')!) as Map;
+      final migrated = paths['old'] as String;
+      expect(migrated, isNot(old.path));
+      expect(paths['alias'], migrated);
+      expect(uploads['old'], {'path': migrated, 'storage_backend_id': 'b'});
+      final second = await ctrl.windowService.retainAndroidImport(picked.path);
+      expect(second, isNot(migrated));
+      expect(await ctrl.windowService.retainAndroidImport(existing.path), existing.path);
+      await cache.delete(recursive: true);
+      expect(await File(migrated).readAsString(), old.path);
+      expect(await File(second).readAsString(), picked.path);
+      expect(await existing.readAsString(), existing.path);
+    } finally {
+      ctrl.dispose();
+      messenger.setMockMethodCallHandler(mobile, null);
+      PathProviderPlatform.instance = previousPaths;
+      await dir.delete(recursive: true);
+    }
+  });
+
   test(
     'clipboard cleanup preserves registered screenshots and unrelated files',
     () async {
@@ -381,8 +449,13 @@ void main() {
           await until(() => addresses.length > previousAddresses);
           expect(addresses.last, ['192.0.2.5:1234']);
 
+          // A bulk download must skip this verified local copy. If its file
+          // disappears, the same item remains eligible for a download.
+          await ctrl.batchDownloadItems([item]);
+          expect(plans, 2);
+          await dest.delete();
           offerReplica = true;
-          await ctrl.downloadItem(item);
+          await ctrl.batchDownloadItems([item]);
           ctrl.p2p.events.add({
             'item_id': 'item', 'transfer_id': '2',
             'finished': true, 'error': 'LAN replica unreachable',

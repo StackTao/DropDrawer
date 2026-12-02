@@ -227,7 +227,7 @@ class MainActivity : FlutterActivity() {
             }
 
             Thread {
-                val paths = uris.mapNotNull { copyUriToCacheDir(it, "picked_media") }
+                val paths = uris.mapNotNull { copyIncomingFile(it) }
                 runOnUiThread {
                     try {
                         result.success(paths)
@@ -270,7 +270,7 @@ class MainActivity : FlutterActivity() {
         // the app (ANR). The URI grants last as long as this activity.
         shareCopiesInFlight++
         Thread {
-            val newFiles = uris.mapNotNull { copyUriToIncomingCache(it) }
+            val newFiles = uris.mapNotNull { copyIncomingFile(it) }
             runOnUiThread {
                 shareCopiesInFlight--
                 deliverShared(newFiles, newTexts, pushLive)
@@ -330,9 +330,6 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun copyUriToIncomingCache(uri: Uri): String? =
-        copyUriToCacheDir(uri, "shared_incoming")
-
     /**
      * Only content another app grants us may be imported. Any app can send
      * ACTION_SEND with a file:// URI or a URI of our own FileProvider; reading
@@ -345,22 +342,25 @@ class MainActivity : FlutterActivity() {
         uri.scheme.equals("content", ignoreCase = true) &&
             !uri.host.equals("$packageName.fileprovider", ignoreCase = true)
 
-    private fun copyUriToCacheDir(uri: Uri, subDir: String): String? {
+    private fun copyIncomingFile(uri: Uri): String? {
         if (!isImportableUri(uri)) return null
         return try {
-            val dir = File(cacheDir, subDir).apply { mkdirs() }
+            val dir = File(filesDir, "drawer_imports").apply { mkdirs() }
             val rawName = queryDisplayName(uri) ?: "media_${System.currentTimeMillis()}"
             val withExt = ensureExtension(rawName, uri)
             val safeName = withExt.replace(Regex("[/\\\\:*?\"<>|]"), "_").ifBlank {
                 "media_${System.currentTimeMillis()}"
             }
-            val dest = uniqueFile(dir, safeName)
             contentResolver.openInputStream(uri)?.use { input ->
-                FileOutputStream(dest).use { output ->
-                    input.copyTo(output)
+                val dest = reserveImportFile(dir, safeName)
+                try {
+                    FileOutputStream(dest).use { output -> input.copyTo(output) }
+                    dest.absolutePath
+                } catch (e: Exception) {
+                    dest.delete()
+                    throw e
                 }
-            } ?: return null
-            dest.absolutePath
+            }
         } catch (_: Exception) {
             null
         }
@@ -395,14 +395,13 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun uniqueFile(dir: File, name: String): File {
+    private fun reserveImportFile(dir: File, name: String): File {
         var candidate = File(dir, name)
-        if (!candidate.exists()) return candidate
         val dot = name.lastIndexOf('.')
         val stem = if (dot > 0) name.substring(0, dot) else name
         val ext = if (dot > 0) name.substring(dot) else ""
         var i = 1
-        while (candidate.exists()) {
+        while (!candidate.createNewFile()) {
             candidate = File(dir, "${stem}_$i$ext")
             i++
         }

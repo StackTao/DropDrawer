@@ -283,14 +283,18 @@ public final class DropDrawerStore: ObservableObject {
         self.defaultTtlHours = storage.defaultTtlHours
         self.dismissedAnnouncementId = storage.dismissedAnnouncementId
         let savedPaths = storage.localFilePaths
-        let relocatedPaths = savedPaths.mapValues { Self.relocatedToCurrentContainer($0, documentsRoot: documentsRoot) }
+        self.pendingCloudUploads = storage.pendingCloudUploads
+            .mapValues { Self.relocatedToCurrentContainer($0, documentsRoot: documentsRoot) }
+            .filter { FileManager.default.fileExists(atPath: $0.value) }
+        var relocatedPaths = savedPaths.mapValues { Self.relocatedToCurrentContainer($0, documentsRoot: documentsRoot) }
+        // An interrupted upload can still identify a copy whose index was pruned by an older version.
+        for (id, path) in pendingCloudUploads where !FileManager.default.fileExists(atPath: relocatedPaths[id] ?? "") {
+            relocatedPaths[id] = path
+        }
         self.localFilePaths = relocatedPaths
         if relocatedPaths != savedPaths {
             storage.localFilePaths = relocatedPaths
         }
-        self.pendingCloudUploads = storage.pendingCloudUploads
-            .mapValues { Self.relocatedToCurrentContainer($0, documentsRoot: documentsRoot) }
-            .filter { FileManager.default.fileExists(atPath: $0.value) }
         // Restore API client synchronously so `isLoggedIn` is true on frame 0
         // and the login screen never flashes on app relaunch.
         if let token = savedToken, !token.isEmpty, self.user != nil {
@@ -843,20 +847,13 @@ public final class DropDrawerStore: ObservableObject {
         }
     }
 
-    private func reRegisterLocalFilesForP2P() {
+    private func reRegisterLocalFilesForP2P(_ candidates: [DrawerItem]? = nil) {
         guard p2pReady else { return }
-        let visibleIds = Set(items.map(\.id))
-        var pruned = localFilePaths
-        for (itemId, path) in localFilePaths {
-            if !visibleIds.contains(itemId) || !FileManager.default.fileExists(atPath: path) {
-                pruned.removeValue(forKey: itemId)
-                continue
+        // A failed refresh or a paged list cannot establish that an item was removed.
+        for item in candidates ?? items {
+            if let url = localFileURL(for: item.id) {
+                _ = try? p2p.registerFile(itemId: item.id, path: url.path)
             }
-            _ = try? p2p.registerFile(itemId: itemId, path: path)
-        }
-        if pruned != localFilePaths {
-            localFilePaths = pruned
-            storage.localFilePaths = pruned
         }
     }
 
@@ -1125,7 +1122,9 @@ public final class DropDrawerStore: ObservableObject {
             if let itemsObj = dict["items"],
                let itemsData = try? JSONSerialization.data(withJSONObject: itemsObj),
                let parsed = try? JSONDecoder().decode([DrawerItem].self, from: itemsData) {
+                let previousIDs = Set(items.map(\.id))
                 items = parsed
+                reRegisterLocalFilesForP2P(parsed.filter { !previousIDs.contains($0.id) })
                 resumePendingCloudUploads()
             }
         case "device_updated":
@@ -1397,8 +1396,8 @@ public final class DropDrawerStore: ObservableObject {
         var changed = false
         var toResume: [(String, URL)] = []
         for (itemId, path) in pendingCloudUploads {
-            guard let item = itemsById[itemId],
-                  !item.cloudReady,
+            guard let item = itemsById[itemId] else { continue }
+            guard !item.cloudReady,
                   FileManager.default.fileExists(atPath: path)
             else {
                 pendingCloudUploads.removeValue(forKey: itemId)

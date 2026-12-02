@@ -401,7 +401,7 @@
       }
     }
   },
-  "nothingToDownloadTextItemsAnd": "没有可下载的文件（纯文本或离线未上云文件已跳过）",
+  "nothingToDownloadTextItemsAnd": "没有需要下载的文件",
   "downloadingFilesBatch": "正在批量下载 {filesLength} 个文件...",
   "@downloadingFilesBatch": {
     "placeholders": {

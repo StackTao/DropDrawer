@@ -449,11 +449,22 @@ class DropDrawerController extends ChangeNotifier {
       _bootstrapping = false;
       notifyListeners();
 
+      // Keep previous cache paths through this cleanup pass, even if persisting
+      // the migrated paths was interrupted. A later launch can reclaim them.
+      final previousImportPaths = windowService.isAndroid
+          ? {...localFilePaths.values, ..._pendingCloudUploads.values.map((u) => u.path)}
+          : const <String>{};
+      if (previousImportPaths.isNotEmpty) {
+        final api = _api;
+        await _migrateAndroidImports(api, previousImportPaths);
+        if (!identical(api, _api)) return;
+      }
       await windowService.refreshSystemSettings();
       if (localFilePaths.isNotEmpty) {
         await windowService.pruneClipboardFiles(localFilePaths.values);
       }
       unawaited(windowService.pruneCacheFiles([
+        ...previousImportPaths,
         ...localFilePaths.values,
         ..._pendingCloudUploads.values.map((upload) => upload.path),
       ]));
@@ -1292,6 +1303,9 @@ class DropDrawerController extends ChangeNotifier {
       case 'item_deleted':
         final itemId = (payload as Map<String, dynamic>)['item_id'] as String;
         items.removeWhere((e) => e.id == itemId);
+        if (localFilePaths.remove(itemId) != null) {
+          unawaited(_persistLocalFilePaths());
+        }
         if (_pendingCloudUploads.remove(itemId) != null) {
           unawaited(_persistPendingCloudUploads());
         }
@@ -1431,6 +1445,10 @@ class DropDrawerController extends ChangeNotifier {
     }
 
     try {
+      if (windowService.isAndroid) {
+        filePath = await windowService.retainAndroidImport(filePath);
+        if (!identical(_api, api)) return;
+      }
       final created = await api.createItem(
         deviceId: device,
         kind: 'file',
@@ -1963,7 +1981,13 @@ class DropDrawerController extends ChangeNotifier {
   /// Batch downloads the given file items (or all downloadable files in drawer).
   Future<void> batchDownloadItems(List<DrawerItem> targets) async {
     final files = targets
-        .where((it) => it.kind == 'file' && (canDownloadP2p(it) || it.cloudReady))
+        .where((item) {
+          if (item.kind != 'file' || !(canDownloadP2p(item) || item.cloudReady)) {
+            return false;
+          }
+          final path = localFilePaths[item.id];
+          return path == null || !File(path).existsSync();
+        })
         .toList();
     if (files.isEmpty) {
       statusBanner = l10n.nothingToDownloadTextItemsAnd;
@@ -2407,6 +2431,28 @@ class DropDrawerController extends ChangeNotifier {
       throw StateError('zip failed: ${res.stderr}');
     }
     return outZip;
+  }
+
+  Future<void> _migrateAndroidImports(ApiClient? api, Set<String> paths) async {
+    final migrated = <String, String>{};
+    for (final path in paths) {
+      try {
+        final saved = await windowService.retainAndroidImport(path);
+        if (!identical(api, _api)) return;
+        if (saved != path) migrated[path] = saved;
+      } on Exception {
+        // If cache or app storage is unavailable, retry with the original path on the next launch.
+      }
+    }
+    if (migrated.isEmpty || !identical(api, _api)) return;
+    localFilePaths.updateAll((_, path) => migrated[path] ?? path);
+    _pendingCloudUploads.updateAll((_, upload) => (
+      path: migrated[upload.path] ?? upload.path,
+      storageBackendId: upload.storageBackendId,
+    ));
+    await _persistLocalFilePaths();
+    if (!identical(api, _api)) return;
+    await _persistPendingCloudUploads();
   }
 
   Future<void> _persistLocalFilePaths() async {

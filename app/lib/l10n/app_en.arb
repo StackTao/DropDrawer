@@ -173,7 +173,7 @@
   "downloadFailedError": "Download failed: {e}",
   "downloadedFromBackend": "Downloaded from “{backendName}”",
   "cloudDownloadFailed": "Cloud download failed: {e}",
-  "nothingToDownloadTextItemsAnd": "Nothing to download (text items and offline files not in the cloud were skipped)",
+  "nothingToDownloadTextItemsAnd": "No files need downloading",
   "downloadingFilesBatch": "{filesLength, plural, =1{Downloading 1 file…} other{Downloading {filesLength} files…}}",
   "downloadsStartedTo": "{okCount, plural, =1{Started or finished 1 download → {dir}} other{Started or finished {okCount} downloads → {dir}}}",
   "theSelectedItemsAreAlreadyIn": "The selected items are already in the cloud or not on this device",

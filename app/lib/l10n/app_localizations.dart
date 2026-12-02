@@ -1139,7 +1139,7 @@ abstract class AppLocalizations {
   /// No description provided for @nothingToDownloadTextItemsAnd.
   ///
   /// In zh, this message translates to:
-  /// **'没有可下载的文件（纯文本或离线未上云文件已跳过）'**
+  /// **'没有需要下载的文件'**
   String get nothingToDownloadTextItemsAnd;
 
   /// No description provided for @downloadingFilesBatch.
