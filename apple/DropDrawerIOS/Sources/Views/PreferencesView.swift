@@ -196,6 +196,11 @@ struct PreferencesView: View {
                 .foregroundStyle(.primary)
                 .accessibilityHint(String(localized: "在「设置」中更改 DropDrawer 的显示语言"))
                 LabeledContent(String(localized: "版本"), value: appVersion)
+                NavigationLink {
+                    DiagnosticLogsView(store: store)
+                } label: {
+                    LabeledContent(String(localized: "诊断日志"), value: "\(store.diagnosticLogs.count)")
+                }
                 if let url = URL(string: "https://github.com/StackTao/DropDrawer/releases") {
                     Button(String(localized: "查看发布页")) {
                         openURL(url)
@@ -650,5 +655,62 @@ private struct DeleteAccountSheet: View {
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+}
+
+private struct DiagnosticLogsView: View {
+    @ObservedObject var store: DropDrawerStore
+
+    var body: some View {
+        Group {
+            if store.diagnosticLogs.isEmpty {
+                ContentUnavailableViewCompat()
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 6) {
+                        ForEach(Array(store.diagnosticLogs.enumerated()), id: \.offset) { _, line in
+                            Text(line)
+                                .font(.caption.monospaced())
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    .padding()
+                }
+            }
+        }
+        .navigationTitle(String(localized: "诊断日志"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if !store.diagnosticLogs.isEmpty {
+                    Button(String(localized: "复制")) {
+                        UIPasteboard.general.string = store.diagnosticLogs.joined(separator: "\n")
+                        store.showToast(String(localized: "已复制诊断日志"))
+                    }
+                    Button(String(localized: "清空"), role: .destructive) {
+                        store.clearDiagnosticLogs()
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct ContentUnavailableViewCompat: View {
+    var body: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "doc.text.magnifyingglass")
+                .font(.largeTitle)
+                .foregroundStyle(.secondary)
+            Text(String(localized: "暂无诊断日志"))
+                .font(.headline)
+            Text(String(localized: "操作选文件、上传或同步后，这里会记录详细步骤与错误原因。"))
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

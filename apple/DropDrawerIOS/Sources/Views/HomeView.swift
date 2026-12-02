@@ -16,7 +16,7 @@ struct HomeView: View {
     @State private var editMode: EditMode = .inactive
     @State private var selectedIds: Set<String> = []
 
-    @State private var showFileImporter: Bool = false
+    @StateObject private var documentPicker = DocumentPickerCoordinator()
     @State private var showPhotosPicker: Bool = false
     @State private var pickedPhotos: [PhotosPickerItem] = []
     @State private var confirmClearAll: Bool = false
@@ -256,15 +256,6 @@ struct HomeView: View {
                     DevicesView(store: store)
                 }
             }
-            .fileImporter(
-                isPresented: $showFileImporter,
-                allowedContentTypes: [.item],
-                allowsMultipleSelection: true
-            ) { result in
-                if case .success(let urls) = result, !urls.isEmpty {
-                    Task { await store.addFiles(urls) }
-                }
-            }
             .photosPicker(
                 isPresented: $showPhotosPicker,
                 selection: $pickedPhotos,
@@ -341,7 +332,20 @@ struct HomeView: View {
                     systemImage: "doc.fill",
                     tint: .indigo
                 ) {
-                    showFileImporter = true
+                    documentPicker.present(
+                        onPick: { urls in
+                            guard !urls.isEmpty else { return }
+                            Task {
+                                await store.addFiles(urls)
+                                for url in urls {
+                                    try? FileManager.default.removeItem(at: url)
+                                }
+                            }
+                        },
+                        onLog: { message in
+                            store.appendDiagnosticLog(message)
+                        }
+                    )
                 }
                 QuickActionTile(
                     title: String(localized: "粘贴"),

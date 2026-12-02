@@ -90,6 +90,7 @@ public final class DropDrawerStore: ObservableObject {
     @Published public var defaultTtlHours: Int
 
     @Published public var toastMessage: String?
+    @Published public private(set) var diagnosticLogs: [String] = []
     @Published public var authLoading: Bool = false
     @Published public var authError: String?
 
@@ -346,7 +347,20 @@ public final class DropDrawerStore: ObservableObject {
         return data
     }
 
+    public func appendDiagnosticLog(_ message: String) {
+        let stamp = Date().formatted(date: .omitted, time: .standard)
+        diagnosticLogs.append("[\(stamp)] \(message)")
+        if diagnosticLogs.count > 200 {
+            diagnosticLogs.removeFirst(diagnosticLogs.count - 200)
+        }
+    }
+
+    public func clearDiagnosticLogs() {
+        diagnosticLogs.removeAll()
+    }
+
     public func showToast(_ message: String) {
+        appendDiagnosticLog("[Toast] \(message)")
         toastMessage = message
         toastClearTask?.cancel()
         toastClearTask = Task { [weak self] in
@@ -1239,16 +1253,52 @@ public final class DropDrawerStore: ObservableObject {
     }
 
     public func addFiles(_ urls: [URL]) async {
-        guard let api else { return }
-        for url in urls {
+        appendDiagnosticLog("[addFiles] 收到 \(urls.count) 个文件, api=\(api != nil), deviceId=\(deviceId ?? "nil")")
+        guard let api, deviceId != nil else {
+            appendDiagnosticLog("[addFiles] 中止: 未登录或 deviceId 为空")
+            return
+        }
+
+        // Acquire security-scoped access and copy all external URLs into the app
+        // sandbox up front so later items do not lose temporary permissions while
+        // earlier items wait on network requests.
+        var staged: [(name: String, localCopy: URL)] = []
+        for sourceURL in urls {
+            let scoped = sourceURL.startAccessingSecurityScopedResource()
+            defer { if scoped { sourceURL.stopAccessingSecurityScopedResource() } }
+
+            let name = sourceURL.lastPathComponent.isEmpty
+                ? "file_\(Int(Date().timeIntervalSince1970))"
+                : sourceURL.lastPathComponent
+            appendDiagnosticLog("[addFiles] 准备拷贝: \(name) (scoped=\(scoped), path=\(sourceURL.path))")
+            do {
+                let localCopy = try copyIntoManagedDocuments(sourceURL: sourceURL, preferredName: name)
+                // "Copy to DropDrawer" leaves the original in Documents/Inbox,
+                // which the Files app shows; the drawer now has its own copy.
+                if Self.isInDocumentsInbox(sourceURL, inboxDirectory: documentsRoot.appendingPathComponent("Inbox")) {
+                    try? FileManager.default.removeItem(at: sourceURL)
+                }
+                staged.append((name: name, localCopy: localCopy))
+            } catch {
+                appendDiagnosticLog("[addFiles] 拷贝失败 \(name): \(error)")
+                showToast(String(localized: "添加失败：\(error.localizedDescription)", bundle: Bundle.module))
+            }
+        }
+
+        for entry in staged {
             guard self.api === api else { return }
-            _ = await addFile(url)
+            _ = await addFile(entry.localCopy, preferredName: entry.name, alreadyStaged: true)
         }
     }
 
-    private func addFile(_ sourceURL: URL, preferredName: String? = nil, retryKey: String? = nil) async -> Bool {
+    private func addFile(
+        _ sourceURL: URL,
+        preferredName: String? = nil,
+        retryKey: String? = nil,
+        alreadyStaged: Bool = false
+    ) async -> Bool {
         guard let api, let deviceId else { return false }
-        let scoped = sourceURL.startAccessingSecurityScopedResource()
+        let scoped = alreadyStaged ? false : sourceURL.startAccessingSecurityScopedResource()
         defer { if scoped { sourceURL.stopAccessingSecurityScopedResource() } }
 
         let fallbackName = sourceURL.lastPathComponent.isEmpty
@@ -1261,11 +1311,12 @@ public final class DropDrawerStore: ObservableObject {
 
         do {
             // Queue entries survive a failed request. Other callers may immediately discard their source.
-            let input = retryKey == nil
-                ? try copyIntoManagedDocuments(sourceURL: sourceURL, preferredName: name)
-                : sourceURL
+            let input = (retryKey != nil || alreadyStaged)
+                ? sourceURL
+                : try copyIntoManagedDocuments(sourceURL: sourceURL, preferredName: name)
             let attrs = try FileManager.default.attributesOfItem(atPath: input.path)
             let size = (attrs[.size] as? NSNumber)?.int64Value ?? 0
+            appendDiagnosticLog("[addFiles] 准备创建条目: \(name), size=\(size), policy=\(dropPolicy.rawValue), canCloud=\(canUploadToCloud)")
             let mime = UTType(filenameExtension: input.pathExtension)?.preferredMIMEType
             let thumb = makeThumbnailBase64(for: input)
 
@@ -1309,7 +1360,8 @@ public final class DropDrawerStore: ObservableObject {
             } else {
                 localCopy = input
             }
-            if Self.isInDocumentsInbox(sourceURL, inboxDirectory: documentsRoot.appendingPathComponent("Inbox")) {
+            if !alreadyStaged,
+               Self.isInDocumentsInbox(sourceURL, inboxDirectory: documentsRoot.appendingPathComponent("Inbox")) {
                 try? FileManager.default.removeItem(at: sourceURL)
             }
             items.removeAll { $0.id == created.id }
@@ -1326,6 +1378,7 @@ public final class DropDrawerStore: ObservableObject {
 
             if created.cloudReady { return true }
             if created.transferMode != "p2p_only" && canUploadToCloud {
+                appendDiagnosticLog("[addFiles] 开始云端上传: itemId=\(created.id)")
                 await cacheItemToCloud(itemId: created.id, fileURL: localCopy)
             } else if shouldUploadCloud && !canUploadToCloud {
                 showToast(String(localized: "服务器已关闭云端上传，文件将只通过 P2P 传输", bundle: Bundle.module))
@@ -1335,6 +1388,7 @@ public final class DropDrawerStore: ObservableObject {
             return true
         } catch {
             guard self.api === api else { return false }
+            appendDiagnosticLog("[addFiles] 创建或处理条目失败 \(name): \(error)")
             showToast(String(localized: "添加失败：\(error.localizedDescription)", bundle: Bundle.module))
             return false
         }
@@ -1912,10 +1966,46 @@ public final class DropDrawerStore: ObservableObject {
 
     // MARK: - Local File & Thumbnail Helpers
 
+    /// Copies a security-scoped or FileProvider URL (such as iCloud Drive) into
+    /// a local sandbox path via `NSFileCoordinator`, rejecting folders/packages
+    /// that cannot be streamed directly as a single file.
+    public nonisolated static func copyCoordinatedItem(from sourceURL: URL, to destURL: URL) throws {
+        var coordError: NSError?
+        var innerError: Error?
+        let coordinator = NSFileCoordinator()
+        coordinator.coordinate(readingItemAt: sourceURL, options: [], error: &coordError) { coordinatedURL in
+            do {
+                let fm = FileManager.default
+                var isDir: ObjCBool = false
+                if fm.fileExists(atPath: coordinatedURL.path, isDirectory: &isDir), isDir.boolValue {
+                    throw NSError(
+                        domain: "DropDrawer",
+                        code: 1001,
+                        userInfo: [
+                            NSLocalizedDescriptionKey: String(
+                                localized: "暂不支持直接上传文件夹或文档包，请先压缩为 ZIP 后再上传",
+                                bundle: Bundle.module
+                            )
+                        ]
+                    )
+                }
+                let parent = destURL.deletingLastPathComponent()
+                if !fm.fileExists(atPath: parent.path) {
+                    try fm.createDirectory(at: parent, withIntermediateDirectories: true)
+                }
+                try fm.copyItem(at: coordinatedURL, to: destURL)
+            } catch {
+                innerError = error
+            }
+        }
+        if let innerError { throw innerError }
+        if let coordError { throw coordError }
+    }
+
     private func copyIntoManagedDocuments(sourceURL: URL, preferredName: String) throws -> URL {
         let stamp = String(Int(Date().timeIntervalSince1970 * 1000))
         let dest = availableFileURL(for: preferredName, suffix: stamp)
-        try FileManager.default.copyItem(at: sourceURL, to: dest)
+        try Self.copyCoordinatedItem(from: sourceURL, to: dest)
         return dest
     }
 

@@ -4,6 +4,7 @@ import ImageIO
 import Photos
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 enum MediaExportHelper {
     static func saveToPhotos(fileURL: URL) async -> Bool {
@@ -67,20 +68,71 @@ final class WebAuthCoordinator: NSObject, ASWebAuthenticationPresentationContext
     }
 
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        if let window = Self.activeKeyWindow() {
+            return window
+        }
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        if let activeScene = scenes.first {
+            return UIWindow(windowScene: activeScene)
+        }
+        return ASPresentationAnchor()
+    }
+
+    static func activeKeyWindow() -> UIWindow? {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let activeScene = scenes.first { $0.activationState == .foregroundActive }
             ?? scenes.first { $0.activationState == .foregroundInactive }
             ?? scenes.first
-        if let keyWindow = activeScene?.windows.first(where: \.isKeyWindow) {
-            return keyWindow
+        return activeScene?.windows.first(where: \.isKeyWindow)
+            ?? activeScene?.windows.first
+    }
+}
+
+/// Presents UIKit's native `UIDocumentPickerViewController` directly so
+/// picking files from Files / iCloud Drive reliably invokes delegate callbacks
+/// and receives sandbox-copied URLs (`asCopy: true`).
+@MainActor
+final class DocumentPickerCoordinator: NSObject, ObservableObject, UIDocumentPickerDelegate {
+    private var onPick: (([URL]) -> Void)?
+    private var onLog: ((String) -> Void)?
+
+    func present(
+        onPick: @escaping ([URL]) -> Void,
+        onLog: @escaping (String) -> Void
+    ) {
+        self.onPick = onPick
+        self.onLog = onLog
+        onLog("[文件选择] 准备弹出 UIDocumentPickerViewController (asCopy: true)")
+
+        var top = WebAuthCoordinator.activeKeyWindow()?.rootViewController
+        while let presented = top?.presentedViewController {
+            top = presented
         }
-        if let window = activeScene?.windows.first {
-            return window
+        guard let presenter = top else {
+            onLog("[文件选择] 未找到顶层 UIViewController，无法弹出")
+            return
         }
-        if let activeScene {
-            return UIWindow(windowScene: activeScene)
+
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
+        picker.allowsMultipleSelection = true
+        picker.delegate = self
+        presenter.present(picker, animated: true) {
+            onLog("[文件选择] 系统文件选择器已弹出")
         }
-        return ASPresentationAnchor()
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        onLog?("[文件选择] didPickDocumentsAt 收到 \(urls.count) 项: \(urls.map(\.lastPathComponent).joined(separator: ", "))")
+        let handler = onPick
+        onPick = nil
+        onLog = nil
+        handler?(urls)
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        onLog?("[文件选择] 用户取消了文件选择")
+        onPick = nil
+        onLog = nil
     }
 }
 
