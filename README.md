@@ -110,6 +110,19 @@ Windows, Android, and Linux build artifacts are kept for 30 days. Repository mem
 
 To make a file available while the source device is offline, enable cloud caching and let the file finish uploading to your chosen storage.
 
+### Install the CLI and AI Skill from source
+
+From this checkout, run `python3 scripts/install_cli.py` (Windows: `py -3 scripts/install_cli.py`). Requires Python 3.9+. The installer prints the executable path. Use it directly or add its directory to PATH. Restart Codex to discover the bundled `dropdrawer-push` Skill. Use `--skill-dir <directory>` for another compatible agent.
+
+```sh
+dropdrawer login
+dropdrawer push --json -- "./build/My App.apk"
+```
+
+Sign in interactively. Use `login --google` for Google or `login --server https://drop.example.com` for self-hosting. The CLI snapshots the specified file and uploads it through the server to the account’s default storage. A successful receipt confirms a cloud download plan with the matching SHA-256. Other devices signed in to the same account can download it until the item expires, even after the CLI exits. Retrying the same name and content on the same CLI device reuses its existing item. If you abandon a failed upload, you can remove its pending item in the drawer.
+
+`dropdrawer logout` clears the local session token. The session file is owner-only on macOS/Linux. Windows protects the token with the current user's DPAPI.
+
 ## Self-host the server
 
 Run Docker Compose or Cargo from the repository root. Docker Compose stores data in `deploy/data/server` by default. Running the server directly uses `./data`.

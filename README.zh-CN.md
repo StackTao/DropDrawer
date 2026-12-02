@@ -110,6 +110,25 @@ DropDrawer 的发布版本每天自动检查一次更新，有新版时在抽屉
 
 如果接收设备需要在发送设备离线时取用文件，请先开启云端缓存，并确保文件已上传到所选存储。
 
+### 一键安装 CLI 和 AI Skill（源码版）
+
+在本仓库根目录执行下面一条命令。需要 Python 3.9+，仅安装到当前用户目录。Windows 使用 `py -3 scripts/install_cli.py`。
+
+```sh
+python3 scripts/install_cli.py
+```
+
+安装器会显示可执行文件的完整路径。若终端找不到 `dropdrawer`，使用该路径或将所在目录加入 PATH。重启 Codex 后可使用 `dropdrawer-push` Skill；其他兼容工具可通过安装参数 `--skill-dir <技能目录>` 指定位置。
+
+```sh
+dropdrawer login
+dropdrawer push --json -- "./build/My App.apk"
+```
+
+登录由用户在终端完成。Google 账号可用 `login --google`；自托管可用 `login --server https://drop.example.com`。登录后告诉 AI「把 build/My App.apk 发到我的抽屉」即可。CLI 会临时复制指定文件，通过服务端上传到账号默认存储，在确认云端下载计划与 SHA-256 后返回文件名、大小和条目 ID。手机和其他电脑用同一账号即可在条目有效期内下载，发送端可以退出。重复推送同名同内容时会复用本 CLI 设备的现有条目。网络中断后可重试原命令；放弃重试时可在抽屉里移出未完成的条目。
+
+`dropdrawer logout` 清除本地登录令牌。macOS/Linux 的会话文件仅当前用户可读写，Windows 使用当前用户的 DPAPI 保护令牌。
+
 ## 自托管服务端
 
 在仓库根目录执行以下任一方式。Docker Compose 会使用 `deploy/data/server` 保存数据，直接运行则默认使用 `./data`。

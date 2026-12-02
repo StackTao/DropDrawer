@@ -1,0 +1,113 @@
+"""Run with python3 cli/test_push.py after cargo build --bin dropdrawer-server."""
+import argparse
+import json
+import os
+from pathlib import Path
+import secrets
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+from urllib import error, request
+
+import dropdrawer as cli
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class PushTest(unittest.TestCase):
+    def test_installed_cli_delivers_private_download_after_exit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            env = {k: v for k, v in os.environ.items() if not k.startswith("DROPDRAWER_")}
+            env.update(HOME=directory, USERPROFILE=directory, LOCALAPPDATA=directory,
+                       XDG_CONFIG_HOME=directory, CODEX_HOME=str(work / "codex"))
+            with patch.dict(os.environ, env, clear=True):
+                self.exercise(work)
+
+    def exercise(self, work):
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        server = f"http://127.0.0.1:{port}"
+        exe = ROOT / "target/debug" / ("dropdrawer-server.exe" if os.name == "nt" else "dropdrawer-server")
+        process = subprocess.Popen([exe], cwd=work, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                   env=dict(os.environ, DROPDRAWER_BIND=f"127.0.0.1:{port}",
+                                            DROPDRAWER_DB_PATH=str(work / "test.db"),
+                                            DROPDRAWER_LOCAL_STORAGE=str(work / "blobs")))
+        try:
+            for _ in range(100):
+                if process.poll() is not None:
+                    self.fail("Test server exited on startup")
+                try:
+                    cli.api(server, "GET", "/health")
+                    break
+                except OSError:
+                    time.sleep(.05)
+            else:
+                self.fail("Timed out waiting for test server")
+            self.check_delivery(work, server)
+        finally:
+            process.terminate()
+            process.wait(10)
+        with socket.socket() as probe:
+            self.assertNotEqual(probe.connect_ex(("127.0.0.1", port)), 0)
+
+    def check_delivery(self, work, server):
+        installer = [sys.executable, str(ROOT / "scripts/install_cli.py")]
+        for _ in range(2):
+            subprocess.run(installer, cwd=work, check=True, stdout=subprocess.DEVNULL)
+        self.assertTrue((work / "codex/skills/dropdrawer-push/SKILL.md").is_file())
+        exe = work / ("DropDrawerCLI/bin/dropdrawer.cmd" if os.name == "nt" else ".local/bin/dropdrawer")
+        password = secrets.token_urlsafe(20)
+        account = {"username": "cli-test", "password": password}
+        cli.api(server, "POST", "/api/auth/register", payload=account)
+        with patch("sys.stdin.isatty", return_value=True), patch("getpass.getpass", return_value=password):
+            cli.login(argparse.Namespace(server=server, username=account["username"], google=False))
+        phone_token = cli.api(server, "POST", "/api/auth/login", payload=account)["token"]
+        phone = cli.api(server, "POST", "/api/devices", token=phone_token, payload={"name": "Test phone", "platform": "ios"})
+        path = work / "-测试 build.apk"
+        payload = os.urandom(1100000)
+        path.write_bytes(payload)
+        command = [str(exe), "push", "--json", "--", str(path)]
+        # A committed upload whose HTTP reply was lost must be safe to repeat.
+        api = cli.api
+        def lose_upload_reply(server, method, endpoint, **kwargs):
+            result = api(server, method, endpoint, **kwargs)
+            if method == "PUT":
+                raise ConnectionResetError("lost upload response")
+            return result
+        with patch.object(cli, "api", side_effect=lose_upload_reply):
+            with self.assertRaises(ConnectionResetError):
+                cli.push(argparse.Namespace(file=path, json=True))
+        first = json.loads(subprocess.check_output(command, cwd=work))
+        again = json.loads(subprocess.check_output(command, cwd=work))
+        self.assertEqual(first, again)
+        self.assertTrue(first["cloud_ready"])
+        self.assertEqual(first["size"], len(payload))
+        self.assertEqual(first["name"], path.name)
+        items = cli.api(server, "GET", "/api/drawer/items", token=phone_token)
+        self.assertEqual([i["id"] for i in items], [first["item_id"]])
+        plan = cli.api(server, "GET", f'/api/drawer/items/{first["item_id"]}/download-plan?requester_device_id={phone["id"]}', token=phone_token)
+        url = server + plan["cloud"]["url"]
+        with request.urlopen(request.Request(url, headers={"Authorization": "Bearer " + phone_token})) as res:
+            self.assertEqual(res.read(), payload)
+        other = cli.api(server, "POST", "/api/auth/register", payload={"username": "other-test", "password": password})
+        self.assertEqual(cli.api(server, "GET", "/api/drawer/items", token=other["token"]), [])
+        with self.assertRaises(error.HTTPError):
+            request.urlopen(request.Request(url, headers={"Authorization": "Bearer " + other["token"]}))
+        path.write_bytes(b"")
+        empty = json.loads(subprocess.check_output(command, cwd=work))
+        self.assertNotEqual(empty["item_id"], first["item_id"])
+        self.assertEqual(empty["size"], 0)
+        subprocess.run([str(exe), "logout"], check=True, stdout=subprocess.DEVNULL)
+        failed = subprocess.run(command, capture_output=True)
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertEqual(failed.stdout, b"")
+
+
+if __name__ == "__main__":
+    unittest.main()
