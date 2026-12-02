@@ -46,5 +46,19 @@ pub async fn run_ttl_cleanup_once(state: &Arc<AppState>) -> anyhow::Result<usize
             Err(_) => tracing::warn!(item_id = %item.id, "expired drawer resource deletion failed"),
         }
     }
+    for (user, backend, key) in state
+        .db
+        .expired_superseded_uploads(Utc::now().timestamp())?
+    {
+        if state
+            .delete_unreferenced_object(&user, &backend, &key)
+            .await
+            .is_ok()
+        {
+            state.db.forget_direct_upload_object(&backend, &key)?;
+        } else {
+            tracing::warn!(backend_id = %backend, "superseded upload cleanup failed");
+        }
+    }
     Ok(cleaned)
 }

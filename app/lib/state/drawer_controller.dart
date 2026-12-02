@@ -728,14 +728,13 @@ class DropDrawerController extends ChangeNotifier {
     for (final token in _activeCancelTokens.values.toList()) {
       token.cancel();
     }
-    for (final id in _p2pDownloadIds.keys) {
-      _activeCancelTokens.remove(id);
-    }
+    _activeCancelTokens.clear();
     _p2pDownloadIds.clear();
     _downloadPaths.clear();
     _replicaDownloads.clear();
     _cancellingSends.clear();
     outgoingTransfers.clear();
+    pendingDrops.clear();
     activeTransfers.clear();
     _pendingCloudUploads.clear();
     _syncPlatformTransferState();
@@ -778,10 +777,13 @@ class DropDrawerController extends ChangeNotifier {
     await prefs.setString('device_id.${user!.id}', dev.id);
     await prefs.setString('device_id', dev.id);
 
-    storageBackends = await _api!.listStorageBackends();
+    if (!identical(_api, api)) return;
+    await refreshStorageBackends();
+    if (!identical(_api, api)) return;
     try {
-      shareLinks = await _api!.listShareLinks();
+      await refreshShareLinks();
     } catch (_) {}
+    if (!identical(_api, api)) return;
     unawaited(_connectWs());
 
     if (windowService.supportsEdgeDrawer) {
@@ -804,10 +806,12 @@ class DropDrawerController extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    final api = _api;
     if (files.isNotEmpty) {
       await addFilesToDrawer(files);
     }
     for (final text in texts) {
+      if (!identical(_api, api)) return;
       if (text.trim().isNotEmpty) {
         await addTextToDrawer(text);
       }
@@ -816,7 +820,9 @@ class DropDrawerController extends ChangeNotifier {
 
   Future<void> checkPendingMobileShares() async {
     if (!windowService.isMobile) return;
+    final api = _api;
     final payload = await windowService.consumePendingShares();
+    if (api != null && !identical(_api, api)) return;
     final files = <String>[
       ..._pendingSharedFiles,
       ...(payload['files'] ?? const []),
@@ -1331,7 +1337,9 @@ class DropDrawerController extends ChangeNotifier {
   /// Drops one or more local files or folders into the cross-device drawer.
   /// Folders are seamlessly zipped (preserving structure & UTF-8 names) before syncing.
   Future<void> addFilesToDrawer(List<String> paths) async {
-    if (_api == null || deviceId == null) return;
+    final api = _api;
+    final device = deviceId;
+    if (api == null || device == null) return;
     // Show every dropped entry immediately; each placeholder is replaced by the
     // real item once it has been created on the server.
     final drops = [
@@ -1347,15 +1355,17 @@ class DropDrawerController extends ChangeNotifier {
     notifyListeners();
     for (var i = 0; i < paths.length; i++) {
       try {
-        await _addFileToDrawer(paths[i]);
+        if (!identical(_api, api)) return;
+        await _addFileToDrawer(paths[i], api, device);
       } finally {
-        pendingDrops.remove(drops[i]);
-        notifyListeners();
+        if (pendingDrops.remove(drops[i]) && identical(_api, api)) {
+          notifyListeners();
+        }
       }
     }
   }
 
-  Future<void> _addFileToDrawer(String rawPath) async {
+  Future<void> _addFileToDrawer(String rawPath, ApiClient api, String device) async {
     String filePath = rawPath;
     String? displayName;
 
@@ -1367,6 +1377,7 @@ class DropDrawerController extends ChangeNotifier {
         filePath = await _archiveFolderToZip(rawPath);
         displayName = '$folderName.zip';
       } catch (e) {
+        if (!identical(_api, api)) return;
         statusBanner = l10n.packingFolderFailed(folderName, e);
         notifyListeners();
         return;
@@ -1392,6 +1403,7 @@ class DropDrawerController extends ChangeNotifier {
       thumbBase64 = await windowService.generateThumbnailBase64(filePath);
     }
 
+    if (!identical(_api, api)) return;
     bool shouldRegisterP2p;
     bool shouldAutoCloud;
     String mode;
@@ -1419,8 +1431,8 @@ class DropDrawerController extends ChangeNotifier {
     }
 
     try {
-      final created = await _api!.createItem(
-        deviceId: deviceId!,
+      final created = await api.createItem(
+        deviceId: device,
         kind: 'file',
         name: name,
         size: size,
@@ -1430,6 +1442,7 @@ class DropDrawerController extends ChangeNotifier {
         ttlHours: defaultTtlHours > 0 ? defaultTtlHours : null,
       );
 
+      if (!identical(_api, api)) return;
       localFilePaths[created.id] = filePath;
       unawaited(_persistLocalFilePaths());
       // Show it now instead of waiting for the server's item_added broadcast.
@@ -1449,17 +1462,19 @@ class DropDrawerController extends ChangeNotifier {
         statusBanner = l10n.addedP2pOnly(name);
       }
     } catch (e) {
+      if (!identical(_api, api)) return;
       statusBanner = l10n.addItemFailed(name, e);
     }
     notifyListeners();
   }
 
   Future<void> addTextToDrawer(String text) async {
-    if (_api == null || deviceId == null || text.trim().isEmpty) return;
+    final api = _api;
+    if (api == null || deviceId == null || text.trim().isEmpty) return;
     final trimmed = text.trim();
     final preview =
         trimmed.length > 36 ? '${trimmed.substring(0, 36)}...' : trimmed;
-    await _api!.createItem(
+    await api.createItem(
       deviceId: deviceId!,
       kind: 'text',
       name: preview,
@@ -1469,6 +1484,7 @@ class DropDrawerController extends ChangeNotifier {
       transferMode: 'cloud_cached',
       ttlHours: defaultTtlHours > 0 ? defaultTtlHours : null,
     );
+    if (!identical(_api, api)) return;
     statusBanner = l10n.textSyncedToAllDevices;
     notifyListeners();
   }
@@ -1605,7 +1621,8 @@ class DropDrawerController extends ChangeNotifier {
     String filePath, {
     String? storageBackendId,
   }) async {
-    if (_api == null) return;
+    final api = _api;
+    if (api == null) return;
     if (!canUploadToCloud) {
       statusBanner = l10n.cloudUploadsAreTurnedOffOn2;
       notifyListeners();
@@ -1613,13 +1630,14 @@ class DropDrawerController extends ChangeNotifier {
     }
     final file = File(filePath);
     if (!await file.exists()) {
+      if (!identical(_api, api)) return;
       if (_pendingCloudUploads.remove(itemId) != null) {
         unawaited(_persistPendingCloudUploads());
       }
       return;
     }
     final total = await file.length();
-    if (_activeCancelTokens.containsKey(itemId)) return;
+    if (!identical(_api, api) || _activeCancelTokens.containsKey(itemId)) return;
     final cancelToken = TransferCancelToken();
     _activeCancelTokens[itemId] = cancelToken;
 
@@ -1644,13 +1662,13 @@ class DropDrawerController extends ChangeNotifier {
     notifyListeners();
 
     try {
-      await _api!.uploadItemFile(
+      await api.uploadItemFile(
         itemId: itemId,
         file: file,
         storageBackendId: storageBackendId,
         cancelToken: cancelToken,
         onProgress: (sent, tot) {
-          if (cancelToken.isCancelled) return;
+          if (cancelToken.isCancelled || !identical(_api, api)) return;
           final elapsedMs = sw.elapsedMilliseconds;
           if (elapsedMs - lastNotifyMs < 120 && sent < tot) return;
           lastNotifyMs = elapsedMs;
@@ -1667,7 +1685,7 @@ class DropDrawerController extends ChangeNotifier {
           notifyTransferProgress(itemId);
         },
         onAwaitingConfirmation: () {
-          if (cancelToken.isCancelled) return;
+          if (cancelToken.isCancelled || !identical(_api, api)) return;
           activeTransfers[itemId] = TransferProgress(
             itemId: itemId,
             transferred: total,
@@ -1681,6 +1699,7 @@ class DropDrawerController extends ChangeNotifier {
           notifyTransferProgress(itemId);
         },
       );
+      if (!identical(_api, api)) return;
       _pendingCloudUploads.remove(itemId);
       unawaited(_persistPendingCloudUploads());
       activeTransfers[itemId] = TransferProgress(
@@ -1694,11 +1713,13 @@ class DropDrawerController extends ChangeNotifier {
       );
       statusBanner = l10n.savedToBackend(defaultStorageBackendName);
     } on TransferCancelledException {
+      if (!identical(_api, api)) return;
       _pendingCloudUploads.remove(itemId);
       unawaited(_persistPendingCloudUploads());
       activeTransfers.remove(itemId);
       statusBanner = l10n.uploadCanceled;
     } catch (e) {
+      if (!identical(_api, api)) return;
       activeTransfers[itemId] = TransferProgress(
         itemId: itemId,
         transferred: 0,
@@ -1710,7 +1731,9 @@ class DropDrawerController extends ChangeNotifier {
       );
       statusBanner = l10n.cloudUploadFailed(e);
     } finally {
-      _activeCancelTokens.remove(itemId);
+      if (identical(_activeCancelTokens[itemId], cancelToken)) {
+        _activeCancelTokens.remove(itemId);
+      }
       _syncPlatformTransferState();
     }
     notifyListeners();
@@ -1884,6 +1907,7 @@ class DropDrawerController extends ChangeNotifier {
         },
       );
 
+      if (_activeCancelTokens[itemId] != cancelToken) return;
       localFilePaths[itemId] = saved;
       if (p2pReady) {
         try {
@@ -1963,6 +1987,8 @@ class DropDrawerController extends ChangeNotifier {
 
   /// Batch caches local P2P-only items to configured cloud storage.
   Future<void> batchCacheToCloud(List<DrawerItem> targets) async {
+    final api = _api;
+    if (api == null) return;
     final eligible = targets
         .where((it) =>
             it.kind == 'file' &&
@@ -1978,11 +2004,13 @@ class DropDrawerController extends ChangeNotifier {
     statusBanner = l10n.uploadingFilesBatchTo(eligible.length, defaultStorageBackendName);
     notifyListeners();
     for (final item in eligible) {
+      if (!identical(_api, api)) return;
       final path = localFilePaths[item.id];
       if (path != null) {
         await cacheItemToCloud(item.id, path);
       }
     }
+    if (!identical(_api, api)) return;
     statusBanner = l10n.savedFilesToCloud(eligible.length);
     notifyListeners();
   }
@@ -2093,8 +2121,11 @@ class DropDrawerController extends ChangeNotifier {
   }
 
   Future<void> refreshShareLinks() async {
-    if (_api == null) return;
-    shareLinks = await _api!.listShareLinks();
+    final api = _api;
+    if (api == null) return;
+    final links = await api.listShareLinks();
+    if (!identical(_api, api)) return;
+    shareLinks = links;
     notifyListeners();
   }
 
@@ -2107,9 +2138,14 @@ class DropDrawerController extends ChangeNotifier {
     int? expiresHours,
     int? maxDownloads,
   }) async {
-    if (_api == null) {
+    final api = _api;
+    if (api == null) {
       throw StateError(l10n.notConnectedToTheServer);
     }
+    void checkSession() {
+      if (!identical(_api, api)) throw StateError(l10n.notConnectedToTheServer);
+    }
+
     if (!canCreateShares) {
       throw StateError(l10n.shareLinksAreTurnedOffOn);
     }
@@ -2128,6 +2164,7 @@ class DropDrawerController extends ChangeNotifier {
         statusBanner = l10n.savingBeforeSharing(item.name);
         notifyListeners();
         await cacheItemToCloud(item.id, localPath);
+        checkSession();
         final latestTransfer = activeTransfers[item.id];
         if (latestTransfer?.error != null) {
           throw StateError(l10n.autoUploadFailed(item.name, latestTransfer!.error!));
@@ -2136,20 +2173,22 @@ class DropDrawerController extends ChangeNotifier {
     }
 
     final link = targets.length == 1 && (title == null || title.trim().isEmpty)
-        ? await _api!.createShareLink(
+        ? await api.createShareLink(
             itemId: targets.first.id,
             passcode: passcode,
             expiresHours: expiresHours,
             maxDownloads: maxDownloads,
           )
-        : await _api!.createBatchShareLink(
+        : await api.createBatchShareLink(
             itemIds: targets.map((e) => e.id).toList(),
             title: title,
             passcode: passcode,
             expiresHours: expiresHours,
             maxDownloads: maxDownloads,
           );
+    checkSession();
     await refreshShareLinks();
+    checkSession();
     statusBanner = l10n.shareLinkCreated(buildFullShareUrl(link.sharePath));
     notifyListeners();
     return link;
@@ -2170,8 +2209,10 @@ class DropDrawerController extends ChangeNotifier {
   }
 
   Future<void> revokeShareLink(String code) async {
-    if (_api == null) return;
-    await _api!.deleteShareLink(code);
+    final api = _api;
+    if (api == null) return;
+    await api.deleteShareLink(code);
+    if (!identical(_api, api)) return;
     shareLinks.removeWhere((e) => e.code == code);
     statusBanner = l10n.shareLinkRevoked;
     notifyListeners();

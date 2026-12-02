@@ -363,6 +363,7 @@ async fn quark_uses_instant_upload_when_the_cloud_has_the_file() {
             "/1/clouddrive/file/sort" => quark_envelope(json!({"list": []})),
             "/1/clouddrive/file/upload/pre" => quark_envelope(json!({"task_id": "task-1", "finish": false})),
             "/1/clouddrive/file/update/hash" => quark_envelope(json!({"finish": true, "fid": "fid-instant"})),
+            "/1/clouddrive/file/download" if req.json()["fids"] == json!(["missing"]) => quark_envelope(json!([])),
             "/1/clouddrive/file/download" => {
                 let host = req.headers["host"].clone();
                 quark_envelope(json!([{"download_url": format!("http://{host}/blob/fid-instant"), "size": 5}]))
@@ -396,6 +397,8 @@ async fn quark_uses_instant_upload_when_the_cloud_has_the_file() {
     assert_eq!(hash["sha1"], "b58c9904ba6f4a89d1b64ca1214dfbdfb0cde76d"); // sha1("quark")
     assert!(!requests.iter().any(|r| r.path.ends_with("/upload/auth")), "no OSS upload needed");
 
+    assert!(provider.object_exists("fid-instant").await.unwrap());
+    assert!(!provider.object_exists("missing").await.unwrap());
     let downloaded = read_download(provider.resolve_download("fid-instant").await.unwrap()).await;
     assert_eq!(downloaded, b"quark");
     let blob = mock.requests().into_iter().find(|r| r.path == "/blob/fid-instant").unwrap();
@@ -547,6 +550,7 @@ async fn spawn_baidu_mock() -> (String, Mock, Arc<Mutex<Vec<String>>>) {
                 assert!(req.headers["content-type"].starts_with("multipart/form-data"));
                 json_reply(json!({"md5": "x"}))
             }
+            "/rest/2.0/xpan/multimedia" if req.query["fsids"] != "[4242]" => json_reply(json!({"errno": 0, "list": []})),
             "/rest/2.0/xpan/multimedia" => {
                 let host = req.headers["host"].clone();
                 json_reply(json!({"errno": 0, "list": [{"dlink": format!("http://{host}/file/4242?sign=1"), "size": 11}]}))
@@ -641,6 +645,8 @@ async fn baidu_saves_each_single_use_refresh_token() {
     // md5("baidu bytes") as the only 4 MiB block.
     let blocks: Vec<String> = serde_json::from_str(&precreate["block_list"]).unwrap();
     assert_eq!(blocks, ["43a355aa09c0cb111f07d208a2b99fe5"]);
+    assert!(fresh.object_exists(&put.stored_key).await.unwrap());
+    assert!(!fresh.object_exists("123|missing").await.unwrap());
     let downloaded = read_download(fresh.resolve_download(&put.stored_key).await.unwrap()).await;
     assert_eq!(downloaded, b"baidu bytes");
     fresh.delete(&put.stored_key).await.unwrap();

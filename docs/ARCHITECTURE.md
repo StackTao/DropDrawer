@@ -34,10 +34,9 @@ DropDrawer 将**控制面**与**数据面**解耦：
   - 在 macOS / Windows 上，传输循环每 200ms 轮询 `detect_path_kind(&conn)` 实时上报 `p2p_connecting` / `p2p_direct` / `p2p_relay`。
   - 若连接 6 秒后仍停留在中继路径，仅由下载发起方触发 `RelayProbe`（[relay_probe.rs](../crates/p2p-core/src/relay_probe.rs)），携带完整 `EndpointAddr` 发起一次辅助 QUIC 握手促使 `iroh` 重新打洞；完成后以 `PROBE_CODE (0x4450)` 关闭，接收端静默忽略该辅助连接。
 - **断点续传与防冲突**：
-  - 分片临时文件命名为 `<dest_path>.dropdrawer.part`（追加后缀而非替换扩展名），彻底避免 `a.png` 与 `a.jpg` 冲突。
-  - 分片旁的 `<dest_path>.dropdrawer.part.owner` 记录所属条目 ID：同名但属于其他条目的分片不会被续传（删除后从 0 开始）；无 owner 文件的旧分片按原逻辑续传。接收方写入超过对端声明大小的数据时立即中止。
-  - 本地通过 `PartialLease` (`DashSet<PathBuf>`) 防止并发写入同一目标路径。
-  - 对升级前遗留的旧命名 `a.dropdrawer.part`：仅在无同名异后缀歧义（`!skip_legacy_resume`）且对端校验前缀 BLAKE3 一致时才安全迁入续传，否则保留原文件不误删。
+  - 下载在目标父目录内创建专用子目录，以条目 ID 和完整目标文件名区分；已有目录须有匹配的归属标记才能复用。成功落盘后清理此次使用的分片目录。
+  - 本地通过 `PartialLease` (`DashSet<PathBuf>`) 防止并发写入同一目标路径。接收数据超过对端声明大小时立即中止。
+  - 对旧的相邻分片，先检查归属标记；替换扩展名的旧格式还须排除同名异后缀歧义。经对端验证前缀 BLAKE3 后复制到专用目录续传，原文件与相邻标记始终保留。
 - **完整性与送达回执**：
   - 接收方写完分片后计算全文件 BLAKE3 校验和，通过后原子 `rename` 到目标路径。
   - 若协商支持回执（`wants_receipt` / `supports_receipt`，向后兼容旧版），接收方落盘后发送应用关闭码 `DELIVERED_CODE (0x4444)`；发送方先通过 `send.stopped().await` 确认对端读完流（`Ok(None)`），再等待 `DELIVERED_CODE` 确认送达，真实断线或 `STOP_SENDING` 会如实报错。

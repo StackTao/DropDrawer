@@ -38,7 +38,7 @@
 7. **禁止在覆盖下载失败时先删除已有目标文件**：云端下载写入同卷临时目录后再原子 `rename` 到目标路径；禁止在 `catch` 中先 `delete` 目标文件再重试，以免临时文件被占用时删丢用户原文件。
 8. **发送端必须确认送达回执**：`crates/p2p-core/src/lib.rs` 中 `send.stopped().await` 仅 `Ok(None)` 代表流确认完毕，配合 `wants_receipt` / `DELIVERED_CODE (0x4444)` 确认接收方落盘；不要吞掉 `Ok(Some(_))` 或非取消断线错误。
 9. **终态事件不可被进度刷新挤掉**：`crates/p2p-core/src/transfers.rs` 将 `live` 进度与 `finished` 终态分队列存储，并避免在 FFI 内对 `Mutex::lock()` 使用 `.unwrap()`。
-10. **分片文件命名不能碰撞同名异后缀**：统一使用 `<dest_path>.dropdrawer.part`（`part_path_for`），不要使用 `with_extension("dropdrawer.part")`；对旧分片仅在校验前缀 BLAKE3 一致且无歧义时迁移。
+10. **分片不能覆盖用户文件**：在目标同卷、按条目 ID 和完整文件名区分的专用目录内写入 `<文件名>.dropdrawer.part`。旧分片只在归属无歧义且对端验证前缀 BLAKE3 后复制续传，保留原文件和旁边的 `.owner`。
 
 ### 桌面端平台避坑点
 11. **Flutter `instantiateImageCodecWithSize` 所有权规则**：传入 `ui.instantiateImageCodecWithSize(buffer, ...)` 的 `ImmutableBuffer` 会由该方法自动释放，**严禁在外层 `finally` 中重复调用 `buffer.dispose()`**（会触发重复释放断言导致缩略图返回 `null`）。

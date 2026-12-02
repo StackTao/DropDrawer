@@ -88,6 +88,22 @@ struct QuarkDownloadItem {
 }
 
 impl QuarkProvider {
+    async fn download_metadata(&self, stored_key: &str) -> anyhow::Result<QuarkDownloadItem> {
+        let resp = self
+            .apply_headers(self.http.post(self.endpoint("/1/clouddrive/file/download")))
+            .json(&json!({ "fids": [stored_key] }))
+            .send()
+            .await?;
+
+        let env: QuarkResp<Vec<QuarkDownloadItem>> = resp.json().await?;
+        if env.code != 0 {
+            anyhow::bail!("Quark download link failed ({}): {}", env.code, env.message);
+        }
+        env.data
+            .and_then(|mut v| v.pop())
+            .ok_or_else(|| anyhow::anyhow!("Quark returned empty download list"))
+    }
+
     pub fn new(
         http: reqwest::Client,
         cookie: String,
@@ -171,21 +187,15 @@ impl StorageProvider for QuarkProvider {
         })
     }
 
-    async fn resolve_download(&self, stored_key: &str) -> anyhow::Result<DownloadResolution> {
-        let resp = self
-            .apply_headers(self.http.post(self.endpoint("/1/clouddrive/file/download")))
-            .json(&json!({ "fids": [stored_key] }))
-            .send()
-            .await?;
+    async fn object_exists(&self, stored_key: &str) -> anyhow::Result<bool> {
+        Ok(self
+            .download_metadata(stored_key)
+            .await
+            .is_ok_and(|info| !info.download_url.is_empty() && self.guard.check_url(&info.download_url).is_ok()))
+    }
 
-        let env: QuarkResp<Vec<QuarkDownloadItem>> = resp.json().await?;
-        if env.code != 0 {
-            anyhow::bail!("Quark download link failed ({}): {}", env.code, env.message);
-        }
-        let item = env
-            .data
-            .and_then(|mut v| v.pop())
-            .ok_or_else(|| anyhow::anyhow!("Quark returned empty download list"))?;
+    async fn resolve_download(&self, stored_key: &str) -> anyhow::Result<DownloadResolution> {
+        let item = self.download_metadata(stored_key).await?;
 
         // Proxy with Quark Cookie + PC UA so clients never hit UA/Cookie 403 rejections.
         self.guard.check_url(&item.download_url)?;

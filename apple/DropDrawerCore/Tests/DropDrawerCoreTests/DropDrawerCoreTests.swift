@@ -670,7 +670,37 @@ struct DropDrawerCoreTests {
         #expect(!log.contains(root.path))
         #expect(!log.contains("deviceId=device"))
         try fm.removeItem(at: handoff)
-        #expect(try Data(contentsOf: restarted.downloadsDirectory().appendingPathComponent("handoff.txt")) == payload)
+        let savedHandoff = restarted.downloadsDirectory().appendingPathComponent("handoff.txt")
+        #expect(try Data(contentsOf: savedHandoff) == payload)
+        #expect(restarted.clearLocalCache() == 0)
+        #expect(try Data(contentsOf: savedHandoff) == payload)
+        #expect(storage.pendingCloudUploads[restored.id] != nil)
+    }
+
+    @Test("Cache cleanup removes downloaded cloud copies and preserves local originals")
+    @MainActor
+    func clearDownloadedCloudCopy() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let suite = UUID().uuidString
+        let storage = SessionStorage(suiteName: suite, keychainService: suite)
+        defer { storage.clearSession(); UserDefaults.standard.removePersistentDomain(forName: suite) }
+        storage.user = UserProfile(id: "alice", username: "Alice")
+        storage.deviceId = "phone"
+        let store = DropDrawerStore(storage: storage, documentsRoot: root, shareQueues: [])
+        let dir = store.downloadsDirectory()
+        for (name, owner) in [("copy", "desktop"), ("original", "phone")] {
+            let file = dir.appendingPathComponent(name)
+            try Data(name.utf8).write(to: file)
+            store.localFilePaths[name] = file.path
+            store.items.append(DrawerItem(id: name, userId: "alice", ownerDeviceId: owner, name: name, cloudReady: true))
+        }
+        #expect(store.localCacheSizeBytes() == 4)
+        #expect(store.clearLocalCache() == 1)
+        #expect(store.localCacheSizeBytes() == 0)
+        #expect(!FileManager.default.fileExists(atPath: dir.appendingPathComponent("copy").path))
+        #expect(try Data(contentsOf: dir.appendingPathComponent("original")) == Data("original".utf8))
+        #expect(storage.localFilePaths == ["original": dir.appendingPathComponent("original").path])
     }
 
     @Test("Overlapping same-name downloads never select a reserved or existing file")

@@ -573,6 +573,26 @@ impl StorageProvider for GoogleDriveProvider {
         }
     }
 
+    async fn object_exists(&self, key: &str) -> anyhow::Result<bool> {
+        let url = format!(
+            "{}/drive/v3/files/{}",
+            self.api_base(),
+            urlencoding::encode(key)
+        );
+        let resp = self
+            .http
+            .get(url)
+            .query(&[("fields", "id,trashed")])
+            .bearer_auth(self.access_token().await?)
+            .send()
+            .await?;
+        if !resp.status().is_success() {
+            return Ok(false);
+        }
+        let metadata: serde_json::Value = resp.json().await?;
+        Ok(metadata["id"].as_str() == Some(key) && metadata["trashed"].as_bool() == Some(false))
+    }
+
     async fn resolve_download(&self, stored_key: &str) -> anyhow::Result<DownloadResolution> {
         let token = self.access_token().await?;
         let url = format!(
@@ -702,6 +722,18 @@ mod tests {
                 }),
             )
             .route(
+                "/drive/v3/files/{id}",
+                axum::routing::get(
+                    |axum::extract::Path(id): axum::extract::Path<String>| async move {
+                        match id.as_str() {
+                            "missing" => StatusCode::NOT_FOUND.into_response(),
+                            _ => axum::Json(json!({"id": id, "trashed": id == "trashed"}))
+                                .into_response(),
+                        }
+                    },
+                ),
+            )
+            .route(
                 "/upload/drive/v3/files",
                 post(move || {
                     let loc = format!("{base_for_init}/session/abc");
@@ -818,6 +850,16 @@ mod tests {
             },
         )
         .with_chunk_size(256 * 1024)
+    }
+
+    #[tokio::test]
+    async fn reuse_requires_a_live_drive_file() {
+        let (base, handle) = spawn_mock_drive(Arc::default()).await;
+        let provider = make_provider(&base);
+        assert!(provider.object_exists("present").await.unwrap());
+        assert!(!provider.object_exists("trashed").await.unwrap());
+        assert!(!provider.object_exists("missing").await.unwrap());
+        handle.abort();
     }
 
     #[tokio::test]

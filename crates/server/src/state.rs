@@ -528,6 +528,22 @@ impl AppState {
         lock.lock_owned().await
     }
 
+    pub(crate) async fn delete_unreferenced_object(
+        &self,
+        user: &str,
+        backend: &str,
+        key: &str,
+    ) -> anyhow::Result<()> {
+        let _lock = self.lock_storage_object(backend, key).await;
+        if self.db.count_other_storage_refs(user, backend, key, "")? == 0 {
+            let backend = self.resolve_backend(user, Some(backend))?;
+            crate::policy::ensure_endpoints_allowed(&self.runtime_settings(), &backend.config)
+                .await?;
+            self.build_storage_provider(&backend)?.delete(key).await?;
+        }
+        Ok(())
+    }
+
     pub(crate) async fn delete_drawer_item(
         &self,
         user_id: &str,

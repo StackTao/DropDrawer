@@ -135,7 +135,7 @@ pub trait StorageProvider: Send + Sync {
 
     /// Check whether a stored object still physically exists before deduplicating onto it.
     async fn object_exists(&self, _stored_key: &str) -> anyhow::Result<bool> {
-        Ok(true)
+        Ok(false)
     }
 
     /// Delete a stored object (used for manual removal and TTL expiration).

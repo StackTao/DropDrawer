@@ -22,7 +22,7 @@ use iroh::{
 use protocol::{P2pPathKind, P2pTransferProgress};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
-use tokio::sync::{Notify, OnceCell, Semaphore};
+use tokio::sync::{Notify, Semaphore};
 use uuid::Uuid;
 
 pub const DROPDRAWER_ALPN: &[u8] = b"/dropdrawer/file/1";
@@ -70,13 +70,52 @@ pub struct RegisteredFileInfo {
     pub blake3_hash: String,
 }
 
-/// `(size, blake3 hex)` of a shared file, computed once in the background.
+/// `(size, blake3 hex)` of a shared file.
 type FileDigest = (u64, String);
+
+#[derive(Debug, PartialEq, Eq)]
+struct FileStamp {
+    size: u64,
+    modified: std::time::SystemTime,
+    #[cfg(unix)]
+    identity: (u64, u64, i64, i64),
+}
+
+impl FileStamp {
+    fn read(file: &std::fs::File) -> std::io::Result<Self> {
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt;
+        let meta = file.metadata()?;
+        Ok(Self {
+            size: meta.len(),
+            modified: meta.modified()?,
+            #[cfg(unix)]
+            identity: (meta.dev(), meta.ino(), meta.ctime(), meta.ctime_nsec()),
+        })
+    }
+}
+
+#[derive(Debug)]
+struct CachedDigest {
+    stamp: FileStamp,
+    digest: FileDigest,
+}
+
+impl CachedDigest {
+    fn compute(file: &mut std::fs::File, stamp: FileStamp) -> anyhow::Result<Self> {
+        let digest = hash_open_file(file)?;
+        anyhow::ensure!(
+            FileStamp::read(file)? == stamp,
+            "file changed while hashing"
+        );
+        Ok(Self { stamp, digest })
+    }
+}
 
 #[derive(Debug, Clone)]
 struct SharedFileEntry {
     path: PathBuf,
-    digest: Arc<OnceCell<FileDigest>>,
+    digest: Arc<tokio::sync::Mutex<Option<CachedDigest>>>,
 }
 
 #[derive(Debug, Clone)]
@@ -98,15 +137,28 @@ struct SourceState {
 }
 
 impl SourceState {
-    async fn digest(&self, entry: &SharedFileEntry) -> anyhow::Result<FileDigest> {
-        entry
-            .digest
-            .get_or_try_init(|| async {
-                let _permit = self.hash_permits.acquire().await?;
-                compute_file_blake3(&entry.path).await
-            })
-            .await
-            .cloned()
+    async fn open_hashed(
+        &self,
+        entry: &SharedFileEntry,
+    ) -> anyhow::Result<(tokio::fs::File, FileDigest)> {
+        let mut cached = entry.digest.lock().await;
+        let file = tokio::fs::File::open(&entry.path).await?.into_std().await;
+        let stamp = FileStamp::read(&file)?;
+        // Without a file identity and change time, a same-size replacement can retain its mtime.
+        if let Some(previous) = cached.as_ref().filter(|d| cfg!(unix) && d.stamp == stamp) {
+            return Ok((tokio::fs::File::from_std(file), previous.digest.clone()));
+        }
+        let _permit = self.hash_permits.acquire().await?;
+        let (file, digest) = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
+            let mut file = file;
+            let digest = CachedDigest::compute(&mut file, stamp)?;
+            std::io::Seek::rewind(&mut file)?;
+            Ok((file, digest))
+        })
+        .await??;
+        let result = digest.digest.clone();
+        *cached = Some(digest);
+        Ok((tokio::fs::File::from_std(file), result))
     }
 
     /// Redeems `token` for `item_id`, waiting briefly in case the control server's
@@ -322,8 +374,8 @@ impl P2pNode {
                 .shared_files
                 .iter()
                 .filter_map(|entry| {
-                    let (_, hash) = entry.digest.get()?;
-                    Some((entry.key().clone(), hash.clone()))
+                    let cached = entry.digest.try_lock().ok()?;
+                    Some((entry.key().clone(), cached.as_ref()?.digest.1.clone()))
                 })
                 .collect(),
         }
@@ -356,7 +408,7 @@ impl P2pNode {
             item_id.clone(),
             SharedFileEntry {
                 path: path.clone(),
-                digest: Arc::new(OnceCell::new()),
+                digest: Arc::default(),
             },
         );
         Ok(RegisteredFileInfo {
@@ -367,7 +419,7 @@ impl P2pNode {
         })
     }
 
-    /// Computes (once) and returns the registered file's size and BLAKE3 hash.
+    /// Computes or refreshes and returns the registered file's size and BLAKE3 hash.
     pub async fn ensure_hashed(&self, item_id: &str) -> anyhow::Result<(u64, String)> {
         let entry = self
             .source
@@ -375,7 +427,7 @@ impl P2pNode {
             .get(item_id)
             .map(|e| e.clone())
             .ok_or_else(|| anyhow::anyhow!("file not registered: {item_id}"))?;
-        self.source.digest(&entry).await
+        Ok(self.source.open_hashed(&entry).await?.1)
     }
 
     pub fn unregister_file(&self, item_id: &str) {
@@ -552,36 +604,32 @@ impl P2pNode {
         let progress = &mut transfer.progress;
         progress.path_kind = detect_path_kind(&conn);
         self.relay_probe.schedule(&conn, Some(remote_addr));
-        let part_path = part_path_for(&dest_path);
-        let owner_path = part_owner_path_for(&part_path);
-        let _destination = PartialLease::acquire(&self.partial_paths, &part_path)
+        let _destination = PartialLease::acquire(&self.partial_paths, &dest_path)
             .ok_or_else(|| anyhow::anyhow!("download destination is already in use"))?;
-        let legacy = dest_path.with_extension("dropdrawer.part");
+        let dir = partial_directory(&dest_path, &progress.item_id)?;
+        let part_path = dir.join(part_path_for(&dest_path).file_name().unwrap());
+        let adjacent = part_path_for(&dest_path);
+        let old_owner = part_owner_path_for(&adjacent);
+        let legacy = if adjacent.is_file() {
+            adjacent.clone()
+        } else {
+            dest_path.with_extension("dropdrawer.part")
+        };
         let mut partial_file = None;
         let receive = async {
             let (mut send, mut recv) = conn.open_bi().await?;
 
-            // Check partial file for resumable transfer
-            if let Some(parent) = dest_path.parent() {
-                tokio::fs::create_dir_all(parent).await?;
-            }
-            let existing = tokio::fs::metadata(&part_path).await;
-            let mut existing_offset = match existing {
-                Ok(meta) => meta.len(),
+            let mut existing_offset = match tokio::fs::symlink_metadata(&part_path).await {
+                Ok(meta) if meta.is_file() => meta.len(),
+                Ok(_) => anyhow::bail!("invalid partial file"),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => 0,
                 Err(e) => return Err(e.into()),
             };
-            // Another item saved under the same file name may have left this partial.
-            // Resuming it would append this item's bytes to that item's prefix.
-            if existing_offset > 0 && !partial_belongs_to(&owner_path, &progress.item_id).await {
-                tokio::fs::remove_file(&part_path).await?;
-                existing_offset = 0;
-            }
-            tokio::fs::write(&owner_path, progress.item_id.as_bytes()).await?;
-            let legacy_lease = if !req.skip_legacy_resume
-                && existing_offset == 0
-                && legacy != part_path
+            let legacy_lease = if existing_offset == 0
+                && legacy != dest_path
                 && legacy.is_file()
+                && (legacy != adjacent || partial_belongs_to(&old_owner, &progress.item_id).await)
+                && (legacy == adjacent || !req.skip_legacy_resume)
             {
                 PartialLease::acquire(&self.partial_paths, &legacy)
             } else {
@@ -592,8 +640,10 @@ impl P2pNode {
                     .await
                     .is_ok_and(|m| m.is_file())
             {
-                let (size, hash) = compute_file_blake3(&legacy).await?;
-                Some(LegacyPrefix { size, hash })
+                compute_file_blake3(&legacy)
+                    .await
+                    .ok()
+                    .map(|(size, hash)| LegacyPrefix { size, hash })
             } else {
                 None
             };
@@ -633,7 +683,8 @@ impl P2pNode {
                     .ok_or_else(|| anyhow::anyhow!("unexpected legacy resume offset"))?;
                 // Both endpoints verified the old prefix against the requested source.
                 // The leases keep another local transfer from moving either path.
-                std::fs::rename(&legacy, &part_path)?;
+                // The adjacent name might be a user file even when its bytes match.
+                tokio::fs::copy(&legacy, &part_path).await?;
                 existing_offset = prefix.size;
             }
             drop(legacy_lease);
@@ -725,11 +776,22 @@ impl P2pNode {
                 flush?;
             }
         }
+        if received.is_err() && matches!(part_path.try_exists(), Ok(false)) {
+            let _ = tokio::fs::remove_file(dir.join("owner")).await;
+            let _ = tokio::fs::remove_dir(&dir).await;
+        }
         let resp_header = received?;
         let total_bytes = resp_header.size;
 
         // Verify BLAKE3 integrity on the completed file before renaming.
-        let (actual_size, actual_hash) = compute_file_blake3(&part_path).await?;
+        let verify_path = part_path.clone();
+        let verified = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
+            let mut file = std::fs::File::open(verify_path)?;
+            let stamp = FileStamp::read(&file)?;
+            CachedDigest::compute(&mut file, stamp)
+        })
+        .await??;
+        let (actual_size, actual_hash) = &verified.digest;
         if transfer.cancel.try_recv().is_ok() {
             conn.close(transfers::CANCEL_CODE.into(), b"transfer cancelled");
             return Err(Cancelled.into());
@@ -739,9 +801,8 @@ impl P2pNode {
         {
             return Err(Cancelled.into());
         }
-        if actual_size != total_bytes || actual_hash != resp_header.blake3_hash {
+        if *actual_size != total_bytes || *actual_hash != resp_header.blake3_hash {
             let _ = tokio::fs::remove_file(&part_path).await;
-            let _ = tokio::fs::remove_file(&owner_path).await;
             anyhow::bail!(
                 "BLAKE3 integrity mismatch (expected {} bytes / {}, got {} bytes / {})",
                 total_bytes,
@@ -752,19 +813,19 @@ impl P2pNode {
         }
 
         tokio::fs::rename(&part_path, &dest_path).await?;
-        let _ = tokio::fs::remove_file(&owner_path).await;
+        let _ = tokio::fs::remove_file(dir.join("owner")).await;
+        let _ = tokio::fs::remove_dir(&dir).await;
         if resp_header.supports_receipt {
             conn.close(DELIVERED_CODE.into(), b"file verified and saved");
         }
         progress.bytes_transferred = total_bytes;
         progress.speed_bps = 0;
         // Only publish files after the digest check and final rename succeeded.
-        let digest = OnceCell::new_with(Some((actual_size, actual_hash)));
         self.source.shared_files.insert(
             progress.item_id.clone(),
             SharedFileEntry {
                 path: dest_path.clone(),
-                digest: Arc::new(digest),
+                digest: Arc::new(tokio::sync::Mutex::new(Some(verified))),
             },
         );
         progress.saved_path = Some(dest_path.to_string_lossy().to_string());
@@ -820,14 +881,7 @@ async fn handle_incoming_connection(
         return reject_pull(&conn, &mut send, "file not found on source device").await;
     };
 
-    let opened = match source.digest(&entry).await {
-        Ok(digest) => tokio::fs::File::open(&entry.path)
-            .await
-            .map(|f| (f, digest))
-            .map_err(anyhow::Error::from),
-        Err(err) => Err(err),
-    };
-    let (mut file, (entry_size, entry_hash)) = match opened {
+    let (mut file, (entry_size, entry_hash)) = match source.open_hashed(&entry).await {
         Ok(opened) => opened,
         Err(err) => {
             return reject_pull(&conn, &mut send, &format!("source file unreadable: {err}")).await;
@@ -1009,6 +1063,50 @@ fn part_path_for(dest_path: &Path) -> PathBuf {
     PathBuf::from(os)
 }
 
+/// Only resume inside a directory we created for this item and destination.
+fn partial_directory(dest: &Path, item: &str) -> anyhow::Result<PathBuf> {
+    use std::io::Write;
+    let parent = dest.parent().unwrap_or(Path::new("."));
+    std::fs::create_dir_all(parent)?;
+    let name = dest
+        .file_name()
+        .ok_or_else(|| anyhow::anyhow!("missing destination filename"))?;
+    let mut hash = blake3::Hasher::new();
+    hash.update(name.as_encoded_bytes())
+        .update(&[0])
+        .update(item.as_bytes());
+    let label = format!(".dropdrawer-transfer-{}", hash.finalize().to_hex());
+    let marker = format!("DropDrawer partial v1\n{label}");
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    for index in 0u32.. {
+        let dir = parent.join(if index == 0 {
+            label.clone()
+        } else {
+            format!("{label}-{index}")
+        });
+        let owner = dir.join("owner");
+        match builder.create(&dir) {
+            Ok(()) => {
+                std::fs::File::create_new(&owner)?.write_all(marker.as_bytes())?;
+                return Ok(dir);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                if std::fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir())
+                    && std::fs::symlink_metadata(&owner)
+                        .is_ok_and(|m| m.is_file() && m.len() == marker.len() as u64)
+                    && std::fs::read(&owner).is_ok_and(|bytes| bytes == marker.as_bytes())
+                {
+                    return Ok(dir);
+                }
+            }
+            Err(e) => return Err(e.into()),
+        }
+    }
+    anyhow::bail!("no available partial directory")
+}
+
 /// Records which drawer item a `.dropdrawer.part` file belongs to.
 fn part_owner_path_for(part_path: &Path) -> PathBuf {
     let mut os = OsString::from(part_path.as_os_str());
@@ -1019,9 +1117,14 @@ fn part_owner_path_for(part_path: &Path) -> PathBuf {
 /// Partials written before owners were recorded have no owner file; keep resuming
 /// those as before. Otherwise the partial must belong to `item_id`.
 async fn partial_belongs_to(owner_path: &Path, item_id: &str) -> bool {
-    match tokio::fs::read_to_string(owner_path).await {
-        Ok(owner) => owner.trim() == item_id,
-        Err(_) => true,
+    match tokio::fs::symlink_metadata(owner_path).await {
+        Ok(meta) if meta.is_file() && meta.len() <= item_id.len() as u64 + 2 => {
+            tokio::fs::read_to_string(owner_path)
+                .await
+                .is_ok_and(|owner| owner.trim() == item_id)
+        }
+        Ok(_) => false,
+        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
     }
 }
 
@@ -1062,22 +1165,22 @@ async fn read_frame<R: AsyncReadExt + Unpin>(r: &mut R) -> anyhow::Result<Vec<u8
 
 pub async fn compute_file_blake3(path: &Path) -> anyhow::Result<(u64, String)> {
     let path = path.to_path_buf();
-    tokio::task::spawn_blocking(move || {
-        let mut file = std::fs::File::open(&path)?;
-        let mut hasher = blake3::Hasher::new();
-        let mut buf = vec![0u8; 256 * 1024];
-        let mut total = 0u64;
-        loop {
-            let n = std::io::Read::read(&mut file, &mut buf)?;
-            if n == 0 {
-                break;
-            }
-            hasher.update(&buf[..n]);
-            total += n as u64;
+    tokio::task::spawn_blocking(move || hash_open_file(&mut std::fs::File::open(path)?)).await?
+}
+
+fn hash_open_file(file: &mut std::fs::File) -> anyhow::Result<FileDigest> {
+    let mut hasher = blake3::Hasher::new();
+    let mut buf = vec![0u8; CHUNK_SIZE];
+    let mut total = 0u64;
+    loop {
+        let n = std::io::Read::read(file, &mut buf)?;
+        if n == 0 {
+            break;
         }
-        Ok((total, hasher.finalize().to_hex().to_string()))
-    })
-    .await?
+        hasher.update(&buf[..n]);
+        total += n as u64;
+    }
+    Ok((total, hasher.finalize().to_hex().to_string()))
 }
 
 /// Start with only the preferred relay so public relay latency cannot override
@@ -1186,7 +1289,9 @@ mod tests {
             let receiver = start("receiver").await.unwrap();
             let src = dir.path().join("source.bin");
             let dest = dir.path().join("received.bin");
-            let part = part_path_for(&dest);
+            let part = partial_directory(&dest, "item")
+                .unwrap()
+                .join(part_path_for(&dest).file_name().unwrap());
             std::fs::File::create(&src)
                 .unwrap()
                 .set_len(32 * 1024 * 1024)
@@ -1364,11 +1469,7 @@ mod tests {
                     .any(|e| !e.finished && e.path_kind == P2pPathKind::Direct)
             );
             assert_eq!(tokio::fs::read(&dest_file).await.unwrap(), payload);
-            if matches {
-                assert!(!legacy.exists());
-            } else {
-                assert_eq!(tokio::fs::read(&legacy).await.unwrap(), prefix);
-            }
+            assert_eq!(tokio::fs::read(&legacy).await.unwrap(), prefix);
         }
 
         node_a.shutdown().await;
@@ -1549,13 +1650,30 @@ mod tests {
             );
             pull(&receiver, &sender, "item-b", "t", &dest).await.unwrap();
             assert_eq!(std::fs::read(&dest).unwrap(), payload);
-            assert!(!part.exists() && !owner.exists());
+            // Adjacent names can be ordinary user files. Never overwrite or remove them.
+            assert_eq!(std::fs::read(&part).unwrap(), vec![0xAAu8; 100 * 1024]);
+            assert_eq!(std::fs::read_to_string(&owner).unwrap(), "item-a");
 
             sender.shutdown().await;
             receiver.shutdown().await;
         })
         .await
         .expect("transfer must finish");
+    }
+
+    #[tokio::test]
+    async fn edited_source_uses_its_current_digest() {
+        let dir = TempDir::new().unwrap();
+        let node = lan_node(dir.path(), "sender").await;
+        let path = dir.path().join("draft.txt");
+        std::fs::write(&path, b"draft 1").unwrap();
+        node.register_file("item".into(), &path).await.unwrap();
+        std::fs::write(&path, b"draft 2").unwrap();
+        assert_eq!(
+            node.ensure_hashed("item").await.unwrap(),
+            compute_file_blake3(&path).await.unwrap()
+        );
+        node.shutdown().await;
     }
 
     #[test]

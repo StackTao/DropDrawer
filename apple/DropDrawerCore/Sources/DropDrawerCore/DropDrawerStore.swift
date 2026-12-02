@@ -1729,45 +1729,44 @@ public final class DropDrawerStore: ObservableObject {
         }
     }
 
-    public func localCacheSizeBytes() -> Int64 {
-        let fm = FileManager.default
-        let dir = downloadsDirectory()
-        guard let enumerator = fm.enumerator(
-            at: dir,
-            includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
-            options: [.skipsHiddenFiles]
-        ) else { return 0 }
-        var total: Int64 = 0
-        for case let fileURL as URL in enumerator {
-            guard let vals = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
-                  vals.isRegularFile == true,
-                  let size = vals.fileSize
-            else { continue }
-            total += Int64(size)
+    private func removableDownloads() -> [(id: String, url: URL, size: Int64)] {
+        guard let deviceId, let user else { return [] }
+        let dir = downloadsDirectory().standardizedFileURL
+        func pathKey(_ path: String) -> String {
+            URL(fileURLWithPath: path).standardizedFileURL.path.lowercased()
         }
-        return total
+        let owners = Dictionary(grouping: localFilePaths.values, by: pathKey)
+        let busy = Set(pendingCloudUploads.values.map(pathKey))
+            .union(downloadDestinations.values.map(pathKey))
+        let sending = Set(outgoingTransfers.values.map { $0.progress.itemId })
+        return items.compactMap { item in
+            guard item.userId == user.id, item.cloudReady, item.ownerDeviceId != deviceId,
+                  activeCancelTokens[item.id] == nil, !sending.contains(item.id),
+                  let path = localFilePaths[item.id],
+                  owners[pathKey(path)]?.count == 1, !busy.contains(pathKey(path)) else { return nil }
+            let url = URL(fileURLWithPath: path).standardizedFileURL
+            guard url.deletingLastPathComponent().path == dir.path,
+                  let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+                  info.isRegularFile == true, let size = info.fileSize else { return nil }
+            return (item.id, url, Int64(size))
+        }
+    }
+
+    public func localCacheSizeBytes() -> Int64 {
+        removableDownloads().reduce(0) { $0 + $1.size }
     }
 
     @discardableResult
     public func clearLocalCache() -> Int {
-        let fm = FileManager.default
-        let dir = downloadsDirectory()
         var removedCount = 0
-        if let entries = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
-            for entry in entries {
-                if (try? fm.removeItem(at: entry)) != nil {
-                    removedCount += 1
-                }
-            }
+        for file in removableDownloads() {
+            guard (try? FileManager.default.removeItem(at: file.url)) != nil else { continue }
+            removedCount += 1
+            localFilePaths.removeValue(forKey: file.id)
+            thumbnailCache.removeValue(forKey: file.id)
+            if p2pReady { _ = try? p2p.unregisterFile(itemId: file.id) }
         }
-        for itemId in localFilePaths.keys where p2pReady {
-            _ = try? p2p.unregisterFile(itemId: itemId)
-        }
-        localFilePaths = [:]
-        storage.localFilePaths = [:]
-        pendingCloudUploads = [:]
-        storage.pendingCloudUploads = [:]
-        thumbnailCache.removeAll()
+        storage.localFilePaths = localFilePaths
         showToast(removedCount > 0 ? String(localized: "已清理 \(removedCount) 个本地缓存文件", bundle: Bundle.module, locale: AppLanguage.locale) : String(localized: "本地缓存已清空", bundle: Bundle.module))
         return removedCount
     }

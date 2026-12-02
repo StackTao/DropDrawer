@@ -74,6 +74,7 @@ class WindowsDrawer extends DrawerWindowService {
 }
 
 class Controller extends DropDrawerController {
+  Controller({super.initialPrefs});
   final _bridge = Bridge();
   @override
   Bridge get p2p => _bridge;
@@ -130,6 +131,75 @@ void main() {
     } finally {
       await dir.delete(recursive: true);
     }
+  });
+
+  test('sign-out discards pending imports and share responses', () async {
+    await HttpOverrides.runWithHttpOverrides(() async {
+      final dir = await Directory.systemTemp.createTemp();
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final importStarted = Completer<void>();
+      final sharesStarted = Completer<void>();
+      final uploadStarted = Completer<void>();
+      final release = Completer<void>();
+      var creates = 0;
+      server.listen((request) async {
+        await request.drain<void>();
+        final isImport = request.uri.path == '/api/drawer/items';
+        if (isImport) {
+          creates++;
+          if (!importStarted.isCompleted) importStarted.complete();
+        } else if (request.uri.path.endsWith('/upload-plan')) {
+          uploadStarted.complete();
+          await release.future;
+          await request.response.close();
+          return;
+        } else if (request.uri.path == '/api/shares') {
+          sharesStarted.complete();
+        }
+        await release.future;
+        request.response.write(jsonEncode(isImport
+            ? {'id': 'old', 'user_id': 'u', 'owner_device_id': 'd', 'name': 'old'}
+            : [{'code': 'old', 'item_id': 'old', 'item_name': 'old', 'share_path': '/s/old'}]));
+        await request.response.close();
+      });
+      SharedPreferences.setMockInitialValues({
+        'server_url': 'http://127.0.0.1:${server.port}',
+        'auth_token': 'fixture',
+        'username': 'old',
+        'user_id': 'u',
+        'device_id': 'd',
+      });
+      final ctrl = Controller(initialPrefs: await SharedPreferences.getInstance());
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      const channel = MethodChannel('com.dropdrawer/drawer_window');
+      messenger.setMockMethodCallHandler(channel, (_) async => null);
+      try {
+        final file = await File('${dir.path}/fixture.txt').writeAsString('fixture');
+        final operations = Future.wait([
+          ctrl.addFilesToDrawer([file.path, file.path]),
+          ctrl.refreshShareLinks(),
+          ctrl.cacheItemToCloud('upload', file.path),
+        ]);
+        await Future.wait([importStarted.future, sharesStarted.future, uploadStarted.future])
+            .timeout(const Duration(seconds: 5));
+        await ctrl.logout();
+        release.complete();
+        await operations;
+        expect(creates, 1);
+        expect(ctrl.items, isEmpty);
+        expect(ctrl.localFilePaths, isEmpty);
+        expect(ctrl.shareLinks, isEmpty);
+        expect(ctrl.pendingDrops, isEmpty);
+        expect(ctrl.activeTransfers, isEmpty);
+        expect(ctrl.statusBanner, isNot(l10n.uploadCanceled));
+      } finally {
+        if (!release.isCompleted) release.complete();
+        ctrl.dispose();
+        messenger.setMockMethodCallHandler(channel, null);
+        await server.close(force: true);
+        await dir.delete(recursive: true);
+      }
+    }, LocalHttp());
   });
 
   test(

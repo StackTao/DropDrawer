@@ -172,6 +172,24 @@ fn pin_upload_backend(state: &AppState, item: &str, user: &str, backend: &str) -
         .map_err(internal_err)?.ok_or_else(storage_backend_not_found)
 }
 
+// The item lock is held by the caller. Release the previous object only after
+// publishing the new reference and after any concurrent deduplication has finished.
+async fn release_replaced_object(state: &AppState, item: &DrawerItemRow, backend: &str, key: &str) {
+    let (Some(old_backend), Some(old_key)) = (&item.storage_backend_id, &item.storage_path) else {
+        return;
+    };
+    if old_backend == backend && old_key == key {
+        return;
+    }
+    if state
+        .delete_unreferenced_object(&item.user_id, old_backend, old_key)
+        .await
+        .is_err()
+    {
+        tracing::warn!(item_id = %item.id, "could not remove replaced storage object");
+    }
+}
+
 pub(super) async fn request_upload_plan(
     auth: AuthUser,
     State(state): State<Arc<AppState>>,
@@ -234,6 +252,8 @@ pub(super) async fn request_upload_plan(
                     Some(&content_sha256),
                 )
                 .map_err(internal_err)?;
+            drop(_storage_lock);
+            release_replaced_object(&state, &item, &backend.id, &reused_path).await;
             let hydrated = state
                 .hydrate_single_item(&auth.user_id, &item.id)
                 .map_err(internal_err)?
@@ -245,12 +265,12 @@ pub(super) async fn request_upload_plan(
         }
     }
 
-    let remote_key = item_storage_key(&auth.user_id, &item.id, &item.name);
+    let remote_key = item_storage_key(&auth.user_id, &Uuid::new_v4().to_string(), &item.name);
 
     const DIRECT_UPLOAD_SECONDS: u64 = 1800;
     if let Some(presigned) = provider.presign_upload(&remote_key, DIRECT_UPLOAD_SECONDS) {
         state.db.record_direct_upload_plan(
-            &item.id, &backend.id, Utc::now().timestamp() + DIRECT_UPLOAD_SECONDS as i64,
+            &item.id, &backend.id, &remote_key, Utc::now().timestamp() + DIRECT_UPLOAD_SECONDS as i64,
         ).map_err(internal_err)?;
         return Ok(Json(UploadPlan::DirectPresignedPut {
             url: presigned.url,
@@ -309,7 +329,7 @@ pub(super) async fn stream_upload_item(
         .and_then(|s| s.parse::<u64>().ok())
         .or(if item.size > 0 { Some(item.size) } else { None });
 
-    let remote_key = item_storage_key(&auth.user_id, &item.id, &item.name);
+    let remote_key = item_storage_key(&auth.user_id, &Uuid::new_v4().to_string(), &item.name);
 
     use sha2::{Digest, Sha256};
 
@@ -351,6 +371,7 @@ pub(super) async fn stream_upload_item(
         )
         .map_err(internal_err)?;
 
+    release_replaced_object(&state, &item, &backend.id, &put_res.stored_key).await;
     let hydrated = state
         .hydrate_single_item(&auth.user_id, &item.id)
         .map_err(internal_err)?
@@ -398,7 +419,15 @@ pub(super) async fn confirm_direct_upload(
     // Only presigned direct uploads are confirmed by the client, and only for the
     // exact key the server handed out in the upload plan.
     if !matches!(backend.config, StorageBackendConfig::S3 { .. })
-        || req.remote_key != item_storage_key(&auth.user_id, &item.id, &item.name)
+        || !state
+            .db
+            .direct_upload_key_matches(
+                &item.id,
+                &backend.id,
+                &req.remote_key,
+                &item_storage_key(&auth.user_id, &item.id, &item.name),
+            )
+            .map_err(internal_err)?
     {
         return Err((
             StatusCode::BAD_REQUEST,
@@ -420,7 +449,7 @@ pub(super) async fn confirm_direct_upload(
     let normalized_sha256 = normalize_sha256(req.content_sha256.as_deref());
     let ok = state
         .db
-        .mark_item_cloud_ready_with_sha256(
+        .publish_cloud_object(
             &id,
             &auth.user_id,
             &req.storage_backend_id,
@@ -428,11 +457,13 @@ pub(super) async fn confirm_direct_upload(
             Some(stored_size),
             req.blake3_hash.as_deref(),
             normalized_sha256.as_deref(),
+            true,
         )
         .map_err(internal_err)?;
     if !ok {
         return Err((StatusCode::NOT_FOUND, t!("条目不存在或已被移出", "The item doesn't exist or was removed").to_string()));
     }
+    release_replaced_object(&state, &item, &backend.id, &req.remote_key).await;
     let hydrated = state
         .hydrate_single_item(&auth.user_id, &id)
         .map_err(internal_err)?

@@ -384,6 +384,13 @@ async fn same_account_lan_replica_requires_original_digest_and_a_live_session() 
     assert_eq!(get(true).await.unwrap().device_id, peers[0].0);
     peers[1].1.send(advertise(&hash)).await.unwrap();
     sync(&mut peers[1].1).await;
+    let edited = "c".repeat(64);
+    peers[0].1.send(advertise(&edited)).await.unwrap();
+    sync(&mut peers[0].1).await;
+    assert_eq!(get(true).await.unwrap().device_id, peers[0].0);
+    peers[1].1.send(advertise(&edited)).await.unwrap();
+    sync(&mut peers[1].1).await;
+    assert_eq!(get(true).await.unwrap().replica_hash.as_ref(), Some(&edited));
     peers[0].1.close(None).await.unwrap();
     tokio::time::timeout(std::time::Duration::from_secs(3), async {
         while state.is_device_online(&auth.user.id, &peers[0].0) {
@@ -726,6 +733,9 @@ async fn test_native_google_drive_resumable_upload_download_delete_and_s3() {
                         None => StatusCode::NOT_FOUND.into_response(),
                     }
                 }
+            }).delete(|State(store): State<MockDriveFiles>, AxumPath(key): AxumPath<String>| async move {
+                store.lock().unwrap().remove(&key);
+                StatusCode::NO_CONTENT
             }),
         )
         .route(
@@ -803,7 +813,7 @@ async fn test_native_google_drive_resumable_upload_download_delete_and_s3() {
         axum::serve(listener, mock_app).await.unwrap();
     });
 
-    let (app, state, _tmp) = test_server_with_local_file_limit(Some(10));
+    let (app, state, tmp) = test_server_with_local_file_limit(Some(10));
     let (_, auth): (StatusCode, AuthResponse) = send_json(
         &app,
         "POST",
@@ -1053,6 +1063,54 @@ async fn test_native_google_drive_resumable_upload_download_delete_and_s3() {
                 assert_eq!(saved.cloud_ready, expected == StatusCode::OK);
                 assert_eq!(saved.size, 100);
             }
+
+            let (_, next): (_, UploadPlan) = send_json(
+                &app,
+                "POST",
+                &format!("/api/drawer/items/{}/upload-plan", item2.id),
+                Some(&token),
+                Some(json!({ "storage_backend_id": s3_backend.id })),
+            )
+            .await;
+            let UploadPlan::DirectPresignedPut {
+                remote_key: next_key,
+                ..
+            } = next
+            else {
+                panic!("expected another direct upload");
+            };
+            assert_ne!(remote_key, next_key);
+            let (status, _) =
+                send_raw(&app, "POST", &confirm_url, Some(&token), Some(confirm)).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST);
+            let saved = state
+                .db
+                .get_drawer_item(&item2.id, &auth.user.id)
+                .unwrap()
+                .unwrap();
+            assert_eq!(saved.storage_path.as_ref(), Some(&remote_key));
+
+            // An interrupted upload can finish after another plan supersedes it.
+            // Keep its bytes until the signed URL expires, then collect only that version.
+            let (_, _third): (_, UploadPlan) = send_json(
+                &app,
+                "POST",
+                &format!("/api/drawer/items/{}/upload-plan", item2.id),
+                Some(&token),
+                Some(json!({ "storage_backend_id": s3_backend.id })),
+            )
+            .await;
+            files.lock().unwrap().insert(next_key.clone(), vec![1; 100]);
+            run_ttl_cleanup_once(&state).await.unwrap();
+            assert!(files.lock().unwrap().contains_key(&next_key));
+            rusqlite::Connection::open(tmp.path().join("test.db"))
+                .unwrap()
+                .execute("UPDATE direct_upload_objects SET expires_at = 0", [])
+                .unwrap();
+            run_ttl_cleanup_once(&state).await.unwrap();
+            let files = files.lock().unwrap();
+            assert!(!files.contains_key(&next_key));
+            assert!(files.contains_key(&remote_key));
         }
         other => panic!("expected DirectPresignedPut, got {other:?}"),
     }
@@ -2646,6 +2704,31 @@ async fn test_cloud_upload_deduplication_and_refcounted_deletion() {
         matches!(bob_plan, UploadPlan::ServerStreamPut { .. }),
         "cross-user upload must never dedup: {bob_plan:?}"
     );
+
+    // Re-uploading the original item must not overwrite the deduplicated copy.
+    let replacement = Request::put(&upload_url)
+        .header(header::AUTHORIZATION, format!("Bearer {}", alice.token))
+        .body(Body::from(vec![b'Z'; payload.len()]))
+        .unwrap();
+    assert_eq!(
+        app.clone().oneshot(replacement).await.unwrap().status(),
+        StatusCode::OK
+    );
+    assert_eq!(count_blobs(&alice_blob_dir), 2);
+
+    let read = Request::get(format!("/api/drawer/items/{}/download", item1.id))
+        .header(header::AUTHORIZATION, format!("Bearer {}", alice.token))
+        .body(Body::empty()).unwrap();
+    let response = app.clone().oneshot(read).await.unwrap();
+    assert_eq!(axum::body::to_bytes(response.into_body(), 1024).await.unwrap().as_ref(), vec![b'Z'; payload.len()]);
+
+    // Switch item 1 back to the shared original. Its private replacement is now unreferenced.
+    let (_, revert): (_, UploadPlan) = send_json(
+        &app, "POST", &format!("/api/drawer/items/{}/upload-plan", item1.id),
+        Some(&alice.token), Some(json!({"content_sha256": digest, "size": payload.len()})),
+    ).await;
+    assert!(matches!(revert, UploadPlan::AlreadyCached { .. }));
+    assert_eq!(count_blobs(&alice_blob_dir), 1);
 
     // 4. Deleting item 1 must preserve the shared blob so item 2 still downloads intact.
     let (status, _) = send_raw(

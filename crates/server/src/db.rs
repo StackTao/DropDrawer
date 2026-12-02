@@ -289,8 +289,16 @@ impl Database {
                  item_id TEXT NOT NULL REFERENCES drawer_items(id) ON DELETE CASCADE,
                  backend_id TEXT NOT NULL REFERENCES storage_backends(id) ON DELETE CASCADE,
                  expires_at INTEGER NOT NULL,
+                 remote_key TEXT,
                  PRIMARY KEY (item_id, backend_id)
              );
+             CREATE TABLE IF NOT EXISTS direct_upload_objects (
+                 backend_id TEXT NOT NULL REFERENCES storage_backends(id) ON DELETE CASCADE,
+                 remote_key TEXT NOT NULL,
+                 expires_at INTEGER NOT NULL,
+                 PRIMARY KEY (backend_id, remote_key)
+             );
+             CREATE INDEX IF NOT EXISTS idx_direct_upload_expiry ON direct_upload_objects(expires_at);
              CREATE TEMP TABLE active_storage_uploads (
                  item_id TEXT PRIMARY KEY,
                  backend_id TEXT NOT NULL
@@ -362,6 +370,16 @@ impl Database {
             ",
         )?;
         // Idempotent migrations for databases created before newer columns were added.
+        if !conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('storage_upload_plans') WHERE name = 'remote_key')",
+            [], |r| r.get::<_, bool>(0),
+        )? {
+            conn.execute("ALTER TABLE storage_upload_plans ADD COLUMN remote_key TEXT", [])?;
+        }
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_upload_plan_object ON storage_upload_plans(backend_id, remote_key)",
+            [],
+        )?;
         let _ = conn.execute("ALTER TABLE share_links ADD COLUMN title TEXT", []);
         let _ = conn.execute(
             "ALTER TABLE drawer_items ADD COLUMN content_sha256 TEXT",
@@ -1256,11 +1274,73 @@ impl Database {
     }
 
     /// A client can still be uploading directly after the plan request ends or the server restarts.
-    pub(crate) fn record_direct_upload_plan(&self, item: &str, backend: &str, expires_at: i64) -> anyhow::Result<()> {
+    pub(crate) fn record_direct_upload_plan(
+        &self,
+        item: &str,
+        backend: &str,
+        remote_key: &str,
+        expires_at: i64,
+    ) -> anyhow::Result<()> {
+        let mut conn = self.lock_conn();
+        let tx = conn.transaction()?;
+        tx.execute(
+            "UPDATE storage_upload_plans SET remote_key = '' WHERE item_id = ?1 AND backend_id != ?2",
+            params![item, backend],
+        )?;
+        tx.execute(
+            "INSERT INTO storage_upload_plans (item_id, backend_id, remote_key, expires_at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(item_id, backend_id) DO UPDATE SET remote_key = excluded.remote_key, expires_at = excluded.expires_at",
+            params![item, backend, remote_key, expires_at],
+        )?;
+        tx.execute(
+            "INSERT INTO direct_upload_objects (backend_id, remote_key, expires_at) VALUES (?1, ?2, ?3)",
+            params![backend, remote_key, expires_at],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub(crate) fn direct_upload_key_matches(
+        &self,
+        item: &str,
+        backend: &str,
+        key: &str,
+        legacy: &str,
+    ) -> anyhow::Result<bool> {
+        Ok(self.lock_conn().query_row(
+            "SELECT EXISTS(SELECT 1 FROM storage_upload_plans WHERE item_id = ?1
+             AND backend_id = ?2 AND ?3 != '' AND COALESCE(remote_key, ?4) = ?3)",
+            params![item, backend, key, legacy],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// Superseded PUT URLs can still write until expiry. Keep their keys across restarts.
+    pub(crate) fn expired_superseded_uploads(
+        &self,
+        now: i64,
+    ) -> anyhow::Result<Vec<(String, String, String)>> {
+        let conn = self.lock_conn();
+        let mut stmt = conn.prepare(
+            "SELECT b.user_id, o.backend_id, o.remote_key FROM direct_upload_objects o
+             JOIN storage_backends b ON b.id = o.backend_id
+             WHERE o.expires_at <= ?1 AND NOT EXISTS (
+                 SELECT 1 FROM storage_upload_plans p WHERE p.backend_id = o.backend_id AND p.remote_key = o.remote_key
+             )",
+        )?;
+        Ok(stmt
+            .query_map([now], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub(crate) fn forget_direct_upload_object(
+        &self,
+        backend: &str,
+        key: &str,
+    ) -> anyhow::Result<()> {
         self.lock_conn().execute(
-            "INSERT INTO storage_upload_plans (item_id, backend_id, expires_at) VALUES (?1, ?2, ?3)
-             ON CONFLICT(item_id, backend_id) DO UPDATE SET expires_at = excluded.expires_at",
-            params![item, backend, expires_at],
+            "DELETE FROM direct_upload_objects WHERE backend_id = ?1 AND remote_key = ?2",
+            params![backend, key],
         )?;
         Ok(())
     }
@@ -1376,8 +1456,33 @@ impl Database {
         blake3_hash: Option<&str>,
         content_sha256: Option<&str>,
     ) -> anyhow::Result<bool> {
-        let conn = self.lock_conn();
-        let affected = conn.execute(
+        self.publish_cloud_object(
+            item_id,
+            user_id,
+            storage_backend_id,
+            storage_path,
+            size,
+            blake3_hash,
+            content_sha256,
+            false,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn publish_cloud_object(
+        &self,
+        item_id: &str,
+        user_id: &str,
+        storage_backend_id: &str,
+        storage_path: &str,
+        size: Option<u64>,
+        blake3_hash: Option<&str>,
+        content_sha256: Option<&str>,
+        direct_confirmation: bool,
+    ) -> anyhow::Result<bool> {
+        let mut conn = self.lock_conn();
+        let tx = conn.transaction()?;
+        let affected = tx.execute(
             "UPDATE drawer_items
              SET storage_backend_id = ?1,
                  storage_path = ?2,
@@ -1385,7 +1490,7 @@ impl Database {
                  transfer_mode = CASE WHEN transfer_mode = '\"p2p_only\"' THEN '\"hybrid\"' ELSE transfer_mode END,
                  size = COALESCE(?3, size),
                  blake3_hash = COALESCE(?4, blake3_hash),
-                 content_sha256 = COALESCE(?5, content_sha256)
+                 content_sha256 = COALESCE(?5, CASE WHEN storage_backend_id = ?1 AND storage_path = ?2 THEN content_sha256 END)
              WHERE id = ?6 AND user_id = ?7",
             params![
                 storage_backend_id,
@@ -1397,6 +1502,16 @@ impl Database {
                 user_id
             ],
         )?;
+        if affected > 0 {
+            // Keep expiry for the backend pin, but only the published direct plan
+            // may be confirmed again. NULL keys are plans issued before migration.
+            tx.execute(
+                "UPDATE storage_upload_plans SET remote_key = ''
+                 WHERE item_id = ?1 AND (NOT ?2 OR backend_id != ?3 OR COALESCE(remote_key, ?4) != ?4)",
+                params![item_id, direct_confirmation, storage_backend_id, storage_path],
+            )?;
+        }
+        tx.commit()?;
         Ok(affected > 0)
     }
 
@@ -1421,6 +1536,10 @@ impl Database {
                AND storage_path IS NOT NULL
                AND storage_path != ''
                AND id != ?5
+               AND NOT EXISTS (SELECT 1 FROM direct_upload_objects o
+                   WHERE o.backend_id = ?2 AND o.remote_key = drawer_items.storage_path AND o.expires_at > ?6)
+               AND NOT EXISTS (SELECT 1 FROM storage_upload_plans p
+                   WHERE p.remote_key IS NULL AND p.item_id = drawer_items.id AND p.backend_id = ?2 AND p.expires_at > ?6)
              ORDER BY created_at DESC
              LIMIT 1",
             params![
@@ -1429,6 +1548,7 @@ impl Database {
                 content_sha256,
                 size as i64,
                 exclude_item_id,
+                Utc::now().timestamp(),
             ],
             |row| row.get::<_, String>(0),
         )
@@ -1474,7 +1594,7 @@ impl Database {
             let mut rows = catalog.query([user])?;
             let mut set_hash = tx.prepare(
                 "UPDATE drawer_items SET blake3_hash = ?1 WHERE id = ?2 AND user_id = ?3
-                 AND (blake3_hash IS NULL OR blake3_hash = '')",
+                 AND blake3_hash IS NOT ?1",
             )?;
             while let Some(row) = rows.next()? {
                 let id: String = row.get(0)?;

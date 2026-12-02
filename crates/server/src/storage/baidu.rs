@@ -144,6 +144,36 @@ struct BaiduQuotaResp {
 }
 
 impl BaiduNetdiskProvider {
+    async fn download_metadata(
+        &self,
+        stored_key: &str,
+        token: &str,
+    ) -> anyhow::Result<BaiduFileMeta> {
+        let (fs_id, _) = Self::parse_stored_key(stored_key);
+        let url = format!(
+            "{}/rest/2.0/xpan/multimedia?method=filemetas&access_token={}&fsids=[{}]&dlink=1",
+            self.pan_base(),
+            urlencoding::encode(token),
+            fs_id
+        );
+
+        let resp = self
+            .http
+            .get(&url)
+            .send()
+            .await
+            .map_err(reqwest::Error::without_url)?;
+        let metas: BaiduFileMetasResp = resp.json().await.map_err(reqwest::Error::without_url)?;
+        if metas.errno != 0 {
+            anyhow::bail!("Baidu filemetas failed (errno {})", metas.errno);
+        }
+        metas
+            .list
+            .into_iter()
+            .next()
+            .ok_or_else(|| anyhow::anyhow!("Baidu filemetas returned empty list"))
+    }
+
     pub fn new(http: reqwest::Client, cfg: BaiduNetdiskConfig) -> Self {
         let session_key = format!("refresh:{}", cfg.refresh_token.trim());
         Self {
@@ -351,26 +381,17 @@ impl StorageProvider for BaiduNetdiskProvider {
         })
     }
 
+    async fn object_exists(&self, stored_key: &str) -> anyhow::Result<bool> {
+        let token = self.access_token().await?;
+        Ok(self
+            .download_metadata(stored_key, &token)
+            .await
+            .is_ok_and(|info| !info.dlink.is_empty() && self.guard.check_url(&info.dlink).is_ok()))
+    }
+
     async fn resolve_download(&self, stored_key: &str) -> anyhow::Result<DownloadResolution> {
         let token = self.access_token().await?;
-        let (fs_id, _) = Self::parse_stored_key(stored_key);
-        let url = format!(
-            "{}/rest/2.0/xpan/multimedia?method=filemetas&access_token={}&fsids=[{}]&dlink=1",
-            self.pan_base(),
-            urlencoding::encode(&token),
-            fs_id
-        );
-
-        let resp = self.http.get(&url).send().await.map_err(reqwest::Error::without_url)?;
-        let metas: BaiduFileMetasResp = resp.json().await.map_err(reqwest::Error::without_url)?;
-        if metas.errno != 0 {
-            anyhow::bail!("Baidu filemetas failed (errno {})", metas.errno);
-        }
-        let item = metas
-            .list
-            .into_iter()
-            .next()
-            .ok_or_else(|| anyhow::anyhow!("Baidu filemetas returned empty list"))?;
+        let item = self.download_metadata(stored_key, &token).await?;
 
         let dlink_url = if item.dlink.contains('?') {
             format!("{}&access_token={}", item.dlink, urlencoding::encode(&token))
