@@ -64,6 +64,7 @@ if [[ -n "$SIGN_ID" ]]; then
   if [[ "$NOTARIZE" == "true" ]]; then
     SIGN_FLAGS+=(--options runtime --timestamp)
   fi
+  codesign "${SIGN_FLAGS[@]}" "$APP_BUNDLE/Contents/Helpers/dropdrawer-push"
   codesign "${SIGN_FLAGS[@]}" "$APP_BUNDLE/Contents/Frameworks/libdropdrawer_p2p.dylib"
   codesign "${SIGN_FLAGS[@]}" --deep \
     --entitlements "$ROOT_DIR/app/macos/Runner/Release.entitlements" \

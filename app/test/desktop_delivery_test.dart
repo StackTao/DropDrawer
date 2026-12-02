@@ -83,14 +83,44 @@ void main() {
       );
       final bridge = DesktopDelivery(() => account, environment: env);
       addTearDown(bridge.stop);
-      await bridge.installSkill();
+      final config = jsonDecode(
+        await File('.dart_tool/package_config.json').readAsString(),
+      );
+      final flutter = Directory.fromUri(
+        Uri.parse(config['flutterRoot'] as String),
+      );
+      final dart = File(
+        '${flutter.path}/bin/cache/dart-sdk/bin/dart${Platform.isWindows ? '.exe' : ''}',
+      );
+      final helper = File(
+        '${home.path}/dropdrawer-push${Platform.isWindows ? '.exe' : ''}',
+      );
+      final build = await Process.run(dart.path, [
+        'compile',
+        'exe',
+        '--packages=.dart_tool/package_config.json',
+        'tool/dropdrawer_push.dart',
+        '-o',
+        helper.path,
+      ]);
+      expect(build.exitCode, 0, reason: '${build.stdout} ${build.stderr}');
+      final skill = File(
+        '${home.path}/.agents/skills/dropdrawer-push/SKILL.md',
+      );
+      await skill.parent.create(recursive: true);
+      await skill.writeAsString('---\nname: dropdrawer-push\n---\nUse python3');
+      await bridge.installSkill(helper: helper);
+      final instructions = await skill.readAsString();
+      expect(instructions, contains(jsonEncode(helper.absolute.path)));
+      expect(instructions, isNot(contains('python')));
       await bridge.start();
-      final script =
-          '${home.path}/.agents/skills/dropdrawer-push/scripts/dropdrawer.py';
       Future<ProcessResult> cli(List<String> args) => Process.run(
-        Platform.isWindows ? 'python' : 'python3',
-        [script, ...args],
-        environment: env,
+        helper.path,
+        args,
+        environment: {...env, 'PATH': home.path},
+        includeParentEnvironment: false,
+        stdoutEncoding: utf8,
+        stderrEncoding: utf8,
       );
       final push = ['push', '--json', '--', source.path];
       final result = await cli(push);
@@ -98,6 +128,10 @@ void main() {
       expect(jsonDecode(result.stdout)['sha256'], hash);
       expect(jsonDecode((await cli(push)).stdout)['already_available'], true);
       expect(puts, 1);
+      expect(
+        (await cli(['push', '--json', '--', '${home.path}/missing'])).exitCode,
+        isNot(0),
+      );
       final cfg = jsonDecode(
         await File('${home.path}/dropdrawer-cli/desktop.json').readAsString(),
       );

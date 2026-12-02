@@ -129,6 +129,9 @@ jobs:
             HideToTray $app
             InstallDrawer $env:INSTALLER_PATH
             if (!$app.WaitForExit(5000)) { throw 'Upgrade left the old tray process running' }
+            if (!(Test-Path (Join-Path $installDir 'dropdrawer-push.exe') -PathType Leaf)) {
+              throw 'The installed app is missing the native delivery helper'
+            }
             $dll = [System.Runtime.InteropServices.NativeLibrary]::Load((Join-Path $installDir 'dropdrawer_p2p.dll'))
             try {
               [void][System.Runtime.InteropServices.NativeLibrary]::GetExport($dll, 'dropdrawer_p2p_cancel_transfer')

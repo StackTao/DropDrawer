@@ -244,6 +244,7 @@
 				33CC10EB2044A3C60003C045 /* Resources */,
 				33CC110E2044A8840003C045 /* Bundle Framework */,
 				3399D490228B24CF009A79C7 /* ShellScript */,
+				DD231127A13F4C28B4400001 /* Bundle desktop delivery helper */,
 				722C60563AEC2F6708633BC7 /* [CP] Embed Pods Frameworks */,
 			);
 			buildRules = (
@@ -334,6 +335,22 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		DD231127A13F4C28B4400001 /* Bundle desktop delivery helper */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			inputPaths = (
+				"$(PROJECT_DIR)/../tool/dropdrawer_push.dart",
+				"$(PROJECT_DIR)/../pubspec.lock",
+				"$(PROJECT_DIR)/../.dart_tool/package_config.json",
+				"$(FLUTTER_ROOT)/bin/cache/dart-sdk/bin/dart",
+			);
+			name = "Bundle desktop delivery helper";
+			outputPaths = ("$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/dropdrawer-push",);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -eu\napp=\"$PROJECT_DIR/..\"\nout=\"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/dropdrawer-push\"\nmkdir -p \"$(dirname \"$out\")\"\n\"$FLUTTER_ROOT/bin/cache/dart-sdk/bin/dart\" compile exe --packages=\"$app/.dart_tool/package_config.json\" \"$app/tool/dropdrawer_push.dart\" -o \"$out\"\nif [ -n \"${EXPANDED_CODE_SIGN_IDENTITY:-}\" ]; then\n  /usr/bin/codesign --force --sign \"$EXPANDED_CODE_SIGN_IDENTITY\" \"$out\"\nfi\n";
+		};
 		3399D490228B24CF009A79C7 /* ShellScript */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;

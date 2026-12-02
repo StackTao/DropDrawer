@@ -143,3 +143,5 @@ install(CODE "
     message(WARNING \"${DROPDRAWER_P2P_LIBRARY} not found: the bundle has no P2P engine\")
   endif()
   " COMPONENT Runtime)
+
+include("${CMAKE_CURRENT_SOURCE_DIR}/../tool/desktop_helper.cmake")

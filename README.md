@@ -110,11 +110,11 @@ Windows, Android, and Linux build artifacts are kept for 30 days. Repository mem
 
 To make a file available while the source device is offline, enable cloud caching and let the file finish uploading to your chosen storage.
 
-### Install the Skill with one command
+### Send files from your AI assistant
 
-On a computer with DropDrawer, open **Preferences → AI file delivery**. This installs the bundled Codex skill for the current user. Keep DropDrawer running (the tray is fine), then start a new Codex chat. Uploads use the active desktop account, including after switching accounts. Python 3.9+ is required. To explicitly use a separate CLI account instead, add `--standalone` to `push` or `status`.
+On a computer with DropDrawer, open **Preferences → AI file delivery**. This installs the bundled Codex skill for the current user. Keep DropDrawer running (the tray is fine), then start a new Codex chat. Uploads use the active desktop account, including after switching accounts. The desktop app includes the native upload tool and needs no separate runtime.
 
-Ask Codex to run:
+For a computer without the desktop app, ask Codex to run:
 
 ```sh
 npx --yes skills add StackTao/DropDrawer --skill dropdrawer-push -a codex -g -y

@@ -60,7 +60,26 @@ class DesktopDelivery {
     }
   }
 
-  Future<void> installSkill() async {
+  Future<void> installSkill({File? helper}) async {
+    final bin = p.dirname(Platform.resolvedExecutable);
+    helper ??= File(
+      Platform.isMacOS
+          ? p.join(p.dirname(bin), 'Helpers', 'dropdrawer-push')
+          : p.join(
+              bin,
+              Platform.isWindows ? 'dropdrawer-push.exe' : 'dropdrawer-push',
+            ),
+    );
+    if (!await helper.exists()) {
+      throw FileSystemException('Missing desktop helper', helper.path);
+    }
+    final template = await rootBundle.loadString(
+      'assets/desktop_push_skill.md',
+    );
+    final markdown = template.replaceAll(
+      '__HELPER_PATH__',
+      jsonEncode(helper.absolute.path),
+    );
     final shared = Directory(
       p.join(_home, '.agents', 'skills', 'dropdrawer-push'),
     );
@@ -77,29 +96,19 @@ class DesktopDelivery {
       if (await legacy.exists()) await legacy.resolveSymbolicLinks(),
     };
     final writes = <({File file, List<int> data, List<int>? old})>[];
-    for (final name in ['scripts/dropdrawer.py', 'SKILL.md']) {
-      final asset = await rootBundle.load(
-        'packages/dropdrawer_push_skill/$name',
-      );
-      final data = asset.buffer.asUint8List(
-        asset.offsetInBytes,
-        asset.lengthInBytes,
-      );
-      for (final folder in folders) {
-        final file = File(p.join(folder, name));
-        final old = await file.exists() ? await file.readAsBytes() : null;
-        if (old != null) {
-          final contents = utf8.decode(old);
-          if (contents == utf8.decode(data)) continue;
-          final marker = name.endsWith('.py')
-              ? 'Upload an explicit local file to a DropDrawer account.'
-              : 'name: dropdrawer-push\n';
-          if (!contents.replaceAll('\r\n', '\n').contains(marker)) {
-            throw FileSystemException('Skill conflict', file.path);
-          }
+    for (final folder in folders) {
+      final file = File(p.join(folder, 'SKILL.md'));
+      final old = await file.exists() ? await file.readAsBytes() : null;
+      if (old != null) {
+        final contents = utf8.decode(old);
+        if (contents == markdown) continue;
+        if (!contents
+            .replaceAll('\r\n', '\n')
+            .contains('name: dropdrawer-push\n')) {
+          throw FileSystemException('Skill conflict', file.path);
         }
-        writes.add((file: file, data: data, old: old));
       }
+      writes.add((file: file, data: utf8.encode(markdown), old: old));
     }
     var applied = 0;
     try {

@@ -110,11 +110,11 @@ DropDrawer 的发布版本每天自动检查一次更新，有新版时在抽屉
 
 如果接收设备需要在发送设备离线时取用文件，请先开启云端缓存，并确保文件已上传到所选存储。
 
-### 给 AI 一行指令安装 Skill
+### 用 AI 发送文件到抽屉
 
-已安装桌面端时，在**偏好设置 → AI 文件投递**启用即可为当前用户装好 Codex Skill。保持 DropDrawer 运行（可收进托盘），新开一个 Codex 会话即可发送文件。投递跟随桌面当前账号，切换账号后也随之切换。需要 Python 3.9+。如需明确使用独立 CLI 账号，可为 `push` 或 `status` 添加 `--standalone`。
+已安装桌面端时，在**偏好设置 → AI 文件投递**启用即可为当前用户装好 Codex Skill。保持 DropDrawer 运行（可收进托盘），新开一个 Codex 会话即可发送文件。投递跟随桌面当前账号，切换账号后也随之切换。投递工具随桌面安装包提供，无需另装运行环境。
 
-让 Codex 执行：
+如果这台电脑没有安装桌面端，让 Codex 执行：
 
 ```sh
 npx --yes skills add StackTao/DropDrawer --skill dropdrawer-push -a codex -g -y

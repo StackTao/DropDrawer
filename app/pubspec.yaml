@@ -7,8 +7,6 @@ environment:
   sdk: ^3.12.0
 
 dependencies:
-  dropdrawer_push_skill:
-    path: ../skills/dropdrawer-push
   flutter:
     sdk: flutter
   flutter_localizations:
@@ -42,3 +40,4 @@ flutter:
   uses-material-design: true
   assets:
     - assets/dropdrawer-icon.png
+    - assets/desktop_push_skill.md

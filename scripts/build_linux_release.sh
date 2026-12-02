@@ -72,6 +72,7 @@ echo "[2/4] Building Flutter Linux release bundle..."
 )
 BUNDLE="$ROOT_DIR/app/build/linux/$ARCH/release/bundle"
 test -x "$BUNDLE/dropdrawer"
+test -x "$BUNDLE/dropdrawer-push"
 # CMake bundles the library at install time; make sure it is there.
 test -f "$BUNDLE/lib/libdropdrawer_p2p.so" || cp "$P2P_LIB" "$BUNDLE/lib/"
 
