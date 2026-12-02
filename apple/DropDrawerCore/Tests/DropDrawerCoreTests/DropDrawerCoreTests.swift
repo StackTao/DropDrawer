@@ -664,6 +664,11 @@ struct DropDrawerCoreTests {
         try payload.write(to: handoff)
         StubURLProtocol.setHandler(for: host) { _ in throw URLError(.notConnectedToInternet) }
         await restarted.addFiles([handoff])
+        let log = restarted.diagnosticLogs.joined()
+        #expect(!log.isEmpty)
+        #expect(!log.contains(handoff.lastPathComponent))
+        #expect(!log.contains(root.path))
+        #expect(!log.contains("deviceId=device"))
         try fm.removeItem(at: handoff)
         #expect(try Data(contentsOf: restarted.downloadsDirectory().appendingPathComponent("handoff.txt")) == payload)
     }
@@ -719,10 +724,59 @@ struct DropDrawerCoreTests {
             let item = #"{"id":"previous","user_id":"u1","owner_device_id":"device","kind":"text","name":"old","size":3,"transfer_mode":"cloud_cached","owner_online":false,"cloud_ready":true,"created_at":"2026-01-01T00:00:00Z"}"#
             return (response, Data(item.utf8))
         }
+        store.appendDiagnosticLog("first session")
+        store.showToast("private detail")
+        #expect(!store.diagnosticLogs.joined().contains("private detail"))
         await store.addText("old")
+        #expect(store.diagnosticLogs.isEmpty)
         #expect(!store.isLoggedIn)
         #expect(store.items.isEmpty)
         #expect(store.toastMessage == nil)
+    }
+
+    @Test("Signing out while a file provider is busy keeps the import out of the next session")
+    @MainActor
+    func signOutDuringFileCoordination() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        let source = root.appendingPathComponent("report.txt")
+        try Data("report".utf8).write(to: source)
+        let suite = UUID().uuidString
+        let storage = SessionStorage(suiteName: suite, keychainService: suite)
+        defer { storage.clearSession(); UserDefaults.standard.removePersistentDomain(forName: suite) }
+        storage.user = UserProfile(id: "u1", username: "test")
+        storage.deviceId = "device"
+        storage.token = "fixture"
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.protocolClasses = [StubURLProtocol.self]
+        let session = URLSession(configuration: cfg)
+        defer { session.invalidateAndCancel() }
+        let store = DropDrawerStore(storage: storage, documentsRoot: root, shareQueues: [], session: session)
+
+        // An outstanding coordinated write models an iCloud provider that has not delivered its file yet.
+        let releaseFile = DispatchSemaphore(value: 0)
+        await withCheckedContinuation { (ready: CheckedContinuation<Void, Never>) in
+            DispatchQueue.global().async {
+                NSFileCoordinator().coordinate(writingItemAt: source, options: [], error: nil) { _ in
+                    ready.resume()
+                    #expect(releaseFile.wait(timeout: .now() + 5) == .success)
+                }
+            }
+        }
+        let observer = store.$pendingDrops.first { !$0.isEmpty }.sink { _ in
+            Task { @MainActor in
+                store.logout()
+                releaseFile.signal()
+            }
+        }
+        defer { observer.cancel() }
+        await store.addFiles([source])
+        #expect(!store.isLoggedIn)
+        #expect(store.items.isEmpty && store.pendingDrops.isEmpty && store.diagnosticLogs.isEmpty)
+        #expect(try fm.contentsOfDirectory(atPath: store.downloadsDirectory().path).isEmpty)
+        #expect(try Data(contentsOf: source) == Data("report".utf8))
     }
 
     @Test("Share queue names lose the extension's timestamp prefix")

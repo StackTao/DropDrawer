@@ -16,7 +16,7 @@ struct HomeView: View {
     @State private var editMode: EditMode = .inactive
     @State private var selectedIds: Set<String> = []
 
-    @StateObject private var documentPicker = DocumentPickerCoordinator()
+    @State private var showDocumentPicker = false
     @State private var showPhotosPicker: Bool = false
     @State private var pickedPhotos: [PhotosPickerItem] = []
     @State private var confirmClearAll: Bool = false
@@ -256,6 +256,16 @@ struct HomeView: View {
                     DevicesView(store: store)
                 }
             }
+            .sheet(isPresented: $showDocumentPicker) {
+                DocumentPicker { urls in
+                    showDocumentPicker = false
+                    guard !urls.isEmpty else { return }
+                    Task {
+                        defer { for url in urls { try? FileManager.default.removeItem(at: url) } }
+                        await store.addFiles(urls)
+                    }
+                }
+            }
             .photosPicker(
                 isPresented: $showPhotosPicker,
                 selection: $pickedPhotos,
@@ -332,20 +342,8 @@ struct HomeView: View {
                     systemImage: "doc.fill",
                     tint: .indigo
                 ) {
-                    documentPicker.present(
-                        onPick: { urls in
-                            guard !urls.isEmpty else { return }
-                            Task {
-                                await store.addFiles(urls)
-                                for url in urls {
-                                    try? FileManager.default.removeItem(at: url)
-                                }
-                            }
-                        },
-                        onLog: { message in
-                            store.appendDiagnosticLog(message)
-                        }
-                    )
+                    store.appendDiagnosticLog(String(localized: "打开文件选择器"))
+                    showDocumentPicker = true
                 }
                 QuickActionTile(
                     title: String(localized: "粘贴"),

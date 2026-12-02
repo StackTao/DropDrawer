@@ -360,7 +360,6 @@ public final class DropDrawerStore: ObservableObject {
     }
 
     public func showToast(_ message: String) {
-        appendDiagnosticLog("[Toast] \(message)")
         toastMessage = message
         toastClearTask?.cancel()
         toastClearTask = Task { [weak self] in
@@ -596,6 +595,7 @@ public final class DropDrawerStore: ObservableObject {
         items = []
         toastClearTask?.cancel()
         toastMessage = nil
+        clearDiagnosticLogs()
         pendingDrops = []
         shareLinks = []
         storageBackends = []
@@ -1253,41 +1253,30 @@ public final class DropDrawerStore: ObservableObject {
     }
 
     public func addFiles(_ urls: [URL]) async {
-        appendDiagnosticLog("[addFiles] 收到 \(urls.count) 个文件, api=\(api != nil), deviceId=\(deviceId ?? "nil")")
-        guard let api, deviceId != nil else {
-            appendDiagnosticLog("[addFiles] 中止: 未登录或 deviceId 为空")
-            return
-        }
-
-        // Acquire security-scoped access and copy all external URLs into the app
-        // sandbox up front so later items do not lose temporary permissions while
-        // earlier items wait on network requests.
-        var staged: [(name: String, localCopy: URL)] = []
-        for sourceURL in urls {
-            let scoped = sourceURL.startAccessingSecurityScopedResource()
-            defer { if scoped { sourceURL.stopAccessingSecurityScopedResource() } }
-
-            let name = sourceURL.lastPathComponent.isEmpty
-                ? "file_\(Int(Date().timeIntervalSince1970))"
-                : sourceURL.lastPathComponent
-            appendDiagnosticLog("[addFiles] 准备拷贝: \(name) (scoped=\(scoped), path=\(sourceURL.path))")
+        guard let api, deviceId != nil else { return }
+        appendDiagnosticLog(String(localized: "开始导入 \(urls.count) 个文件", bundle: Bundle.module))
+        var staged: [(file: URL, pending: PendingDrop)] = []
+        for source in urls {
+            let name = source.lastPathComponent.isEmpty ? "file_\(Int(Date().timeIntervalSince1970))" : source.lastPathComponent
+            let pending = PendingDrop(name: name)
+            pendingDrops.insert(pending, at: 0)
             do {
-                let localCopy = try copyIntoManagedDocuments(sourceURL: sourceURL, preferredName: name)
-                // "Copy to DropDrawer" leaves the original in Documents/Inbox,
-                // which the Files app shows; the drawer now has its own copy.
-                if Self.isInDocumentsInbox(sourceURL, inboxDirectory: documentsRoot.appendingPathComponent("Inbox")) {
-                    try? FileManager.default.removeItem(at: sourceURL)
+                let copy = try await copyIntoManagedDocuments(sourceURL: source, preferredName: name, api: api)
+                guard self.api === api else { return }
+                if Self.isInDocumentsInbox(source, inboxDirectory: documentsRoot.appendingPathComponent("Inbox")) {
+                    try? FileManager.default.removeItem(at: source)
                 }
-                staged.append((name: name, localCopy: localCopy))
+                staged.append((copy, pending))
             } catch {
-                appendDiagnosticLog("[addFiles] 拷贝失败 \(name): \(error)")
+                guard self.api === api else { return }
+                pendingDrops.removeAll { $0.id == pending.id }
+                appendDiagnosticLog(String(localized: "文件暂存失败", bundle: Bundle.module))
                 showToast(String(localized: "添加失败：\(error.localizedDescription)", bundle: Bundle.module))
             }
         }
-
         for entry in staged {
             guard self.api === api else { return }
-            _ = await addFile(entry.localCopy, preferredName: entry.name, alreadyStaged: true)
+            _ = await addFile(entry.file, preferredName: entry.pending.name, stagedDrop: entry.pending)
         }
     }
 
@@ -1295,30 +1284,20 @@ public final class DropDrawerStore: ObservableObject {
         _ sourceURL: URL,
         preferredName: String? = nil,
         retryKey: String? = nil,
-        alreadyStaged: Bool = false
+        stagedDrop: PendingDrop? = nil
     ) async -> Bool {
         guard let api, let deviceId else { return false }
-        let scoped = alreadyStaged ? false : sourceURL.startAccessingSecurityScopedResource()
-        defer { if scoped { sourceURL.stopAccessingSecurityScopedResource() } }
-
-        let fallbackName = sourceURL.lastPathComponent.isEmpty
-            ? "file_\(Int(Date().timeIntervalSince1970))"
-            : sourceURL.lastPathComponent
-        let name = preferredName ?? fallbackName
-        let pending = PendingDrop(name: name)
-        pendingDrops.insert(pending, at: 0)
+        let name = preferredName ?? sourceURL.lastPathComponent
+        let pending = stagedDrop ?? PendingDrop(name: name)
+        if stagedDrop == nil { pendingDrops.insert(pending, at: 0) }
         defer { pendingDrops.removeAll { $0.id == pending.id } }
 
         do {
-            // Queue entries survive a failed request. Other callers may immediately discard their source.
-            let input = (retryKey != nil || alreadyStaged)
-                ? sourceURL
-                : try copyIntoManagedDocuments(sourceURL: sourceURL, preferredName: name)
-            let attrs = try FileManager.default.attributesOfItem(atPath: input.path)
+            let attrs = try FileManager.default.attributesOfItem(atPath: sourceURL.path)
             let size = (attrs[.size] as? NSNumber)?.int64Value ?? 0
-            appendDiagnosticLog("[addFiles] 准备创建条目: \(name), size=\(size), policy=\(dropPolicy.rawValue), canCloud=\(canUploadToCloud)")
-            let mime = UTType(filenameExtension: input.pathExtension)?.preferredMIMEType
-            let thumb = makeThumbnailBase64(for: input)
+            appendDiagnosticLog(String(localized: "正在创建文件条目", bundle: Bundle.module))
+            let mime = UTType(filenameExtension: sourceURL.pathExtension)?.preferredMIMEType
+            let thumb = makeThumbnailBase64(for: sourceURL)
 
             let thresholdBytes = Int64(autoCloudThresholdMb) * 1024 * 1024
             let shouldUploadCloud: Bool
@@ -1354,15 +1333,13 @@ public final class DropDrawerStore: ObservableObject {
             guard self.api === api else { return false }
             // A prior run may have saved the managed copy before the queue entry was removed.
             let localCopy: URL
-            if retryKey != nil {
-                localCopy = try localFileURL(for: created.id)
-                    ?? copyIntoManagedDocuments(sourceURL: sourceURL, preferredName: name)
+            if retryKey != nil, let existing = localFileURL(for: created.id) {
+                localCopy = existing
+            } else if retryKey != nil {
+                localCopy = try await copyIntoManagedDocuments(sourceURL: sourceURL, preferredName: name, api: api)
+                guard self.api === api else { return false }
             } else {
-                localCopy = input
-            }
-            if !alreadyStaged,
-               Self.isInDocumentsInbox(sourceURL, inboxDirectory: documentsRoot.appendingPathComponent("Inbox")) {
-                try? FileManager.default.removeItem(at: sourceURL)
+                localCopy = sourceURL
             }
             items.removeAll { $0.id == created.id }
             items.insert(created, at: 0)
@@ -1378,7 +1355,6 @@ public final class DropDrawerStore: ObservableObject {
 
             if created.cloudReady { return true }
             if created.transferMode != "p2p_only" && canUploadToCloud {
-                appendDiagnosticLog("[addFiles] 开始云端上传: itemId=\(created.id)")
                 await cacheItemToCloud(itemId: created.id, fileURL: localCopy)
             } else if shouldUploadCloud && !canUploadToCloud {
                 showToast(String(localized: "服务器已关闭云端上传，文件将只通过 P2P 传输", bundle: Bundle.module))
@@ -1388,7 +1364,7 @@ public final class DropDrawerStore: ObservableObject {
             return true
         } catch {
             guard self.api === api else { return false }
-            appendDiagnosticLog("[addFiles] 创建或处理条目失败 \(name): \(error)")
+            appendDiagnosticLog(String(localized: "文件导入失败", bundle: Bundle.module))
             showToast(String(localized: "添加失败：\(error.localizedDescription)", bundle: Bundle.module))
             return false
         }
@@ -1458,6 +1434,7 @@ public final class DropDrawerStore: ObservableObject {
         let cancelToken = TransferCancelToken()
         activeCancelTokens[itemId] = cancelToken
         cloudTransferSpeedMeters[itemId] = TransferSpeedMeter()
+        appendDiagnosticLog(String(localized: "开始云端上传", bundle: Bundle.module))
         pendingCloudUploads[itemId] = fileURL.path
         storage.pendingCloudUploads = pendingCloudUploads
         updateTransfer(TransferProgress(
@@ -1518,6 +1495,7 @@ public final class DropDrawerStore: ObservableObject {
             activeCancelTokens.removeValue(forKey: itemId)
             cloudTransferSpeedMeters.removeValue(forKey: itemId)
             syncBackgroundExecutionGuard()
+            appendDiagnosticLog(String(localized: "已缓存到云盘", bundle: Bundle.module))
             showToast(String(localized: "已缓存到云盘", bundle: Bundle.module))
         } catch is TransferCancelledError {
             guard self.api === api else { return }
@@ -1534,6 +1512,7 @@ public final class DropDrawerStore: ObservableObject {
             activeCancelTokens.removeValue(forKey: itemId)
             cloudTransferSpeedMeters.removeValue(forKey: itemId)
             syncBackgroundExecutionGuard()
+            appendDiagnosticLog(String(localized: "云端上传失败", bundle: Bundle.module))
             showToast(String(localized: "云盘上传失败：\(error.localizedDescription)", bundle: Bundle.module))
         }
     }
@@ -2002,10 +1981,20 @@ public final class DropDrawerStore: ObservableObject {
         if let coordError { throw coordError }
     }
 
-    private func copyIntoManagedDocuments(sourceURL: URL, preferredName: String) throws -> URL {
+    private func copyIntoManagedDocuments(sourceURL: URL, preferredName: String, api: APIClient) async throws -> URL {
+        // A private temporary name keeps an unfinished copy out of Documents, including across logout.
+        let temporary = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        try await Task.detached(priority: .userInitiated) {
+            let scoped = sourceURL.startAccessingSecurityScopedResource()
+            defer { if scoped { sourceURL.stopAccessingSecurityScopedResource() } }
+            try Self.copyCoordinatedItem(from: sourceURL, to: temporary)
+        }.value
+        guard self.api === api else { throw CancellationError() }
+        // Select and publish the destination together on the main actor.
         let stamp = String(Int(Date().timeIntervalSince1970 * 1000))
         let dest = availableFileURL(for: preferredName, suffix: stamp)
-        try Self.copyCoordinatedItem(from: sourceURL, to: dest)
+        try FileManager.default.moveItem(at: temporary, to: dest)
         return dest
     }
 

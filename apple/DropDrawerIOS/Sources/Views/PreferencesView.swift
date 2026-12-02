@@ -705,7 +705,7 @@ private struct ContentUnavailableViewCompat: View {
                 .foregroundStyle(.secondary)
             Text(String(localized: "暂无诊断日志"))
                 .font(.headline)
-            Text(String(localized: "操作选文件、上传或同步后，这里会记录详细步骤与错误原因。"))
+            Text(String(localized: "这里会记录文件导入和云端上传的进度与结果。"))
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
