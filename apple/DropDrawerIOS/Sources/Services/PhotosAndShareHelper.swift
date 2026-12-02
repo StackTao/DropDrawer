@@ -4,6 +4,7 @@ import ImageIO
 import Photos
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 enum MediaExportHelper {
     static func saveToPhotos(fileURL: URL) async -> Bool {
@@ -81,6 +82,37 @@ final class WebAuthCoordinator: NSObject, ASWebAuthenticationPresentationContext
             return UIWindow(windowScene: activeScene)
         }
         return ASPresentationAnchor()
+    }
+}
+
+/// SwiftUI presents the native picker in the window that owns this sheet.
+struct DocumentPicker: UIViewControllerRepresentable {
+    let onSelection: ([URL]) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onSelection: onSelection) }
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
+        picker.allowsMultipleSelection = true
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ picker: UIDocumentPickerViewController, context: Context) {}
+
+    @MainActor
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        let onSelection: ([URL]) -> Void
+
+        init(onSelection: @escaping ([URL]) -> Void) { self.onSelection = onSelection }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            onSelection(urls)
+        }
+
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            onSelection([])
+        }
     }
 }
 
