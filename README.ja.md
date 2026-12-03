@@ -100,9 +100,13 @@ DropDrawer は、ファイルを転送・一時保管できるセルフホスト
 
 Windows と Linux のデスクトップ版は[公式ダウンロードページ](https://drop.stacktao.cn/#download)から手動で更新できます。
 
-### CLI と Codex Skill を一行でインストール
+### CLI と Skill を一行でインストール
 
-デスクトップ版にログイン済みなら、環境設定で AI ファイル送信を有効にすると現在のアカウントを使えます。単独で使う場合は、次のコマンドを Codex に実行してもらうか、ターミナルで実行してください。x64 と ARM64 に対応し、Python や Node.js の追加インストールは不要です。
+デスクトップ版にログイン済みなら、環境設定で AI ファイル送信を有効にすると現在のアカウントを使えます。単独で使う場合は、次のコマンドを AI に実行してもらうか、ターミナルで実行してください。x64 と ARM64 に対応し、Python や Node.js の追加インストールは不要です。
+
+**[Skill の導入手順とツール別コマンド](https://drop.stacktao.cn/?lang=en#ai-install)** · Codex / Claude Code / Cursor / Gemini CLI / OpenCode / GitHub Copilot
+
+以下の v0.1.22 用コマンドは既定で Codex にインストールします。他のツールはガイドで選択してください。開発版のデスクトップアプリと CLI は `~/.agents/skills` と検出したツールの設定先にインストールします。ツールを追加したらアプリを再起動するか、インストールを再実行してください。
 
 macOS / Linux
 
@@ -116,7 +120,7 @@ Windows PowerShell
 & ([scriptblock]::Create((Invoke-RestMethod https://github.com/StackTao/DropDrawer/releases/latest/download/install-cli.ps1)))
 ```
 
-インストーラーが表示するコマンドでログインし、新しい Codex チャットで「build/report.pdf を自分のドロワーに送って」と頼んでください。同じアカウントのスマートフォンや別のパソコンでダウンロードできます。
+インストーラーが表示するコマンドでログインし、新しい AI チャットで「build/report.pdf を自分のドロワーに送って」と頼んでください。同じアカウントのスマートフォンや別のパソコンでダウンロードできます。
 
 ### はじめての転送
 

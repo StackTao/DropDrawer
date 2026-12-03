@@ -44,7 +44,7 @@ jobs:
           exe="$HOME/.local/bin/dropdrawer"
           if [[ "$RUNNER_OS" == Linux ]]; then exe="$HOME/.local/share/dropdrawer-cli/bin/dropdrawer"; fi
           test "$("$exe" --version)" = "dropdrawer ${GITHUB_REF_NAME#v}"
-          grep -F "$exe" "$HOME/.codex/skills/dropdrawer-push/SKILL.md"
+          grep -F "$exe" "$HOME/.agents/skills/dropdrawer-push/SKILL.md"
       - name: Install from the public release on Windows
         if: inputs.verify_public && runner.os == 'Windows'
         shell: powershell
@@ -53,5 +53,5 @@ jobs:
           & ([scriptblock]::Create((Invoke-RestMethod https://github.com/StackTao/DropDrawer/releases/latest/download/install-cli.ps1)))
           $exe = Join-Path $env:LOCALAPPDATA 'DropDrawerCLI\bin\dropdrawer.exe'
           if ((& $exe --version) -cne "dropdrawer $($env:GITHUB_REF_NAME.Substring(1))") { throw 'Unexpected CLI version' }
-          $skill = Get-Content -Raw "$HOME\.codex\skills\dropdrawer-push\SKILL.md"
+          $skill = Get-Content -Raw "$HOME\.agents\skills\dropdrawer-push\SKILL.md"
           if (!$skill.Contains(($exe | ConvertTo-Json -Compress))) { throw 'Missing installed CLI path in skill' }

@@ -110,11 +110,15 @@ To make a file available while the source device is offline, enable cloud cachin
 
 ### Send files from your AI assistant
 
-On a computer with DropDrawer, open **Preferences → AI file delivery**. This installs the bundled Codex skill for the current user. Keep DropDrawer running (the tray is fine), then start a new Codex chat. Uploads use the active desktop account, including after switching accounts. The desktop app includes the native upload tool and needs no separate runtime.
+On a computer with DropDrawer, open **Preferences → AI file delivery**. This installs the bundled skill for the current user. Keep DropDrawer running (the tray is fine), then start a new AI chat. Uploads use the active desktop account, including after switching accounts. The desktop app includes the native upload tool and needs no separate runtime.
 
-### Install the standalone CLI and Codex Skill
+### Install the standalone CLI and Skill
 
-Install the CLI and Codex Skill together on macOS, Linux or Windows (x64 and ARM64). Run the command for your system, or paste it into Codex and ask it to run it. No separate Python or Node.js installation is required.
+Install the CLI and Skill together on macOS, Linux or Windows (x64 and ARM64). Run the command for your system, or paste it into your AI assistant and ask it to run the command. No separate Python or Node.js installation is required.
+
+**[Skill installation guide and per-tool commands](https://drop.stacktao.cn/?lang=en#ai-install)** · Codex / Claude Code / Cursor / Gemini CLI / OpenCode / GitHub Copilot
+
+The v0.1.22 commands below default to Codex. Select your tool in the guide for a tailored command. In development builds, desktop and CLI installers use `~/.agents/skills` and detect existing tool configuration folders. Restart the desktop app or rerun the installer after adding a tool.
 
 macOS / Linux
 
@@ -128,7 +132,7 @@ Windows PowerShell
 & ([scriptblock]::Create((Invoke-RestMethod https://github.com/StackTao/DropDrawer/releases/latest/download/install-cli.ps1)))
 ```
 
-The installer prints the executable path and saves it in the Skill. Open a new Codex chat after installation.
+The installer prints the executable path and saves it in the Skill. Open a new AI chat after installation.
 
 On Linux the standalone CLI lives at `~/.local/share/dropdrawer-cli/bin/dropdrawer`. Use that path for the examples below if the desktop launcher is on your PATH.
 

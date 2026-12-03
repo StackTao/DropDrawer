@@ -100,9 +100,13 @@ DropDrawer는 파일을 전송하고 임시로 보관하는 자체 호스팅 지
 
 Windows와 Linux 데스크톱 앱은 [공식 다운로드 페이지](https://drop.stacktao.cn/#download)에서 수동으로 업데이트할 수 있습니다.
 
-### 명령 한 줄로 CLI와 Codex Skill 설치
+### 명령 한 줄로 CLI와 Skill 설치
 
-데스크톱 앱에 로그인했다면 환경설정에서 AI 파일 전송을 켜 현재 계정을 사용할 수 있습니다. 독립 실행형 CLI를 쓰려면 운영체제에 맞는 명령을 Codex에 실행해 달라고 하거나 터미널에서 실행하세요. x64와 ARM64를 지원하며 Python이나 Node.js를 따로 설치할 필요가 없습니다.
+데스크톱 앱에 로그인했다면 환경설정에서 AI 파일 전송을 켜 현재 계정을 사용할 수 있습니다. 독립 실행형 CLI를 쓰려면 운영체제에 맞는 명령을 AI에 실행해 달라고 하거나 터미널에서 실행하세요. x64와 ARM64를 지원하며 Python이나 Node.js를 따로 설치할 필요가 없습니다.
+
+**[Skill 설치 가이드 및 도구별 명령](https://drop.stacktao.cn/?lang=en#ai-install)** · Codex / Claude Code / Cursor / Gemini CLI / OpenCode / GitHub Copilot
+
+아래 v0.1.22 명령은 기본적으로 Codex에 설치합니다. 다른 도구는 가이드에서 선택하세요. 개발 버전의 데스크톱 앱과 CLI는 `~/.agents/skills`와 감지된 도구의 설정 폴더에 설치합니다. 도구를 추가하면 앱을 다시 시작하거나 설치 명령을 다시 실행하세요.
 
 macOS / Linux
 
@@ -116,7 +120,7 @@ Windows PowerShell
 & ([scriptblock]::Create((Invoke-RestMethod https://github.com/StackTao/DropDrawer/releases/latest/download/install-cli.ps1)))
 ```
 
-설치 프로그램이 표시한 명령으로 로그인하고 새 Codex 채팅에서 “build/report.pdf를 내 서랍으로 보내 줘”라고 요청하세요. 같은 계정으로 로그인한 휴대폰과 다른 컴퓨터에서 다운로드할 수 있습니다.
+설치 프로그램이 표시한 명령으로 로그인하고 새 AI 채팅에서 “build/report.pdf를 내 서랍으로 보내 줘”라고 요청하세요. 같은 계정으로 로그인한 휴대폰과 다른 컴퓨터에서 다운로드할 수 있습니다.
 
 ### 첫 번째 파일 전송
 

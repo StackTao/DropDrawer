@@ -1096,6 +1096,12 @@ input[type="range"].precision-range::-webkit-slider-thumb { -webkit-appearance: 
 #ai-install { scroll-margin-top: 72px; }
 .cli-install { max-width: 820px; margin: auto; display: grid; gap: 16px; }
 .cli-install > * { min-width: 0; }
+.cli-install h3 { margin-top: 12px; font-size: 21px; }
+.cli-install p, .cli-install details { color: var(--text-2); line-height: 1.75; }
+.cli-install summary { cursor: pointer; color: var(--text); }
+.cli-install select { margin-left: 12px; padding: 9px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text); color-scheme: dark; font: inherit; }
+.cli-install .example { border-left: 3px solid currentColor; padding: 8px 16px; overflow-wrap: anywhere; }
+.cli-install .term-body { white-space: pre-wrap; overflow-wrap: anywhere; }
 #ios-download { scroll-margin-top: 96px; }
 @media (max-width: 1120px) { .dl-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 960px) { .dl-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -1224,7 +1230,7 @@ footer { border-top: 1px solid var(--line); padding-block: 30px calc(30px + env(
       <div class="hero-footnote">
         <span><span data-release-version>v0.1.22</span> · macOS / Windows / Linux / Android / iOS</span>
         <div class="hero-footnote-links">
-          <a href="#demo">交互演示</a><i>|</i><a href="#selfhost">自托管服务端</a><i>|</i><a href="https://github.com/StackTao/DropDrawer" target="_blank" rel="noopener">MIT 开源</a>
+          <a href="#ai-install">Skill 安装教程</a><i>|</i><a href="#demo">交互演示</a><i>|</i><a href="#selfhost">自托管服务端</a><i>|</i><a href="https://github.com/StackTao/DropDrawer" target="_blank" rel="noopener">MIT 开源</a>
         </div>
       </div>
     </div>
@@ -1701,7 +1707,7 @@ footer { border-top: 1px solid var(--line); padding-block: 30px calc(30px + env(
         </article>
       </div>
       <div class="dl-release-links">
-        <a href="#ai-install">一键安装 CLI 和 Skill</a>
+        <a href="#ai-install">Skill 安装教程与一键命令</a>
         <a href="https://github.com/StackTao/DropDrawer/releases/latest">版本发布说明</a>
         <a href="https://github.com/StackTao/DropDrawer/releases/latest/download/SHA256SUMS.txt">SHA-256 校验清单</a>
       </div>
@@ -1711,11 +1717,27 @@ footer { border-top: 1px solid var(--line); padding-block: 30px calc(30px + env(
   <section id="ai-install">
     <div class="wrap">
       <div class="sec-head">
-        <h2 class="t-grad">用 AI 把文件发到自己的抽屉</h2>
-        <p>桌面端已登录？在偏好设置中启用「AI 文件投递」，安装 Skill 并保持应用运行，即可使用当前账号。</p>
+        <h2 class="t-grad">Skill 安装教程</h2>
+        <p>选择你正在用的 AI 工具，再任选一种安装方式。工具需要能读取本机文件并执行命令。</p>
       </div>
       <div class="cli-install">
-        <p>独立使用时，把对应系统的命令交给 AI 执行，或自行在终端运行。一次安装 CLI 和 Codex Skill，支持 x64 和 ARM64，无需另装 Python 或 Node.js。</p>
+        <label><span>我的 AI 工具</span><select id="skill-agent">
+          <option value="">默认安装</option>
+          <option value=".codex">Codex</option>
+          <option value=".claude">Claude Code</option>
+          <option value=".cursor">Cursor</option>
+          <option value=".gemini">Gemini CLI</option>
+          <option value=".config/opencode">OpenCode</option>
+          <option value=".copilot">GitHub Copilot</option>
+          <option value=".agents">共享目录</option>
+        </select></label>
+        <h3>方式一 · 已登录桌面端</h3>
+        <p>打开 DropDrawer → 偏好设置 → AI 文件投递，打开开关并保持应用运行。可以收进托盘，无需再次登录。</p>
+        <p>v0.1.22 会安装到用户主目录下的 .agents/skills。如果工具找不到 Skill，请先在上方选择工具。若下方目录与共享目录不同，将 dropdrawer-push 整个文件夹复制过去。</p>
+        <code id="skill-location">~/.agents/skills</code>
+        <h3>方式二 · 独立安装 CLI 和 Skill</h3>
+        <p>复制对应系统的命令，在本机终端运行或交给 AI 执行。支持 x64 和 ARM64，无需安装 Python 或 Node.js。首次使用时，自己在终端运行安装器显示的登录命令。</p>
+        <p>v0.1.22 的独立安装默认面向 Codex。使用其他工具时，请在上方选择工具后再复制命令。多款工具可分别安装。</p>
         <div class="glass-panel">
           <div class="term-head"><strong>macOS / Linux</strong><button type="button" class="copy-btn" data-copy-command="cli-unix">复制命令</button></div>
           <pre class="term-body" tabindex="0"><code id="cli-unix">bash -o pipefail -c 'curl -fsSL https://github.com/StackTao/DropDrawer/releases/latest/download/install-cli.sh | sh'</code></pre>
@@ -1724,7 +1746,11 @@ footer { border-top: 1px solid var(--line); padding-block: 30px calc(30px + env(
           <div class="term-head"><strong>Windows PowerShell</strong><button type="button" class="copy-btn" data-copy-command="cli-windows">复制命令</button></div>
           <pre class="term-body" tabindex="0"><code id="cli-windows">&amp; ([scriptblock]::Create((Invoke-RestMethod https://github.com/StackTao/DropDrawer/releases/latest/download/install-cli.ps1)))</code></pre>
         </div>
-        <p>首次独立使用时，按安装器提示在终端登录。新开一个 Codex 会话，告诉它「把 build/report.pdf 发到我的抽屉」，就能在同账号的手机或电脑上下载。</p>
+        <h3>试着发一个文件</h3>
+        <p>重启 AI 工具，新开对话，把下面的路径换成真实文件。发送完成后，在同账号的手机或电脑上打开抽屉下载。</p>
+        <blockquote class="example">用 dropdrawer-push 把 build/report.pdf 发到我的抽屉。</blockquote>
+        <details><summary>仍找不到 Skill？</summary><p>检查目标目录下是否有 dropdrawer-push/SKILL.md，并确认工具允许使用本地 Skill。自定义配置目录请以工具实际设置为准。桌面模式还需要保持登录并开启投递。</p></details>
+        <p><small>开发版已支持自动识别本机已有的工具配置目录，尚未发版。新增工具后，重启桌面端或重新运行默认安装命令。</small></p>
       </div>
     </div>
   </section>
@@ -1764,11 +1790,24 @@ footer { border-top: 1px solid var(--line); padding-block: 30px calc(30px + env(
 (() => {
   const KEY = 'dd_site_lang';
   const EN = {
-    "用 AI 把文件发到自己的抽屉": "Send files to your drawer with AI",
-    "桌面端已登录？在偏好设置中启用「AI 文件投递」，安装 Skill 并保持应用运行，即可使用当前账号。": "Already signed in on desktop? Enable AI file delivery in Preferences, install the Skill, and keep DropDrawer running to send with your current account.",
-    "独立使用时，把对应系统的命令交给 AI 执行，或自行在终端运行。一次安装 CLI 和 Codex Skill，支持 x64 和 ARM64，无需另装 Python 或 Node.js。": "For standalone use, give your AI assistant the command for your system or run it in a terminal. It installs the CLI and Codex Skill together on x64 and ARM64, with no separate Python or Node.js installation.",
-    "首次独立使用时，按安装器提示在终端登录。新开一个 Codex 会话，告诉它「把 build/report.pdf 发到我的抽屉」，就能在同账号的手机或电脑上下载。": "For standalone use, sign in from your terminal as prompted. Start a new Codex chat and ask “Send build/report.pdf to my drawer.” Download it on any phone or computer signed in to the same account.",
-    "一键安装 CLI 和 Skill": "Install the CLI and Skill",
+    "Skill 安装教程": "Skill installation guide",
+    "选择你正在用的 AI 工具，再任选一种安装方式。工具需要能读取本机文件并执行命令。": "Choose your AI tool and one installation method. The tool needs access to local files and permission to run commands.",
+    "我的 AI 工具": "My AI tool",
+    "默认安装": "Default installation",
+    "共享目录": "Shared directory",
+    "方式一 · 已登录桌面端": "Option 1 \u00b7 Use your desktop account",
+    "打开 DropDrawer → 偏好设置 → AI 文件投递，打开开关并保持应用运行。可以收进托盘，无需再次登录。": "In DropDrawer, open Preferences, turn on AI file delivery and keep the app running. You can leave it in the tray. No extra sign-in is needed.",
+    "v0.1.22 会安装到用户主目录下的 .agents/skills。如果工具找不到 Skill，请先在上方选择工具。若下方目录与共享目录不同，将 dropdrawer-push 整个文件夹复制过去。": "Version 0.1.22 installs into .agents/skills in your home folder. If the Skill is missing, select your tool above. If the directory below differs from the shared folder, copy the entire dropdrawer-push folder there.",
+    "方式二 · 独立安装 CLI 和 Skill": "Option 2 \u00b7 Install the standalone CLI and Skill",
+    "复制对应系统的命令，在本机终端运行或交给 AI 执行。支持 x64 和 ARM64，无需安装 Python 或 Node.js。首次使用时，自己在终端运行安装器显示的登录命令。": "Run the command for your system locally or ask your AI tool to run it. Both x64 and ARM64 are supported. No Python or Node.js setup is needed. For first use, run the sign-in command shown by the installer yourself in a terminal.",
+    "v0.1.22 的独立安装默认面向 Codex。使用其他工具时，请在上方选择工具后再复制命令。多款工具可分别安装。": "The default standalone installer in v0.1.22 targets Codex. For other tools, select each one above before copying its command. Repeat for each tool you use.",
+    "试着发一个文件": "Send your first file",
+    "重启 AI 工具，新开对话，把下面的路径换成真实文件。发送完成后，在同账号的手机或电脑上打开抽屉下载。": "Restart your AI tool and open a new chat. Replace the example path with a real file. After delivery, open your drawer on a phone or computer signed in to the same account to download it.",
+    "用 dropdrawer-push 把 build/report.pdf 发到我的抽屉。": "Use dropdrawer-push to send build/report.pdf to my drawer.",
+    "仍找不到 Skill？": "Still missing the Skill?",
+    "检查目标目录下是否有 dropdrawer-push/SKILL.md，并确认工具允许使用本地 Skill。自定义配置目录请以工具实际设置为准。桌面模式还需要保持登录并开启投递。": "Check for dropdrawer-push/SKILL.md in the selected directory and allow local Skills in your tool. If you use a custom configuration folder, check that location instead. For desktop delivery, stay signed in and keep delivery enabled.",
+    "开发版已支持自动识别本机已有的工具配置目录，尚未发版。新增工具后，重启桌面端或重新运行默认安装命令。": "Automatic detection of existing tool configuration folders is available in development builds and has not shipped yet. In those builds, restart DropDrawer or rerun the default installer after adding a tool.",
+    "Skill 安装教程与一键命令": "Skill guide and install commands",
     "选择设备对应的安装包。Windows 和 Linux 用户请下载安装包手动升级。": "Choose the installer for your device. On Windows and Linux, download the installer to update manually.",
     "Win32 贴边抽屉，支持托盘常驻和覆盖安装。": "Win32 edge drawer with a tray icon and in-place installation.",
     "X11 下支持贴边抽屉、全局热键与托盘。": "Edge drawer, global hotkey and tray on X11.",
@@ -2726,6 +2765,18 @@ footer { border-top: 1px solid var(--line); padding-block: 30px calc(30px + env(
   function renderTerm(key) { activeTerm = key; document.querySelectorAll('[data-term]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.term === key))); cmdEl.innerHTML = TERM_SNIPPETS[key].html; }
   document.querySelectorAll('[data-term]').forEach((b) => b.addEventListener('click', () => renderTerm(b.dataset.term)));
   renderTerm('docker');
+  const agent = $('#skill-agent'), unix = $('#cli-unix'), windows = $('#cli-windows');
+  const defaultUnix = unix.textContent, defaultWindows = windows.textContent;
+  function showInstaller() {
+    const root = agent.value;
+    $('#skill-location').textContent = '~/' + (root || '.agents') + '/skills';
+    const dir = `"$HOME/${root}/skills"`;
+    unix.textContent = root ? defaultUnix.slice(0, -1) + ` -s -- --skill-dir ${dir}'` : defaultUnix;
+    windows.textContent = root ? defaultWindows + ` -SkillDirectory ${dir}` : defaultWindows;
+  }
+  agent.addEventListener('change', showInstaller);
+  window.addEventListener('pageshow', showInstaller);
+  showInstaller();
   for (const btn of document.querySelectorAll('[data-copy-command]')) {
     btn.addEventListener('click', async () => {
       try {

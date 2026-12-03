@@ -100,9 +100,13 @@ DropDrawer 是一款可自行架設的跨平台檔案傳輸與暫存工具。桌
 
 Windows 與 Linux 桌面版請從[官網下載頁](https://drop.stacktao.cn/#download)手動更新。
 
-### 一行安裝 CLI 和 Codex Skill
+### 一行安裝 CLI 和 Skill
 
-已登入桌面版時，可在偏好設定啟用 AI 檔案傳送並使用目前帳號。獨立使用時，請將下方指令交給 Codex 執行，或自行在終端機執行。支援 x64 與 ARM64，無需另外安裝 Python 或 Node.js。
+已登入桌面版時，可在偏好設定啟用 AI 檔案傳送並使用目前帳號。獨立使用時，請將下方指令交給 AI 執行，或自行在終端機執行。支援 x64 與 ARM64，無需另外安裝 Python 或 Node.js。
+
+**[Skill 安裝教學與各工具指令](https://drop.stacktao.cn/?lang=zh#ai-install)** · Codex / Claude Code / Cursor / Gemini CLI / OpenCode / GitHub Copilot
+
+下方 v0.1.22 指令預設安裝至 Codex。其他工具請在教學中選取後複製指令。尚未發布的桌面版與 CLI 會安裝至 `~/.agents/skills`，並偵測現有工具的設定目錄。新增工具後請重啟桌面版或重新安裝。
 
 macOS / Linux
 
@@ -116,7 +120,7 @@ Windows PowerShell
 & ([scriptblock]::Create((Invoke-RestMethod https://github.com/StackTao/DropDrawer/releases/latest/download/install-cli.ps1)))
 ```
 
-依安裝程式顯示的路徑執行登入指令，再開啟新的 Codex 對話，例如「把 build/report.pdf 傳到我的抽屜」。手機與其他電腦可用同一帳號下載。
+依安裝程式顯示的路徑執行登入指令，再開啟新的 AI 對話，例如「把 build/report.pdf 傳到我的抽屜」。手機與其他電腦可用同一帳號下載。
 
 ### 第一次傳輸
 

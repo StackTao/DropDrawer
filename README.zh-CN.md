@@ -110,11 +110,15 @@ Windows 和 Linux 桌面端请从[官网下载页](https://drop.stacktao.cn/#dow
 
 ### 用 AI 发送文件到抽屉
 
-已安装桌面端时，在**偏好设置 → AI 文件投递**启用即可为当前用户装好 Codex Skill。保持 DropDrawer 运行（可收进托盘），新开一个 Codex 会话即可发送文件。投递跟随桌面当前账号，切换账号后也随之切换。投递工具随桌面安装包提供，无需另装运行环境。
+已安装桌面端时，在**偏好设置 → AI 文件投递**启用即可为当前用户装好 Skill。保持 DropDrawer 运行（可收进托盘），新开一个 AI 会话即可发送文件。投递跟随桌面当前账号，切换账号后也随之切换。投递工具随桌面安装包提供，无需另装运行环境。
 
-### 一行安装独立 CLI 和 Codex Skill
+### 一行安装独立 CLI 和 Skill
 
-macOS、Linux 和 Windows 均支持 x64 与 ARM64。把对应系统的一行命令发给 Codex 让它执行，或自行在终端运行，就能一次装好 CLI 和 Skill，无需另装 Python 或 Node.js。
+macOS、Linux 和 Windows 均支持 x64 与 ARM64。把对应系统的一行命令发给 AI 让它执行，或自行在终端运行，就能一次装好 CLI 和 Skill，无需另装 Python 或 Node.js。
+
+**[Skill 安装教程与各工具专用命令](https://drop.stacktao.cn/?lang=zh#ai-install)** · Codex / Claude Code / Cursor / Gemini CLI / OpenCode / GitHub Copilot
+
+下方 v0.1.22 命令默认安装到 Codex。其他工具请在教程中选择后复制命令。尚未发布的桌面端和 CLI 会安装到共享目录 `~/.agents/skills`，并识别已有的工具配置目录。新增工具后，重启桌面端或重新执行安装命令。
 
 macOS / Linux
 
@@ -128,7 +132,7 @@ Windows PowerShell
 & ([scriptblock]::Create((Invoke-RestMethod https://github.com/StackTao/DropDrawer/releases/latest/download/install-cli.ps1)))
 ```
 
-安装器会显示 CLI 路径，并把它写入 Skill。安装后新开一个 Codex 会话即可使用。
+安装器会显示 CLI 路径，并把它写入 Skill。安装后新开一个 AI 会话即可使用。
 
 Linux 独立 CLI 安装在 `~/.local/share/dropdrawer-cli/bin/dropdrawer`。如果终端里的 `dropdrawer` 会启动桌面应用，请在下面的示例中使用 CLI 的完整路径。
 

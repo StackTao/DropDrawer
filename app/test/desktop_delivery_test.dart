@@ -10,6 +10,55 @@ import 'package:http/http.dart' as http;
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test(
+    'detects agent directories and checks all conflicts before writing',
+    () async {
+      final home = await Directory.systemTemp.createTemp('drawer tools ');
+      addTearDown(() => home.delete(recursive: true));
+      final bridge = DesktopDelivery(
+        () => null,
+        environment: {
+          'HOME': home.path,
+          'USERPROFILE': home.path,
+          'CLAUDE_CONFIG_DIR': '${home.path}/custom',
+        },
+      );
+      final helper = File(Platform.resolvedExecutable);
+      File skill(String root) =>
+          File('${home.path}/$root/skills/dropdrawer-push/SKILL.md');
+      const roots = [
+        '.codex',
+        '.cursor',
+        '.gemini',
+        '.copilot',
+        '.config/opencode',
+      ];
+      for (final root in roots) {
+        await Directory('${home.path}/$root').create(recursive: true);
+      }
+      final conflict = skill('.cursor');
+      await conflict.parent.create(recursive: true);
+      await conflict.writeAsString(
+        '---\nname: dropdrawer-push\ndescription: Mine\n---',
+      );
+      await expectLater(
+        bridge.installSkill(helper: helper),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(await skill('.agents').exists(), isFalse);
+      await conflict.delete();
+      await bridge.installSkill(helper: helper);
+      await bridge.installSkill(helper: helper);
+      for (final root in [...roots, 'custom']) {
+        expect(
+          await skill(root).readAsString(),
+          await skill('.agents').readAsString(),
+        );
+      }
+      expect(await skill('.claude').exists(), isFalse);
+    },
+  );
+
+  test(
     'installed skill uses the running desktop account and fails closed after logout or shutdown',
     () async {
       final previous = HttpOverrides.current;
@@ -22,6 +71,8 @@ void main() {
         for (final key in [
           'HOME',
           'CODEX_HOME',
+          'CLAUDE_CONFIG_DIR',
+          'OPENCODE_CONFIG_DIR',
           'USERPROFILE',
           'XDG_CONFIG_HOME',
           'LOCALAPPDATA',
@@ -108,7 +159,9 @@ void main() {
         '${home.path}/.agents/skills/dropdrawer-push/SKILL.md',
       );
       await skill.parent.create(recursive: true);
-      await skill.writeAsString('---\nname: dropdrawer-push\n---\nUse python3');
+      await skill.writeAsString(
+        "---\nname: dropdrawer-push\ndescription: Push an explicitly requested local artifact to the user's private DropDrawer\n---\nUse python3",
+      );
       await bridge.installSkill(helper: helper);
       final instructions = await skill.readAsString();
       expect(instructions, contains(jsonEncode(helper.absolute.path)));

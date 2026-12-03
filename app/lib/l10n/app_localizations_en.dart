@@ -13,11 +13,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get aiDeliveryHint =>
-      'Install the Codex skill to send selected files to the current account while DropDrawer is running.';
+      'Install the Skill for local AI tools. Keep DropDrawer running to send files to the current account.';
 
   @override
   String get aiDeliveryReady =>
-      'Enabled. Start a new Codex chat to send a file.';
+      'Enabled. Start a new AI chat and try “Send the report to my drawer.”';
+
+  @override
+  String get aiDeliveryGuide => 'Skill installation guide';
 
   @override
   String get aiDeliveryWorking => 'Updating delivery settings…';

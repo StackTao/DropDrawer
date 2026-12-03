@@ -25,12 +25,18 @@ class InteractionTest(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="drawer cli ") as tmp:
             root = Path(tmp)
             env = dict(os.environ, HOME=tmp, USERPROFILE=tmp, LOCALAPPDATA=tmp,
-                       XDG_CONFIG_HOME=tmp, CODEX_HOME=str(root / "codex"))
+                       CLAUDE_CONFIG_DIR="", OPENCODE_CONFIG_DIR="", XDG_CONFIG_HOME=tmp, CODEX_HOME=str(root / "codex"))
             installer = [sys.executable, str(ROOT / "scripts/install_cli.py")]
             exe = root / ("DropDrawerCLI/bin/dropdrawer.cmd" if os.name == "nt" else ".local/bin/dropdrawer")
             if sys.platform.startswith("linux"):
                 exe = root / ".local/share/dropdrawer-cli/bin/dropdrawer"
             subprocess.run(installer, env=env, check=True, capture_output=True)
+            selected = root / ".cursor/skills"
+            subprocess.run(installer + ["--skill-dir", str(selected)], env=env, check=True, capture_output=True)
+            self.assertTrue((selected / "dropdrawer-push/SKILL.md").exists())
+            subprocess.run(installer + ["--uninstall", "--skill-dir", str(selected)], env=env, check=True, capture_output=True)
+            self.assertFalse((selected / "dropdrawer-push/SKILL.md").exists())
+            self.assertTrue(exe.exists())
             bundled = root / "codex/skills/dropdrawer-push/scripts/dropdrawer.py"
             self.assertEqual(subprocess.check_output([sys.executable, str(bundled), "--version"], cwd=tmp),
                              subprocess.check_output([str(exe), "--version"], cwd=tmp))
@@ -104,7 +110,7 @@ class PushTest(unittest.TestCase):
             work = Path(directory)
             env = {k: v for k, v in os.environ.items() if not k.startswith("DROPDRAWER_")}
             env.update(HOME=directory, USERPROFILE=directory, LOCALAPPDATA=directory,
-                       XDG_CONFIG_HOME=directory, CODEX_HOME=str(work / "codex"))
+                       CLAUDE_CONFIG_DIR="", OPENCODE_CONFIG_DIR="", XDG_CONFIG_HOME=directory, CODEX_HOME=str(work / "codex"))
             with patch.dict(os.environ, env, clear=True):
                 self.exercise(work)
 

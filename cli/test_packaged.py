@@ -19,13 +19,16 @@ class PackageTest(unittest.TestCase):
             home = Path(tmp)
             windows = os.name == "nt"
             env = dict(os.environ, HOME=tmp, USERPROFILE=tmp, LOCALAPPDATA=tmp, CODEX_HOME=str(home / "codex"),
-                       XDG_CONFIG_HOME=tmp, PATH=str(home / "empty"))
+                       CLAUDE_CONFIG_DIR="", OPENCODE_CONFIG_DIR="", XDG_CONFIG_HOME=tmp, PATH=str(home / "empty"))
             if windows:
                 powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
                 bootstrap = [str(powershell), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
                              str(ROOT / "scripts/install-cli.ps1"), "-AssetDirectory", str(out)]
             else:
                 bootstrap = ["sh", str(ROOT / "scripts/install-cli.sh"), "--local", str(out)]
+            roots = [".claude", ".cursor", ".gemini", ".copilot", "opencode"]
+            for root in roots:
+                (home / root).mkdir()
             system_env = {**env, "PATH": os.environ["PATH"]}
             subprocess.run(bootstrap, env=system_env, check=True)
             exe = home / ("DropDrawerCLI/bin/dropdrawer.exe" if windows else ".local/bin/dropdrawer")
@@ -33,6 +36,9 @@ class PackageTest(unittest.TestCase):
                 exe = home / ".local/share/dropdrawer-cli/bin/dropdrawer"
             skill = home / "codex/skills/dropdrawer-push/SKILL.md"
             self.assertIn(json.dumps(str(exe), ensure_ascii=False), skill.read_text(encoding="utf-8"))
+            copies = [home / root / "skills/dropdrawer-push/SKILL.md" for root in [".agents", *roots]]
+            for copy in copies:
+                self.assertEqual(copy.read_bytes(), skill.read_bytes())
             self.assertFalse((skill.parent / "scripts/dropdrawer.py").exists())
             subprocess.run(bootstrap, env=system_env, check=True)
             stamp = hashlib.sha256(exe.read_bytes()).hexdigest()
@@ -48,6 +54,7 @@ class PackageTest(unittest.TestCase):
             self.assertEqual(signed.read_bytes(), b"existing user session")
             self.assertFalse(exe.exists())
             self.assertFalse(skill.exists())
+            self.assertFalse(any(copy.exists() for copy in copies))
 
             # Upgrade the previous script-based install without losing its session.
             subprocess.run([sys.executable, ROOT / "scripts/install_cli.py"], env=system_env,

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install the matching CLI binary and its embedded Codex skill.
+# Install the matching CLI binary and its embedded agent skill.
 set -eu
 case "$(uname -s)" in Darwin) os=macos;; Linux) os=linux;; *) echo "Unsupported OS" >&2; exit 1;; esac
 case "$(uname -m)" in arm64|aarch64) arch=arm64;; x86_64|amd64) arch=x64;; *) echo "Unsupported CPU" >&2; exit 1;; esac

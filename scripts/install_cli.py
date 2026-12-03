@@ -29,10 +29,34 @@ def install_file(target, data, mode):
         Path(staging).unlink(missing_ok=True)
 
 
+def skill_folders(override):
+    if override:
+        return [(override.expanduser() / "dropdrawer-push").resolve()]
+
+    home = Path.home()
+    config = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config")
+    roots = [home / ".agents"]
+    for env, default in [
+        ("CODEX_HOME", home / ".codex"),
+        ("CLAUDE_CONFIG_DIR", home / ".claude"),
+        ("OPENCODE_CONFIG_DIR", config / "opencode"),
+    ]:
+        custom = os.environ.get(env)
+        if custom:
+            roots.append(Path(custom))
+        if default.is_dir():
+            roots.append(default)
+    for name in (".cursor", ".gemini", ".copilot"):
+        if (home / name).is_dir():
+            roots.append(home / name)
+    # Skill managers often link native directories to the shared installation.
+    return list(dict.fromkeys((root / "skills/dropdrawer-push").resolve() for root in roots))
+
+
 def main(argv=None, *, packaged=False):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--uninstall", action="store_true", help=t("移除工具和 Skill，保留登录会话", "Remove CLI and Skill, keeping the saved session"))
-    parser.add_argument("--skill-dir", type=Path, help="Agent's skills directory (default: Codex)")
+    parser.add_argument("--skill-dir", type=Path, help=t("仅安装到指定技能目录（默认自动识别）", "Use only this skills directory instead of auto-detection"))
     args = parser.parse_args(argv)
     repo = Path(__file__).resolve().parents[1]
     windows = os.name == "nt"
@@ -41,11 +65,7 @@ def main(argv=None, *, packaged=False):
     if sys.platform.startswith("linux"):
         # The Linux desktop launcher already owns ~/.local/bin/dropdrawer.
         bin_dir = Path.home() / ".local/share/dropdrawer-cli/bin"
-    skill_dir = args.skill_dir.expanduser().absolute() if args.skill_dir else Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "skills"
-    shared = Path.home() / ".agents/skills"
-    if (packaged and not args.skill_dir and not (skill_dir / "dropdrawer-push/SKILL.md").exists()
-            and (shared / "dropdrawer-push/SKILL.md").is_file()):
-        skill_dir = shared
+    folders = skill_folders(args.skill_dir)
     skill = repo / "skills/dropdrawer-push/SKILL.md"
     cli = skill.parent / "scripts/dropdrawer.py"
     exe_name = ("dropdrawer.exe" if packaged else "dropdrawer.cmd") if windows else "dropdrawer"
@@ -56,9 +76,19 @@ def main(argv=None, *, packaged=False):
         "<!-- installed-executable -->",
         "The installed executable's absolute path (JSON string) is " + json.dumps(str(exe), ensure_ascii=False) + ".",
     ).encode()
-    skill_target = skill_dir / "dropdrawer-push/SKILL.md"
-    files = [(skill_target, markdown, 0o644, b"name: dropdrawer-push\n")]
+    files = []
     cli_marker = b"Upload an explicit local file to a DropDrawer account."
+    desktop_marker = b"Use the desktop helper installed with this app."
+    keep_cli = args.uninstall and args.skill_dir and any(
+        other not in folders and (other / "SKILL.md").is_file()
+        and (other / "SKILL.md").read_bytes().replace(b"\r\n", b"\n") == markdown
+        for other in skill_folders(None)
+    )
+    for folder in folders:
+        target = folder / "SKILL.md"
+        if args.uninstall and target.is_file() and desktop_marker in target.read_bytes():
+            continue
+        files.append((target, markdown, 0o644, b"name: dropdrawer-push\n"))
     if packaged:
         data = Path(sys.executable).read_bytes()
         stamp = bin_dir / ".dropdrawer-cli.sha256"
@@ -68,18 +98,26 @@ def main(argv=None, *, packaged=False):
                   (stamp, prefix + hashlib.sha256(data).hexdigest().encode() + b"\n", 0o644, prefix)]
     else:
         data = cli.read_bytes()
-        files += [(bin_dir / "dropdrawer.py" if windows else exe, data, 0o755, cli_marker),
-                  (skill_target.parent / "scripts/dropdrawer.py", data, 0o644, cli_marker)]
+        files.append((bin_dir / "dropdrawer.py" if windows else exe, data, 0o755, cli_marker))
+        for folder in folders:
+            files.append((folder / "scripts/dropdrawer.py", data, 0o644, cli_marker))
     if windows and (not packaged or (bin_dir / "dropdrawer.cmd").exists()):
         launcher = ('@rem DropDrawer CLI launcher\r\n@echo off\r\n' +
                     ('"%~dp0dropdrawer.exe"' if packaged else
                      '"' + sys.executable.replace("%", "%%") + '" "%~dp0dropdrawer.py"') + ' %*\r\n')
         files.append((bin_dir / "dropdrawer.cmd", launcher.encode("mbcs"), 0o755, b"@rem DropDrawer CLI launcher"))
+    if keep_cli:
+        files = [entry for entry in files if entry[0].parent != bin_dir]
     changes = []
     for target, data, mode, marker in files:
         if target.is_symlink() or (target.exists() and not target.is_file()):
             sys.exit(t(f"请先移走冲突的路径 {target}", f"Move the conflicting path first: {target}"))
         old = target.read_bytes() if target.exists() else None
+        if target.name == "SKILL.md" and old is not None and not old.replace(b"\r\n", b"\n").startswith((
+            b"---\nname: dropdrawer-push\ndescription: Push an explicitly requested local artifact to the user's private DropDrawer",
+            b"---\nname: dropdrawer-push\ndescription: Send a local file the user requests to their private DropDrawer",
+        )):
+            sys.exit(t(f"请先移走同名文件 {target}", f"Move the unrelated file first: {target}"))
         if marker is None and old is not None:
             # Upgrade only our recorded executable or an earlier DropDrawer script.
             owned = recorded == prefix + hashlib.sha256(old).hexdigest().encode() + b"\n"
@@ -112,9 +150,14 @@ def main(argv=None, *, packaged=False):
                 install_file(target, old, old_mode)
         raise
     if args.uninstall:
+        if keep_cli:
+            print(t("已移除指定 Skill，其他 Skill 仍需使用 CLI。", "Removed the selected Skill. Other Skills still use the CLI."))
+            return
         print(t("CLI 和 Skill 已移除。", "CLI and Skill removed."))
         return
-    print(f"CLI: {exe}\nSkill: {skill_target}")
+    print(f"CLI: {exe}")
+    for folder in folders:
+        print(f"Skill: {folder / 'SKILL.md'}")
     on_path = shutil.which("dropdrawer")
     if on_path and os.path.samefile(on_path, exe):
         command = "dropdrawer"

@@ -21,6 +21,12 @@ class _FakeWindowService extends DrawerWindowService {
   // Linux CI runs these tests; keep the fake on the platform it models.
   @override
   bool get isLinux => false;
+  String? openedUrl;
+  @override
+  Future<bool> openExternalUrl(String url) async {
+    openedUrl = url;
+    return true;
+  }
   final bool mobile;
   final bool windows;
 
@@ -1260,6 +1266,15 @@ void main() {
         expect(tester.takeException(), isNull, reason: 'mobile=$mobile');
         if (!mobile) {
           expect(find.text('Language'), findsWidgets);
+          final guide = find.text('Skill installation guide');
+          await tester.scrollUntilVisible(guide, 240, scrollable: find.byType(Scrollable).first);
+          await tester.ensureVisible(guide);
+          await tester.pumpAndSettle();
+          await tester.tap(guide);
+          expect((ctrl.windowService as _FakeWindowService).openedUrl,
+              'https://drop.stacktao.cn/?lang=en#ai-install');
+          await tester.drag(find.byType(ListView), const Offset(0, 3000));
+          await tester.pumpAndSettle();
         }
         // Row heights vary by platform. Check for each section as it passes
         // through the viewport instead of assuming it remains built at the end.

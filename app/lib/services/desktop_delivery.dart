@@ -60,6 +60,40 @@ class DesktopDelivery {
     }
   }
 
+  Future<Set<String>> _skillFolders() async {
+    final config = env['XDG_CONFIG_HOME'];
+    final defaults = {
+      'CODEX_HOME': p.join(_home, '.codex'),
+      'CLAUDE_CONFIG_DIR': p.join(_home, '.claude'),
+      'OPENCODE_CONFIG_DIR': p.join(
+        config == null || config.isEmpty ? p.join(_home, '.config') : config,
+        'opencode',
+      ),
+    };
+    final roots = {
+      p.join(_home, '.agents'),
+      for (final key in defaults.keys)
+        if (env[key]?.isNotEmpty == true) env[key]!,
+    };
+    for (final root in [
+      ...defaults.values,
+      for (final name in ['.cursor', '.gemini', '.copilot'])
+        p.join(_home, name),
+    ]) {
+      if (await Directory(root).exists()) roots.add(root);
+    }
+    final folders = <String>{};
+    for (final root in roots) {
+      final dir = Directory(p.join(root, 'skills', 'dropdrawer-push'));
+      folders.add(
+        await dir.exists()
+            ? await dir.resolveSymbolicLinks()
+            : dir.absolute.path,
+      );
+    }
+    return folders;
+  }
+
   Future<void> installSkill({File? helper}) async {
     final bin = p.dirname(Platform.resolvedExecutable);
     helper ??= File(
@@ -80,31 +114,25 @@ class DesktopDelivery {
       '__HELPER_PATH__',
       jsonEncode(helper.absolute.path),
     );
-    final shared = Directory(
-      p.join(_home, '.agents', 'skills', 'dropdrawer-push'),
-    );
-    final legacy = Directory(
-      p.join(
-        env['CODEX_HOME'] ?? p.join(_home, '.codex'),
-        'skills',
-        'dropdrawer-push',
-      ),
-    );
-    // Update an existing installation from the standalone installer as well.
-    final folders = {
-      shared.path,
-      if (await legacy.exists()) await legacy.resolveSymbolicLinks(),
-    };
+    final folders = await _skillFolders();
     final writes = <({File file, List<int> data, List<int>? old})>[];
     for (final folder in folders) {
       final file = File(p.join(folder, 'SKILL.md'));
+      if (await Link(file.path).exists()) {
+        throw FileSystemException('Skill conflict', file.path);
+      }
       final old = await file.exists() ? await file.readAsBytes() : null;
       if (old != null) {
         final contents = utf8.decode(old);
         if (contents == markdown) continue;
-        if (!contents
-            .replaceAll('\r\n', '\n')
-            .contains('name: dropdrawer-push\n')) {
+        final normalized = contents.replaceAll('\r\n', '\n');
+        const header = '---\nname: dropdrawer-push\ndescription: ';
+        if (!normalized.startsWith(
+              "${header}Push an explicitly requested local artifact to the user's private DropDrawer",
+            ) &&
+            !normalized.startsWith(
+              '${header}Send a local file the user requests to their private DropDrawer',
+            )) {
           throw FileSystemException('Skill conflict', file.path);
         }
       }

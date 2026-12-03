@@ -12,10 +12,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get aiDelivery => 'AI 文件投递';
 
   @override
-  String get aiDeliveryHint => '为 Codex 安装 Skill。桌面端运行时，AI 可以把指定文件发到当前账号的抽屉。';
+  String get aiDeliveryHint =>
+      '自动为本机 AI 工具安装 Skill。保持桌面端运行，即可让 AI 把指定文件发到当前账号的抽屉。';
 
   @override
-  String get aiDeliveryReady => '已启用。新开一个 Codex 会话即可发送文件。';
+  String get aiDeliveryReady => '已启用。新开一个 AI 会话，试试「把报告发到我的抽屉」。';
+
+  @override
+  String get aiDeliveryGuide => 'Skill 安装教程';
 
   @override
   String get aiDeliveryWorking => '正在更新投递设置…';

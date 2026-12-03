@@ -47,6 +47,29 @@ class _PreferencesViewState extends State<PreferencesView> {
     super.dispose();
   }
 
+  Future<void> _openDeliveryGuide() async {
+    final url = 'https://drop.stacktao.cn/?lang=${AppLocale.locale.languageCode}#ai-install';
+    try {
+      if (await widget.controller.windowService.openExternalUrl(url)) return;
+    } catch (_) {
+      // Let users copy the address when their desktop cannot open a browser.
+    }
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(l10n.aiDeliveryGuide),
+        content: SelectableText(url),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(MaterialLocalizations.of(context).closeButtonLabel),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _toggleRecordHotkey() async {
     if (_recordingHotkey) {
       await widget.controller.windowService.cancelHotkeyRecording();
@@ -1181,6 +1204,18 @@ class _PreferencesViewState extends State<PreferencesView> {
                     subtitle: c.desktopDeliveryBusy ? l10n.aiDeliveryWorking
                         : _deliverySettingFailed ? l10n.aiDeliveryFailed
                         : c.desktopDeliveryEnabled ? l10n.aiDeliveryReady : l10n.aiDeliveryHint,
+                    help: TextButton.icon(
+                      onPressed: _openDeliveryGuide,
+                      style: TextButton.styleFrom(
+                        foregroundColor: MacPalette.accent,
+                        padding: EdgeInsets.zero,
+                        minimumSize: const Size(0, 28),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        textStyle: const TextStyle(fontSize: 12),
+                      ),
+                      icon: const Icon(CupertinoIcons.arrow_up_right_square, size: 14),
+                      label: Text(l10n.aiDeliveryGuide),
+                    ),
                     value: c.desktopDeliveryEnabled,
                     onChanged: (enabled) async {
                       if (c.desktopDeliveryBusy) return;
@@ -1388,12 +1423,14 @@ class _GroupBox extends StatelessWidget {
 class _SwitchRow extends StatelessWidget {
   final String title;
   final String subtitle;
+  final Widget? help;
   final bool value;
   final ValueChanged<bool> onChanged;
 
   const _SwitchRow({
     required this.title,
     required this.subtitle,
+    this.help,
     required this.value,
     required this.onChanged,
   });
@@ -1424,6 +1461,7 @@ class _SwitchRow extends StatelessWidget {
                     color: MacPalette.textTertiary,
                   ),
                 ),
+                ?help,
               ],
             ),
           ),

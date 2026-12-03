@@ -1,7 +1,8 @@
 {
   "aiDelivery": "AI file delivery",
-  "aiDeliveryHint": "Install the Codex skill to send selected files to the current account while DropDrawer is running.",
-  "aiDeliveryReady": "Enabled. Start a new Codex chat to send a file.",
+  "aiDeliveryHint": "Install the Skill for local AI tools. Keep DropDrawer running to send files to the current account.",
+  "aiDeliveryReady": "Enabled. Start a new AI chat and try “Send the report to my drawer.”",
+  "aiDeliveryGuide": "Skill installation guide",
   "aiDeliveryWorking": "Updating delivery settings…",
   "aiDeliveryFailed": "Could not update AI file delivery. Check write access and conflicting files in the skills directory, then try again.",
   "p2pRelaySetting": "P2P relay",
