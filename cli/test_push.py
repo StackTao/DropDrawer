@@ -28,6 +28,8 @@ class InteractionTest(unittest.TestCase):
                        XDG_CONFIG_HOME=tmp, CODEX_HOME=str(root / "codex"))
             installer = [sys.executable, str(ROOT / "scripts/install_cli.py")]
             exe = root / ("DropDrawerCLI/bin/dropdrawer.cmd" if os.name == "nt" else ".local/bin/dropdrawer")
+            if sys.platform.startswith("linux"):
+                exe = root / ".local/share/dropdrawer-cli/bin/dropdrawer"
             subprocess.run(installer, env=env, check=True, capture_output=True)
             bundled = root / "codex/skills/dropdrawer-push/scripts/dropdrawer.py"
             self.assertEqual(subprocess.check_output([sys.executable, str(bundled), "--version"], cwd=tmp),
@@ -144,6 +146,8 @@ class PushTest(unittest.TestCase):
         self.assertTrue((work / "codex/skills/dropdrawer-push/SKILL.md").is_file())
         windows_name = "dropdrawer.exe" if package else "dropdrawer.cmd"
         exe = work / ("DropDrawerCLI/bin/" + windows_name if os.name == "nt" else ".local/bin/dropdrawer")
+        if sys.platform.startswith("linux"):
+            exe = work / ".local/share/dropdrawer-cli/bin/dropdrawer"
         password = secrets.token_urlsafe(20)
         account = {"username": "cli-test", "password": password}
         cli.api(server, "POST", "/api/auth/register", payload=account)

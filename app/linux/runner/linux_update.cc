@@ -173,7 +173,9 @@ std::string InstallBundle(const std::string& package, GApplication* application)
   }
   while (const gchar* entry = g_dir_read_name(contents)) {
     if (!g_str_equal(entry, "dropdrawer") && !g_str_equal(entry, "lib") &&
-        !g_str_equal(entry, "data")) {
+        !g_str_equal(entry, "data") &&
+        !(g_str_equal(entry, "dropdrawer-push") &&
+          g_file_test((bundle + "/dropdrawer-push").c_str(), G_FILE_TEST_IS_REGULAR))) {
       RemoveTree(staging);
       return "not_writable";
     }

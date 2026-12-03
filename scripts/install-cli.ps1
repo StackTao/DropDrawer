@@ -1,6 +1,7 @@
 param([string]$AssetDirectory, [string]$SkillDirectory)
 $ErrorActionPreference = 'Stop'
-$arch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
+$nativeArch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+$arch = switch ($nativeArch) { 'AMD64' { 'x64' } 'ARM64' { 'arm64' } default { $nativeArch } }
 if ($arch -notin 'x64','arm64') { throw "Unsupported CPU: $arch" }
 $name = "dropdrawer-windows-$arch.exe"
 $tmp = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString()))

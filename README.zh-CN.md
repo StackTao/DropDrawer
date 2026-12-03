@@ -132,6 +132,8 @@ Windows PowerShell
 
 本地未发布版本可在仓库根目录运行 `sh scripts/install-cli.sh --local dist/cli`，Windows PowerShell 使用 `.\scripts\install-cli.ps1 -AssetDirectory .\dist\cli`。也可直接运行对应平台的可执行文件并传入 `install`。安装器会显示 CLI 路径，并把绝对路径写入 Skill。安装后新开 AI 会话即可使用。
 
+Linux 独立 CLI 安装在 `~/.local/share/dropdrawer-cli/bin/dropdrawer`。如果终端里的 `dropdrawer` 会启动桌面应用，请在下面的示例中使用 CLI 的完整路径。
+
 ```sh
 dropdrawer login
 dropdrawer push --json -- "./build/My App.apk"

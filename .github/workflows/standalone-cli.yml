@@ -41,8 +41,10 @@ jobs:
         run: |
           test "$GITHUB_REF_TYPE" = tag
           bash -o pipefail -c 'curl -fsSL https://github.com/StackTao/DropDrawer/releases/latest/download/install-cli.sh | sh'
-          test "$("$HOME/.local/bin/dropdrawer" --version)" = "dropdrawer ${GITHUB_REF_NAME#v}"
-          grep -F "$HOME/.local/bin/dropdrawer" "$HOME/.codex/skills/dropdrawer-push/SKILL.md"
+          exe="$HOME/.local/bin/dropdrawer"
+          if [[ "$RUNNER_OS" == Linux ]]; then exe="$HOME/.local/share/dropdrawer-cli/bin/dropdrawer"; fi
+          test "$("$exe" --version)" = "dropdrawer ${GITHUB_REF_NAME#v}"
+          grep -F "$exe" "$HOME/.codex/skills/dropdrawer-push/SKILL.md"
       - name: Install from the public release on Windows
         if: inputs.verify_public && runner.os == 'Windows'
         shell: powershell

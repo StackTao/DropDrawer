@@ -27,31 +27,33 @@ class PackageTest(unittest.TestCase):
             else:
                 bootstrap = ["sh", str(ROOT / "scripts/install-cli.sh"), "--local", str(out)]
             system_env = {**env, "PATH": os.environ["PATH"]}
-            subprocess.run(bootstrap, env=system_env, check=True, capture_output=True)
+            subprocess.run(bootstrap, env=system_env, check=True)
             exe = home / ("DropDrawerCLI/bin/dropdrawer.exe" if windows else ".local/bin/dropdrawer")
+            if sys.platform.startswith("linux"):
+                exe = home / ".local/share/dropdrawer-cli/bin/dropdrawer"
             skill = home / "codex/skills/dropdrawer-push/SKILL.md"
             self.assertIn(json.dumps(str(exe), ensure_ascii=False), skill.read_text(encoding="utf-8"))
             self.assertFalse((skill.parent / "scripts/dropdrawer.py").exists())
-            subprocess.run(bootstrap, env=system_env, check=True, capture_output=True)
+            subprocess.run(bootstrap, env=system_env, check=True)
             stamp = hashlib.sha256(exe.read_bytes()).hexdigest()
             download = next(s.with_suffix("") for s in out.glob("*.sha256") if s.read_text().split()[0] == stamp)
             for command in (["--version"], ["login", "--help"]):
-                subprocess.run([exe, *command], cwd=home, env=env, check=True, capture_output=True)
+                subprocess.run([exe, *command], cwd=home, env=env, check=True)
             status = subprocess.run([exe, "status", "--json"], cwd=home, env=env, capture_output=True)
             self.assertEqual((status.returncode, json.loads(status.stderr)["error"]["code"]), (4, "auth_required"))
             signed = home / "dropdrawer-cli/session.json"
             signed.parent.mkdir(exist_ok=True)
             signed.write_bytes(b"existing user session")
-            subprocess.run([download, "install", "--uninstall"], env=env, check=True, capture_output=True)
+            subprocess.run([download, "install", "--uninstall"], env=env, check=True)
             self.assertEqual(signed.read_bytes(), b"existing user session")
             self.assertFalse(exe.exists())
             self.assertFalse(skill.exists())
 
             # Upgrade the previous script-based install without losing its session.
             subprocess.run([sys.executable, ROOT / "scripts/install_cli.py"], env=system_env,
-                           check=True, capture_output=True)
-            subprocess.run(bootstrap, env=system_env, check=True, capture_output=True)
-            subprocess.run([exe, "--version"], env=env, check=True, capture_output=True)
+                           check=True)
+            subprocess.run(bootstrap, env=system_env, check=True)
+            subprocess.run([exe, "--version"], env=env, check=True)
             self.assertEqual(signed.read_bytes(), b"existing user session")
 
             bad = home / "bad download"

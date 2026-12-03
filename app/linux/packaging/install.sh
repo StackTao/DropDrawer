@@ -36,7 +36,8 @@ if [[ "${1:-}" == "--uninstall" ]]; then
   if [[ "$(readlink "$LEGACY_DIR/dropdrawer" || true)" == "$APP_DIR/dropdrawer" ]]; then
     rm -f "$LEGACY_DIR/dropdrawer"
   fi
-  # Only remove the three shipped entries, even if the user saved files here.
+  # Only remove the shipped entries, even if the user saved files here.
+  if [[ -f "$APP_DIR/dropdrawer-push" ]]; then rm -f "$APP_DIR/dropdrawer-push"; fi
   rm -rf "$APP_DIR/dropdrawer" "$APP_DIR/data" "$APP_DIR/lib"
   rmdir "$APP_DIR" 2>/dev/null || true
   rm -f "$BIN_LINK" "$DESKTOP_FILE" "$ICON_FILE"
@@ -60,7 +61,7 @@ cp -R "$HERE/DropDrawer" "$stage/new"
 if [[ -e "$APP_DIR" ]]; then
   # Never discard files placed alongside a portable installation.
   if [[ ! -x "$APP_DIR/dropdrawer" || ! -f "$APP_DIR/data/icudtl.dat" ]] ||
-     [[ -n "$(find "$APP_DIR" -mindepth 1 -maxdepth 1 ! -name dropdrawer ! -name data ! -name lib -print -quit)" ]]; then
+     [[ -n "$(find "$APP_DIR" -mindepth 1 -maxdepth 1 ! -name dropdrawer ! -name data ! -name lib ! \( -type f -name dropdrawer-push \) -print -quit)" ]]; then
     echo "Cannot replace $APP_DIR: it contains files outside the application bundle." >&2
     exit 1
   fi

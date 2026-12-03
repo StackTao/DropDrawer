@@ -38,6 +38,9 @@ def main(argv=None, *, packaged=False):
     windows = os.name == "nt"
     bin_dir = (Path(os.environ["LOCALAPPDATA"]) / "DropDrawerCLI/bin" if windows
                else Path.home() / ".local/bin")
+    if sys.platform.startswith("linux"):
+        # The Linux desktop launcher already owns ~/.local/bin/dropdrawer.
+        bin_dir = Path.home() / ".local/share/dropdrawer-cli/bin"
     skill_dir = args.skill_dir.expanduser().absolute() if args.skill_dir else Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "skills"
     shared = Path.home() / ".agents/skills"
     if (packaged and not args.skill_dir and not (skill_dir / "dropdrawer-push/SKILL.md").exists()

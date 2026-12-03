@@ -132,6 +132,8 @@ Windows PowerShell
 
 For an unpublished local build, run `sh scripts/install-cli.sh --local dist/cli` from this checkout, or `.\scripts\install-cli.ps1 -AssetDirectory .\dist\cli` in PowerShell. You can also run the downloaded platform executable with `install`. The installer prints the installed command and records its absolute path in the Skill. Start a new agent session after installation.
 
+On Linux the standalone CLI lives at `~/.local/share/dropdrawer-cli/bin/dropdrawer`. Use that path for the examples below if the desktop launcher is on your PATH.
+
 ```sh
 dropdrawer login
 dropdrawer push --json -- "./build/My App.apk"
