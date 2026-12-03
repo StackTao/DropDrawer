@@ -12,7 +12,10 @@ try {
         if ($AssetDirectory) { Copy-Item -LiteralPath (Join-Path $AssetDirectory $file) -Destination $target }
         else { Invoke-WebRequest -UseBasicParsing "https://github.com/StackTao/DropDrawer/releases/latest/download/$file" -OutFile $target }
     }
-    $digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash.ToLowerInvariant()
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $stream = [IO.File]::OpenRead($exe)
+    try { $digest = [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '').ToLowerInvariant() }
+    finally { $stream.Dispose(); $sha.Dispose() }
     if ((Get-Content -Raw -LiteralPath "$exe.sha256").TrimEnd() -cne "$digest  $name") { throw 'CLI checksum mismatch' }
     $options = @('install')
     if ($SkillDirectory) { $options += @('--skill-dir', $SkillDirectory) }
