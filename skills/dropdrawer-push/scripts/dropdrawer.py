@@ -18,7 +18,6 @@ import re
 import socket
 import ssl
 import stat
-import subprocess
 import sys
 import tempfile
 import time
@@ -117,17 +116,29 @@ def session_path():
 
 
 def windows_token(value, *, protect):
-    # Windows DPAPI, scoped to the current user. Only ciphertext is written to disk.
-    powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
-    script = ("ConvertFrom-SecureString (ConvertTo-SecureString ([Console]::In.ReadToEnd()) -AsPlainText -Force)"
-              if protect else
-              "([Net.NetworkCredential]::new('', (ConvertTo-SecureString ([Console]::In.ReadToEnd())))).Password")
-    result = subprocess.run([str(powershell), "-NoProfile", "-NonInteractive", "-Command",
-                             "$ErrorActionPreference='Stop'; " + script],
-                            input=value, text=True, capture_output=True)
-    if result.returncode or not result.stdout.strip():
-        raise Failure(t("Windows 无法访问当前用户的受保护会话。", "Windows could not access the current user's protected session."))
-    return result.stdout.strip()
+    import ctypes
+    from ctypes import wintypes
+
+    class Blob(ctypes.Structure):
+        _fields_ = [("size", wintypes.DWORD), ("data", ctypes.c_void_p)]
+
+    # Keep the hex DPAPI blob and UTF-16LE format used by ConvertFrom-SecureString.
+    try:
+        data = value.encode("utf-16-le") if protect else bytes.fromhex(value)
+        buffer = ctypes.create_string_buffer(data)
+        source = Blob(len(data), ctypes.cast(buffer, ctypes.c_void_p))
+        result = Blob()
+        crypt = ctypes.windll.crypt32
+        convert = crypt.CryptProtectData if protect else crypt.CryptUnprotectData
+        if not convert(ctypes.byref(source), None, None, None, None, 1, ctypes.byref(result)):
+            raise ctypes.WinError()
+        try:
+            output = ctypes.string_at(result.data, result.size)
+            return output.hex() if protect else output.decode("utf-16-le")
+        finally:
+            ctypes.windll.kernel32.LocalFree(ctypes.c_void_p(result.data))
+    except (OSError, ValueError):
+        raise Failure(t("Windows 无法访问当前用户的受保护会话。", "Windows could not access the current user's protected session.")) from None
 
 
 def read_session():

@@ -21,7 +21,7 @@ class PackageTest(unittest.TestCase):
             env = dict(os.environ, HOME=tmp, USERPROFILE=tmp, LOCALAPPDATA=tmp, CODEX_HOME=str(home / "codex"),
                        XDG_CONFIG_HOME=tmp, PATH=str(home / "empty"))
             if windows:
-                powershell = Path(env["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+                powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
                 bootstrap = [str(powershell), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
                              str(ROOT / "scripts/install-cli.ps1"), "-AssetDirectory", str(out)]
             else:
