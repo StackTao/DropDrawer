@@ -433,10 +433,10 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
                   color: MacPalette.red.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: DrawerStyle.controlRadius,
                   border: Border.all(
                     color: MacPalette.red.withValues(alpha: 0.35),
-                    width: 0.7,
+                    width: DrawerStyle.stroke(context),
                   ),
                 ),
                 child: Text(

@@ -13,7 +13,7 @@ import '../l10n/l10n.dart';
 part 'preferences_account_dialogs.dart';
 
 TextStyle get _settingDescription => TextStyle(
-  fontSize: 11,
+  fontSize: DrawerStyle.caption,
   color: MacPalette.textSecondary,
 );
 
@@ -718,7 +718,7 @@ class _PreferencesViewState extends State<PreferencesView> {
                                   child: Text(
                                     l10n.restoreDefault,
                                     style: TextStyle(
-                                      fontSize: 11,
+                                      fontSize: DrawerStyle.caption,
                                       color: MacPalette.accent,
                                     ),
                                   ),
@@ -726,11 +726,11 @@ class _PreferencesViewState extends State<PreferencesView> {
                               ),
                           ],
                         ),
-                        const SizedBox(height: 5),
+                        const SizedBox(height: 4),
                         Text(
                           _effectiveDir.isEmpty ? l10n.loadingDots : _effectiveDir,
                           style: TextStyle(
-                            fontSize: 11,
+                            fontSize: DrawerStyle.caption,
                             fontFamily: appMonospaceFont,
                             color: MacPalette.textSecondary,
                           ),
@@ -750,15 +750,15 @@ class _PreferencesViewState extends State<PreferencesView> {
                                       foregroundColor: MacPalette.textPrimary,
                                       side: BorderSide(
                                         color: MacPalette.strongHairline,
-                                        width: 0.7,
+                                        width: DrawerStyle.stroke(context),
                                       ),
                                       shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(7),
+                                        borderRadius: DrawerStyle.controlRadius,
                                       ),
                                     ),
                                     child: Text(
                                       l10n.changeFolder,
-                                      style: TextStyle(fontSize: 11.5),
+                                      style: TextStyle(fontSize: DrawerStyle.secondary),
                                     ),
                                   ),
                                 ),
@@ -775,15 +775,15 @@ class _PreferencesViewState extends State<PreferencesView> {
                                     foregroundColor: MacPalette.textSecondary,
                                     side: BorderSide(
                                       color: MacPalette.hairline,
-                                      width: 0.7,
+                                      width: DrawerStyle.stroke(context),
                                     ),
                                     shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(7),
+                                      borderRadius: DrawerStyle.controlRadius,
                                     ),
                                   ),
                                   child: Text(
                                     l10n.open,
-                                    style: TextStyle(fontSize: 11.5),
+                                    style: TextStyle(fontSize: DrawerStyle.secondary),
                                   ),
                                 ),
                               ),
@@ -863,7 +863,7 @@ class _PreferencesViewState extends State<PreferencesView> {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      fontSize: 11,
+                                      fontSize: DrawerStyle.caption,
                                       color: MacPalette.textSecondary,
                                     ),
                                   ),
@@ -888,7 +888,7 @@ class _PreferencesViewState extends State<PreferencesView> {
                                                   .withValues(alpha: 0.22)
                                               : MacPalette.fill(0.09),
                                           borderRadius:
-                                              BorderRadius.circular(7),
+                                              DrawerStyle.controlRadius,
                                           border: Border.all(
                                             color: _recordingHotkey
                                                 ? MacPalette.accent
@@ -920,7 +920,7 @@ class _PreferencesViewState extends State<PreferencesView> {
                                                 maxLines: 1,
                                                 overflow: TextOverflow.ellipsis,
                                                 style: TextStyle(
-                                                  fontSize: 11.5,
+                                                  fontSize: DrawerStyle.secondary,
                                                   fontWeight: FontWeight.w600,
                                                   fontFamily: appMonospaceFont,
                                                   color: _recordingHotkey
@@ -958,7 +958,7 @@ class _PreferencesViewState extends State<PreferencesView> {
                               Text(
                                 _hotkeyHint!,
                                 style: TextStyle(
-                                  fontSize: 11,
+                                  fontSize: DrawerStyle.caption,
                                   color: _recordingHotkey
                                       ? MacPalette.accent
                                       : MacPalette.textSecondary,
@@ -997,12 +997,12 @@ class _PreferencesViewState extends State<PreferencesView> {
                                 color: c.windowService.hasGlobalHotkeyPermission
                                     ? MacPalette.green.withValues(alpha: 0.1)
                                     : MacPalette.amber.withValues(alpha: 0.1),
-                                borderRadius: BorderRadius.circular(8),
+                                borderRadius: DrawerStyle.controlRadius,
                                 border: Border.all(
                                   color: c.windowService.hasGlobalHotkeyPermission
                                       ? MacPalette.green.withValues(alpha: 0.3)
                                       : MacPalette.amber.withValues(alpha: 0.35),
-                                  width: 0.6,
+                                  width: DrawerStyle.stroke(context),
                                 ),
                               ),
                               child: Column(
@@ -1033,7 +1033,7 @@ class _PreferencesViewState extends State<PreferencesView> {
                                                   ? l10n.theGlobalShortcutMayAlreadyBe
                                                   : l10n.dropdrawerNeedsMacosAccessibilityPermissionTo,
                                           style: TextStyle(
-                                            fontSize: 11,
+                                            fontSize: DrawerStyle.caption,
                                             color: MacPalette.textPrimary,
                                           ),
                                         ),
@@ -1042,7 +1042,7 @@ class _PreferencesViewState extends State<PreferencesView> {
                                   ),
                                   if (!isWindows &&
                                       !c.windowService.hasGlobalHotkeyPermission) ...[
-                                    const SizedBox(height: 7),
+                                    const SizedBox(height: 8),
                                     Row(
                                       children: [
                                         SizedBox(
@@ -1067,7 +1067,7 @@ class _PreferencesViewState extends State<PreferencesView> {
                                             child: Text(
                                               l10n.openAccessibilitySettings,
                                               style: TextStyle(
-                                                fontSize: 11,
+                                                fontSize: DrawerStyle.caption,
                                                 fontWeight: FontWeight.w600,
                                               ),
                                             ),
@@ -1094,7 +1094,7 @@ class _PreferencesViewState extends State<PreferencesView> {
                                                   MacPalette.textSecondary,
                                               side: BorderSide(
                                                 color: MacPalette.hairline,
-                                                width: 0.7,
+                                                width: DrawerStyle.stroke(context),
                                               ),
                                               padding:
                                                   const EdgeInsets.symmetric(
@@ -1107,7 +1107,7 @@ class _PreferencesViewState extends State<PreferencesView> {
                                             ),
                                             child: Text(
                                               l10n.checkAgain,
-                                              style: TextStyle(fontSize: 11),
+                                              style: TextStyle(fontSize: DrawerStyle.caption),
                                             ),
                                           ),
                                         ),
@@ -1240,7 +1240,7 @@ class _PreferencesViewState extends State<PreferencesView> {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    fontSize: 12.5,
+                                    fontSize: DrawerStyle.body,
                                     fontWeight: FontWeight.w600,
                                     color: MacPalette.textPrimary,
                                   ),
@@ -1255,7 +1255,7 @@ class _PreferencesViewState extends State<PreferencesView> {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    fontSize: 11,
+                                    fontSize: DrawerStyle.caption,
                                     color: MacPalette.textSecondary,
                                   ),
                                 ),
@@ -1274,7 +1274,7 @@ class _PreferencesViewState extends State<PreferencesView> {
                                 borderRadius: BorderRadius.circular(5),
                                 border: Border.all(
                                   color: MacPalette.hairline,
-                                  width: 0.6,
+                                  width: DrawerStyle.stroke(context),
                                 ),
                               ),
                               child: Text(
@@ -1358,13 +1358,13 @@ class _PreferencesViewState extends State<PreferencesView> {
             borderRadius: BorderRadius.circular(6),
             border: Border.all(
               color: active ? MacPalette.strongHairline : MacPalette.hairline,
-              width: 0.6,
+              width: DrawerStyle.stroke(context),
             ),
           ),
           child: Text(
             label,
             style: TextStyle(
-              fontSize: 11,
+              fontSize: DrawerStyle.caption,
               fontFamily: appMonospaceFont,
               color: active ? MacPalette.textPrimary : MacPalette.textSecondary,
             ),
@@ -1384,7 +1384,7 @@ class _SectionLabel extends StatelessWidget {
     return Text(
       text,
       style: TextStyle(
-        fontSize: 11.5,
+        fontSize: DrawerStyle.secondary,
         fontWeight: FontWeight.w500,
         color: MacPalette.textSecondary,
       ),
@@ -1510,7 +1510,7 @@ class _AccountActionRow extends StatelessWidget {
                   color: destructive
                       ? MacPalette.red.withValues(alpha: 0.45)
                       : MacPalette.strongHairline,
-                  width: 0.7,
+                  width: DrawerStyle.stroke(context),
                 ),
                 padding: const EdgeInsets.symmetric(horizontal: 10),
                 shape: RoundedRectangleBorder(
@@ -1519,7 +1519,7 @@ class _AccountActionRow extends StatelessWidget {
               ),
               child: Text(
                 buttonLabel,
-                style: const TextStyle(fontSize: 11),
+                style: const TextStyle(fontSize: DrawerStyle.caption),
               ),
             ),
           ),

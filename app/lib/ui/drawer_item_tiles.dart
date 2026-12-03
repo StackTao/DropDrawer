@@ -94,7 +94,7 @@ class _DrawerItemTileState extends State<_DrawerItemTile> {
               color: widget.selected
                   ? MacPalette.accent.withValues(alpha: 0.65)
                   : (_hovered ? MacPalette.strongHairline : Colors.transparent),
-              width: 0.7,
+              width: DrawerStyle.stroke(context),
             ),
           ),
           child: Column(
@@ -317,7 +317,7 @@ Widget _transferSection(
     mainAxisSize: MainAxisSize.min,
     children: [
       if (isTransferring) ...[
-        const SizedBox(height: 7),
+        const SizedBox(height: 8),
         ClipRRect(
           borderRadius: BorderRadius.circular(2),
           child: LinearProgressIndicator(
@@ -329,7 +329,7 @@ Widget _transferSection(
             ),
           ),
         ),
-        const SizedBox(height: 3),
+        const SizedBox(height: 4),
         TransferStatusRow(
           progress: progress,
           fontSize: isMobile ? 12 : 11,
@@ -496,7 +496,7 @@ class _FileIconBox extends StatelessWidget {
                 ? null
                 : Border.all(
                     color: MacPalette.fill(0.1),
-                    width: 0.5,
+                    width: DrawerStyle.stroke(context),
                   ),
           ),
           child: _buildContent(material),
@@ -511,7 +511,7 @@ class _FileIconBox extends StatelessWidget {
               decoration: BoxDecoration(
                 color: MacPalette.elevatedBg,
                 shape: BoxShape.circle,
-                border: Border.all(color: MacPalette.hairline, width: 0.8),
+                border: Border.all(color: MacPalette.hairline, width: DrawerStyle.stroke(context)),
               ),
               child: Icon(
                 CupertinoIcons.arrow_up_right,
@@ -636,8 +636,8 @@ class _PhoneRowFrame extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(left: 72),
                 child: Divider(
-                  height: 0.5,
-                  thickness: 0.5,
+                  height: DrawerStyle.stroke(context),
+                  thickness: DrawerStyle.stroke(context),
                   color: MacPalette.hairline,
                 ),
               ),

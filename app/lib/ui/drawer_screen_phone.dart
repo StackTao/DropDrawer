@@ -356,7 +356,7 @@ extension _PhoneLayout on _DrawerScreenState {
                         : MacPalette.red,
                   ),
                 ),
-                const SizedBox(width: 7),
+                const SizedBox(width: 8),
                 Flexible(
                   child: Text(
                     label,
@@ -369,7 +369,7 @@ extension _PhoneLayout on _DrawerScreenState {
                     ),
                   ),
                 ),
-                const SizedBox(width: 3),
+                const SizedBox(width: 4),
                 Icon(
                   CupertinoIcons.chevron_right,
                   size: material ? 14 : 12,
@@ -445,7 +445,7 @@ extension _PhoneLayout on _DrawerScreenState {
       elevation: 10,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: MacPalette.strongHairline, width: 0.8),
+        side: BorderSide(color: MacPalette.strongHairline, width: DrawerStyle.stroke(context)),
       ),
       onSelected: (val) => _handleMoreMenuAction(c, val),
       itemBuilder: (_) => [

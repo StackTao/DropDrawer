@@ -192,7 +192,7 @@ class _ShareViewState extends State<ShareView> {
               ] else if (hasTargets) ...[
                 Text(
                   l10n.shareLinksAreTurnedOffOn2,
-                  style: TextStyle(fontSize: 12.5, color: MacPalette.amber),
+                  style: TextStyle(fontSize: DrawerStyle.body, color: MacPalette.amber),
                 ),
                 const SizedBox(height: 16),
               ],
@@ -201,7 +201,7 @@ class _ShareViewState extends State<ShareView> {
                   Text(
                     l10n.createdLinksCount(c.shareLinks.length),
                     style: TextStyle(
-                      fontSize: 11.5,
+                      fontSize: DrawerStyle.secondary,
                       color: MacPalette.textSecondary,
                       fontWeight: FontWeight.w500,
                     ),
@@ -229,7 +229,7 @@ class _ShareViewState extends State<ShareView> {
                     l10n.noShareLinksYetNclickAn,
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: DrawerStyle.caption,
                       height: 1.5,
                       color: MacPalette.textTertiary,
                     ),
@@ -553,7 +553,7 @@ class _ShareViewState extends State<ShareView> {
                 height: 30,
                 decoration: BoxDecoration(
                   color: MacPalette.fill(0.08),
-                  borderRadius: BorderRadius.circular(7),
+                  borderRadius: DrawerStyle.controlRadius,
                 ),
                 child: Icon(
                   isBundle
@@ -565,7 +565,7 @@ class _ShareViewState extends State<ShareView> {
                   color: MacPalette.textPrimary,
                 ),
               ),
-              const SizedBox(width: 9),
+              const SizedBox(width: 8),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -575,7 +575,7 @@ class _ShareViewState extends State<ShareView> {
                           ? l10n.primaryNameAndMore(primary.name, items.length)
                           : primary.name,
                       style: TextStyle(
-                        fontSize: 12.5,
+                        fontSize: DrawerStyle.body,
                         fontWeight: FontWeight.w500,
                         color: MacPalette.textPrimary,
                       ),
@@ -606,7 +606,7 @@ class _ShareViewState extends State<ShareView> {
               padding: const EdgeInsets.only(top: 8),
               child: Text(
                 l10n.browserShareNeedsSender,
-                style: TextStyle(fontSize: 11, color: MacPalette.textSecondary),
+                style: TextStyle(fontSize: DrawerStyle.caption, color: MacPalette.textSecondary),
               ),
             ),
           if (isBundle) ...[
@@ -616,13 +616,13 @@ class _ShareViewState extends State<ShareView> {
               padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
               decoration: BoxDecoration(
                 color: MacPalette.fill(0.04),
-                borderRadius: BorderRadius.circular(7),
-                border: Border.all(color: MacPalette.hairline, width: 0.5),
+                borderRadius: DrawerStyle.controlRadius,
+                border: Border.all(color: MacPalette.hairline, width: DrawerStyle.stroke(context)),
               ),
               child: ListView.separated(
                 shrinkWrap: true,
                 itemCount: items.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 3),
+                separatorBuilder: (_, _) => const SizedBox(height: 4),
                 itemBuilder: (_, idx) {
                   final it = items[idx];
                   return Row(
@@ -639,7 +639,7 @@ class _ShareViewState extends State<ShareView> {
                         child: Text(
                           it.name,
                           style: TextStyle(
-                            fontSize: 11,
+                            fontSize: DrawerStyle.caption,
                             color: MacPalette.textSecondary,
                           ),
                           maxLines: 1,
@@ -663,8 +663,8 @@ class _ShareViewState extends State<ShareView> {
             Container(
               decoration: BoxDecoration(
                 color: MacPalette.fill(0.05),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: MacPalette.hairline, width: 0.6),
+                borderRadius: DrawerStyle.controlRadius,
+                border: Border.all(color: MacPalette.hairline, width: DrawerStyle.stroke(context)),
               ),
               child: MacFormField(
                 controller: _titleCtrl,
@@ -676,9 +676,9 @@ class _ShareViewState extends State<ShareView> {
           const SizedBox(height: 12),
           Text(
             l10n.expiresAfter,
-            style: TextStyle(fontSize: 11, color: MacPalette.textSecondary),
+            style: TextStyle(fontSize: DrawerStyle.caption, color: MacPalette.textSecondary),
           ),
-          const SizedBox(height: 5),
+          const SizedBox(height: 4),
           MacSegmentedControl<int>(
             selected: _expiresHours,
             items: _expiryOptions,
@@ -687,9 +687,9 @@ class _ShareViewState extends State<ShareView> {
           const SizedBox(height: 10),
           Text(
             l10n.downloadLimit,
-            style: TextStyle(fontSize: 11, color: MacPalette.textSecondary),
+            style: TextStyle(fontSize: DrawerStyle.caption, color: MacPalette.textSecondary),
           ),
-          const SizedBox(height: 5),
+          const SizedBox(height: 4),
           MacSegmentedControl<int>(
             selected: _maxDownloads,
             items: _downloadOptions
@@ -701,8 +701,8 @@ class _ShareViewState extends State<ShareView> {
           Container(
             decoration: BoxDecoration(
               color: MacPalette.fill(0.05),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: MacPalette.hairline, width: 0.6),
+              borderRadius: DrawerStyle.controlRadius,
+              border: Border.all(color: MacPalette.hairline, width: DrawerStyle.stroke(context)),
             ),
             child: Row(
               children: [
@@ -729,7 +729,7 @@ class _ShareViewState extends State<ShareView> {
             const SizedBox(height: 8),
             Text(
               _error!,
-              style: TextStyle(fontSize: 11, color: MacPalette.red),
+              style: TextStyle(fontSize: DrawerStyle.caption, color: MacPalette.red),
             ),
           ],
           const SizedBox(height: 12),
@@ -741,7 +741,7 @@ class _ShareViewState extends State<ShareView> {
                   backgroundColor: MacPalette.textPrimary,
                   foregroundColor: MacPalette.onTextPrimary,
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: DrawerStyle.controlRadius,
                   ),
                 ),
                 child: _creating
@@ -758,7 +758,7 @@ class _ShareViewState extends State<ShareView> {
                             ? l10n.uploadToCloudAndCreateLink
                             : (isBundle ? l10n.createBundleLinkAndCopy : l10n.createLinkAndCopy),
                         style: const TextStyle(
-                          fontSize: 12.5,
+                          fontSize: DrawerStyle.body,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -770,10 +770,10 @@ class _ShareViewState extends State<ShareView> {
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
                 color: MacPalette.green.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: DrawerStyle.controlRadius,
                 border: Border.all(
                   color: MacPalette.green.withValues(alpha: 0.35),
-                  width: 0.7,
+                  width: DrawerStyle.stroke(context),
                 ),
               ),
               child: Column(
@@ -786,11 +786,11 @@ class _ShareViewState extends State<ShareView> {
                         size: 13,
                         color: MacPalette.green,
                       ),
-                      const SizedBox(width: 5),
+                      const SizedBox(width: 4),
                       Text(
                         l10n.createdAndCopiedToTheClipboard,
                         style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: DrawerStyle.secondary,
                           fontWeight: FontWeight.w500,
                           color: MacPalette.textPrimary,
                         ),
@@ -833,7 +833,7 @@ class _ShareViewState extends State<ShareView> {
                       plainPasscode: _justCreatedPasscode,
                     ),
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: DrawerStyle.caption,
                       fontFamily: appMonospaceFont,
                       color: MacPalette.textSecondary,
                     ),
@@ -871,8 +871,8 @@ class _ShareViewState extends State<ShareView> {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
       decoration: BoxDecoration(
         color: MacPalette.cardBg,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: MacPalette.hairline, width: 0.7),
+        borderRadius: DrawerStyle.panelRadius,
+        border: Border.all(color: MacPalette.hairline, width: DrawerStyle.stroke(context)),
       ),
       child: Row(
         children: [
@@ -881,7 +881,7 @@ class _ShareViewState extends State<ShareView> {
             height: 30,
             decoration: BoxDecoration(
               color: MacPalette.fill(0.07),
-              borderRadius: BorderRadius.circular(7),
+              borderRadius: DrawerStyle.controlRadius,
             ),
             child: Icon(
               link.hasPasscode
@@ -894,7 +894,7 @@ class _ShareViewState extends State<ShareView> {
                   inactive ? MacPalette.textTertiary : MacPalette.textPrimary,
             ),
           ),
-          const SizedBox(width: 9),
+          const SizedBox(width: 8),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

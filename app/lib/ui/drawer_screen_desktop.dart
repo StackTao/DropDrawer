@@ -80,7 +80,7 @@ extension _DesktopLayout on _DrawerScreenState {
                                 _dropPolicyHint(c),
                                 textAlign: TextAlign.center,
                                 style: TextStyle(
-                                  fontSize: 11,
+                                  fontSize: DrawerStyle.caption,
                                   color: MacPalette.textSecondary,
                                 ),
                                 maxLines: 2,
@@ -186,7 +186,7 @@ extension _DesktopLayout on _DrawerScreenState {
                       color: MacPalette.onAccent,
                     ),
                   ),
-                  const SizedBox(width: 9),
+                  const SizedBox(width: 8),
                   // Shrink rather than truncate when the system font or text
                   // scaling is wider than expected.
                   Flexible(
@@ -196,7 +196,7 @@ extension _DesktopLayout on _DrawerScreenState {
                       child: Text(
                         l10n.dragHereToDropIntoThe,
                         style: TextStyle(
-                          fontSize: 12.5,
+                          fontSize: DrawerStyle.body,
                           fontWeight: FontWeight.w500,
                           color: MacPalette.textPrimary,
                           decoration: TextDecoration.none,
@@ -489,7 +489,7 @@ extension _DesktopLayout on _DrawerScreenState {
       constraints: const BoxConstraints.tightFor(width: 168),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(10),
-        side: BorderSide(color: MacPalette.strongHairline, width: 0.8),
+        side: BorderSide(color: MacPalette.strongHairline, width: DrawerStyle.stroke(context)),
       ),
       clipBehavior: Clip.antiAlias,
       onOpened: () {
@@ -543,7 +543,7 @@ extension _DesktopLayout on _DrawerScreenState {
                   color: _isDragHovering
                       ? MacPalette.accent.withValues(alpha: 0.16)
                       : MacPalette.fill(0.05),
-                  borderRadius: BorderRadius.circular(11),
+                  borderRadius: DrawerStyle.panelRadius,
                   border: Border.all(
                     color: _isDragHovering
                         ? MacPalette.accent.withValues(alpha: 0.72)
@@ -570,7 +570,7 @@ extension _DesktopLayout on _DrawerScreenState {
                         color: _isDragHovering
                             ? MacPalette.accent
                             : MacPalette.fill(0.08),
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: DrawerStyle.controlRadius,
                         boxShadow: _isDragHovering
                             ? [
                                 BoxShadow(
@@ -602,7 +602,7 @@ extension _DesktopLayout on _DrawerScreenState {
                                 ? l10n.releaseToDropIntoTheDrawer2
                                 : l10n.dropPickOrPaste(c.windowService.pasteShortcutLabel),
                             style: TextStyle(
-                              fontSize: 12.5,
+                              fontSize: DrawerStyle.body,
                               fontWeight: _isDragHovering
                                   ? FontWeight.w600
                                   : FontWeight.w500,
@@ -708,13 +708,13 @@ extension _DesktopLayout on _DrawerScreenState {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(icon, size: 21, color: effectiveColor),
-              const SizedBox(height: 3),
+              const SizedBox(height: 4),
               Text(
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 11.5,
+                  fontSize: DrawerStyle.secondary,
                   fontWeight: FontWeight.w500,
                   color: effectiveColor,
                 ),
@@ -733,7 +733,7 @@ extension _DesktopLayout on _DrawerScreenState {
         foregroundColor: effectiveColor,
         disabledForegroundColor: MacPalette.textTertiary,
         textStyle: Theme.of(context).textTheme.labelMedium?.copyWith(
-          fontSize: 11,
+          fontSize: DrawerStyle.caption,
           fontWeight: FontWeight.w500,
         ),
       ),
@@ -875,7 +875,7 @@ extension _DesktopLayout on _DrawerScreenState {
                             color: c.p2pReady ? MacPalette.green : MacPalette.amber,
                           ),
                         ),
-                        const SizedBox(width: 7),
+                        const SizedBox(width: 8),
                         Text(
                           c.p2pReady ? l10n.irohQuicP2pNodeRunningOn : l10n.p2pEngineNotLoaded,
                           style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
@@ -899,7 +899,7 @@ extension _DesktopLayout on _DrawerScreenState {
               const SizedBox(height: 14),
               Text(
                 l10n.devicesOnThisAccount,
-                style: TextStyle(fontSize: 11.5, color: MacPalette.textSecondary),
+                style: TextStyle(fontSize: DrawerStyle.secondary, color: MacPalette.textSecondary),
               ),
               const SizedBox(height: 6),
               _buildDeviceRows(primary, c.deviceId),
@@ -908,7 +908,7 @@ extension _DesktopLayout on _DrawerScreenState {
                   tilePadding: EdgeInsets.zero,
                   title: Text(
                     l10n.sameNameOffline(sameNameOffline.length),
-                    style: const TextStyle(fontSize: 11.5),
+                    style: const TextStyle(fontSize: DrawerStyle.secondary),
                   ),
                   children: [_buildDeviceRows(sameNameOffline, c.deviceId)],
                 ),
@@ -946,7 +946,7 @@ extension _DesktopLayout on _DrawerScreenState {
                           Text(
                             '${device.name}${device.id == localDeviceId ? l10n.thisDeviceSuffixShort : ''}',
                             style: const TextStyle(
-                              fontSize: 12.5,
+                              fontSize: DrawerStyle.body,
                               fontWeight: FontWeight.w500,
                             ),
                             overflow: TextOverflow.ellipsis,
@@ -980,7 +980,7 @@ extension _DesktopLayout on _DrawerScreenState {
       height: 30,
       padding: const EdgeInsets.symmetric(horizontal: 14),
       decoration: BoxDecoration(
-        border: Border(top: BorderSide(color: MacPalette.hairline, width: 0.5)),
+        border: Border(top: BorderSide(color: MacPalette.hairline, width: DrawerStyle.stroke(context))),
       ),
       child: Row(
         children: [

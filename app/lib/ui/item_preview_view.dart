@@ -160,11 +160,11 @@ class ItemPreviewView extends StatelessWidget {
             padding: const EdgeInsets.all(14),
             children: [
               if (item.kind == 'text')
-                _buildTextBody()
+                _buildTextBody(context)
               else if (_isImage)
-                _buildImageBody(hasLocalFile ? localPath : null)
+                _buildImageBody(context, hasLocalFile ? localPath : null)
               else
-                _buildFileHero(),
+                _buildFileHero(context),
               const SizedBox(height: 12),
               _buildMetaCard(context, hasLocalFile ? localPath : null),
               ListenableBuilder(
@@ -172,7 +172,7 @@ class ItemPreviewView extends StatelessWidget {
                 builder: (context, _) => _buildTransferStatus(c),
               ),
               const SizedBox(height: 12),
-              _buildActionsRow(c, hasLocalFile ? localPath : null, isMine),
+              _buildActionsRow(context, c, hasLocalFile ? localPath : null, isMine),
             ],
           ),
     );
@@ -410,21 +410,21 @@ class ItemPreviewView extends StatelessWidget {
     );
   }
 
-  Widget _buildTextBody() {
+  Widget _buildTextBody(BuildContext context) {
     final fullText = item.textContent ?? item.name;
     return Container(
       constraints: const BoxConstraints(minHeight: 160, maxHeight: 300),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: MacPalette.shade(0.28),
-        borderRadius: BorderRadius.circular(11),
-        border: Border.all(color: MacPalette.hairline, width: 0.7),
+        borderRadius: DrawerStyle.panelRadius,
+        border: Border.all(color: MacPalette.hairline, width: DrawerStyle.stroke(context)),
       ),
       child: SingleChildScrollView(
         child: SelectableText(
           fullText,
           style: TextStyle(
-            fontSize: 12.5,
+            fontSize: DrawerStyle.body,
             height: 1.55,
             color: MacPalette.textPrimary,
           ),
@@ -433,7 +433,7 @@ class ItemPreviewView extends StatelessWidget {
     );
   }
 
-  Widget _buildImageBody(String? localPath) {
+  Widget _buildImageBody(BuildContext context, String? localPath) {
     Widget? preview;
     if (localPath != null) {
       preview = Image.file(
@@ -453,8 +453,8 @@ class ItemPreviewView extends StatelessWidget {
       height: 240,
       decoration: BoxDecoration(
         color: MacPalette.shade(0.32),
-        borderRadius: BorderRadius.circular(11),
-        border: Border.all(color: MacPalette.hairline, width: 0.7),
+        borderRadius: DrawerStyle.panelRadius,
+        border: Border.all(color: MacPalette.hairline, width: DrawerStyle.stroke(context)),
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(10),
@@ -477,7 +477,7 @@ class ItemPreviewView extends StatelessWidget {
                     Text(
                       l10n.downloadItToViewTheFull,
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: DrawerStyle.caption,
                         color: MacPalette.textTertiary,
                       ),
                     ),
@@ -488,7 +488,7 @@ class ItemPreviewView extends StatelessWidget {
     );
   }
 
-  Widget _buildFileHero() {
+  Widget _buildFileHero(BuildContext context) {
     return GroupPanel(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 18),
       child: Column(
@@ -499,7 +499,7 @@ class ItemPreviewView extends StatelessWidget {
             decoration: BoxDecoration(
               color: MacPalette.fill(0.08),
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: MacPalette.hairline, width: 0.7),
+              border: Border.all(color: MacPalette.hairline, width: DrawerStyle.stroke(context)),
             ),
             child: Icon(
               CupertinoIcons.doc_fill,
@@ -544,13 +544,15 @@ class ItemPreviewView extends StatelessWidget {
     return GroupPanel(
       padding: const EdgeInsets.symmetric(horizontal: 12),
       child: Table(
+        defaultVerticalAlignment: TableCellVerticalAlignment.baseline,
+        textBaseline: TextBaseline.alphabetic,
         columnWidths: const {
           0: MinColumnWidth(IntrinsicColumnWidth(), FractionColumnWidth(0.45)),
         },
         border: TableBorder(
           horizontalInside: BorderSide(
             color: MacPalette.hairline,
-            width: GroupPanel.stroke(context),
+            width: DrawerStyle.stroke(context),
           ),
         ),
         children: [
@@ -559,7 +561,7 @@ class ItemPreviewView extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.fromLTRB(0, 8, 12, 8),
                 child: Text(label, style: TextStyle(
-                  fontSize: 11,
+                  fontSize: DrawerStyle.caption,
                   color: MacPalette.textSecondary,
                 )),
               ),
@@ -605,7 +607,7 @@ class ItemPreviewView extends StatelessWidget {
             const SizedBox(height: 6),
             TransferStatusRow(
               progress: progress,
-              fontSize: 11,
+              fontSize: DrawerStyle.caption,
               onCancel: c.isCancelling(item.id) ? null : () => c.cancelTransfer(item.id),
             ),
           ],
@@ -617,7 +619,7 @@ class ItemPreviewView extends StatelessWidget {
                     l10n.sendingToProgress(c.recipientName(entry.value.sendingTo!), (entry.value.fraction * 100).floor()),
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: DrawerStyle.caption,
                       color: MacPalette.textSecondary,
                     ),
                   ),
@@ -628,7 +630,7 @@ class ItemPreviewView extends StatelessWidget {
                   onPressed: c.isCancellingSend(entry.key) ? null : () => c.cancelOutgoingTransfer(entry.key),
                   child: Text(
                     c.isCancellingSend(entry.key) ? l10n.canceling : l10n.cancelSending,
-                    style: TextStyle(fontSize: 11, color: MacPalette.red),
+                    style: TextStyle(fontSize: DrawerStyle.caption, color: MacPalette.red),
                   ),
                 ),
               ],
@@ -714,6 +716,7 @@ class ItemPreviewView extends StatelessWidget {
   }
 
   Widget _buildActionsRow(
+    BuildContext context,
     DropDrawerController c,
     String? localPath,
     bool isMine,
@@ -737,6 +740,7 @@ class ItemPreviewView extends StatelessWidget {
           if (c.canCreateShares) ...[
             const SizedBox(width: 8),
             _secondaryButton(
+              context,
               icon: CupertinoIcons.link,
               label: l10n.link,
               onTap: onShare,
@@ -760,6 +764,7 @@ class ItemPreviewView extends StatelessWidget {
             },
           ),
           _secondaryButton(
+            context,
             icon: CupertinoIcons.folder,
             label: c.windowService.isWindows
                 ? l10n.showInFileExplorer
@@ -779,6 +784,7 @@ class ItemPreviewView extends StatelessWidget {
           ),
           if (_canSaveToGallery)
             _secondaryButton(
+              context,
               icon: CupertinoIcons.photo_on_rectangle,
               label: l10n.saveToPhotos,
               onTap: () async {
@@ -794,12 +800,14 @@ class ItemPreviewView extends StatelessWidget {
           ),
         if (isMine && !item.cloudReady && localPath != null && c.canUploadToCloud)
           _secondaryButton(
+            context,
             icon: CupertinoIcons.cloud_upload,
             label: l10n.saveToCloudShort,
             onTap: () => c.cacheItemToCloud(item.id, localPath),
           ),
         if (c.canCreateShares)
           _secondaryButton(
+            context,
             icon: CupertinoIcons.link,
             label: l10n.shareLink,
             onTap: onShare,
@@ -821,7 +829,7 @@ class ItemPreviewView extends StatelessWidget {
           backgroundColor: MacPalette.textPrimary,
           foregroundColor: MacPalette.onTextPrimary,
           padding: const EdgeInsets.symmetric(horizontal: 12),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          shape: RoundedRectangleBorder(borderRadius: DrawerStyle.controlRadius),
         ),
         icon: Icon(icon, size: 13.5),
         label: Text(
@@ -832,7 +840,7 @@ class ItemPreviewView extends StatelessWidget {
     );
   }
 
-  Widget _secondaryButton({
+  Widget _secondaryButton(BuildContext context, {
     required IconData icon,
     required String label,
     required VoidCallback onTap,
@@ -843,9 +851,9 @@ class ItemPreviewView extends StatelessWidget {
         onPressed: onTap,
         style: OutlinedButton.styleFrom(
           foregroundColor: MacPalette.textPrimary,
-          side: BorderSide(color: MacPalette.strongHairline, width: 0.7),
+          side: BorderSide(color: MacPalette.strongHairline, width: DrawerStyle.stroke(context)),
           padding: const EdgeInsets.symmetric(horizontal: 11),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          shape: RoundedRectangleBorder(borderRadius: DrawerStyle.controlRadius),
         ),
         icon: Icon(icon, size: 13.5),
         label: Text(label, style: const TextStyle(fontSize: 12)),

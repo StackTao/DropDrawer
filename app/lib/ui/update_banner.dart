@@ -44,7 +44,7 @@ class UpdateBanner extends StatelessWidget {
           decoration: BoxDecoration(
             color: MacPalette.accent.withValues(alpha: 0.12),
             borderRadius: BorderRadius.circular(mobile ? 12 : 9),
-            border: Border.all(color: MacPalette.accent.withValues(alpha: 0.35), width: 0.8),
+            border: Border.all(color: MacPalette.accent.withValues(alpha: 0.35), width: DrawerStyle.stroke(context)),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,

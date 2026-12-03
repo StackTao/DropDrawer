@@ -583,7 +583,7 @@ class _DrawerScreenState extends State<DrawerScreen>
     final isLeft = c.windowService.dockSide == 'left';
     final edgeBorderSide = BorderSide(
       color: MacPalette.fill(_handleHovered ? 0.48 : 0.18),
-      width: 0.7,
+      width: DrawerStyle.stroke(context),
     );
 
     final handle = MouseRegion(
@@ -693,7 +693,7 @@ class _DrawerScreenState extends State<DrawerScreen>
               : Column(
                   children: [
                     _buildToolbar(context, c),
-                    const Divider(height: 0.5, thickness: 0.5),
+                    Divider(height: DrawerStyle.stroke(context), thickness: DrawerStyle.stroke(context)),
                     _buildDropHeader(c),
                     if (c.items.isNotEmpty)
                       _buildBatchActionStrip(c, visibleItems),
@@ -1036,7 +1036,7 @@ class _DrawerScreenState extends State<DrawerScreen>
                         height: 48,
                         child: Row(
                           children: [
-                            const SizedBox(width: 15),
+                            const SizedBox(width: 16),
                             Icon(
                               CupertinoIcons.search,
                               size: 18,
@@ -1426,7 +1426,7 @@ class _DrawerScreenState extends State<DrawerScreen>
               decoration: BoxDecoration(
                 color: MacPalette.shade(0.28),
                 borderRadius: BorderRadius.circular(isMobile ? 10 : 7),
-                border: Border.all(color: MacPalette.hairline, width: 0.6),
+                border: Border.all(color: MacPalette.hairline, width: DrawerStyle.stroke(context)),
               ),
               child: Row(
                 children: [
@@ -1501,10 +1501,10 @@ class _DrawerScreenState extends State<DrawerScreen>
             color: active
                 ? MacPalette.fill(0.16)
                 : MacPalette.group(0.22),
-            borderRadius: BorderRadius.circular(7),
+            borderRadius: DrawerStyle.controlRadius,
             border: Border.all(
               color: active ? MacPalette.strongHairline : MacPalette.hairline,
-              width: 0.6,
+              width: DrawerStyle.stroke(context),
             ),
           ),
           child: Text(
@@ -1705,7 +1705,7 @@ class _DrawerScreenState extends State<DrawerScreen>
       decoration: BoxDecoration(
         color: MacPalette.shade(0.28),
         border: Border(
-          top: BorderSide(color: MacPalette.hairline, width: GroupPanel.stroke(context)),
+          top: BorderSide(color: MacPalette.hairline, width: DrawerStyle.stroke(context)),
         ),
       ),
       child: isMobile

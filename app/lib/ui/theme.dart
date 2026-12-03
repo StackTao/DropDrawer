@@ -520,6 +520,18 @@ class UiDensity extends InheritedWidget {
   bool updateShouldNotify(UiDensity oldWidget) => oldWidget.touch != touch;
 }
 
+/// Compact drawer metrics. Phone controls keep their native target sizes.
+abstract final class DrawerStyle {
+  static const caption = 11.0;
+  static const secondary = 11.5;
+  static const body = 12.5;
+  static const panelRadius = BorderRadius.all(Radius.circular(11));
+  static const controlRadius = BorderRadius.all(Radius.circular(8));
+
+  static double stroke(BuildContext context) =>
+      (1 / MediaQuery.devicePixelRatioOf(context)).clamp(0.5, 1.0);
+}
+
 /// Shared treatment for settings, forms and detail cards.
 class GroupPanel extends StatelessWidget {
   const GroupPanel({super.key, required this.child, this.padding, this.margin});
@@ -528,17 +540,14 @@ class GroupPanel extends StatelessWidget {
   final EdgeInsetsGeometry? padding;
   final EdgeInsetsGeometry? margin;
 
-  static double stroke(BuildContext context) =>
-      (1 / MediaQuery.devicePixelRatioOf(context)).clamp(0.5, 1.0);
-
   @override
   Widget build(BuildContext context) => Container(
     padding: padding,
     margin: margin,
     decoration: BoxDecoration(
       color: MacPalette.group(0.22),
-      borderRadius: BorderRadius.circular(11),
-      border: Border.all(color: MacPalette.hairline, width: stroke(context)),
+      borderRadius: DrawerStyle.panelRadius,
+      border: Border.all(color: MacPalette.hairline, width: DrawerStyle.stroke(context)),
     ),
     child: child,
   );
@@ -549,7 +558,7 @@ class GroupDivider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final width = GroupPanel.stroke(context);
+    final width = DrawerStyle.stroke(context);
     return Divider(height: width, thickness: width, indent: 12);
   }
 }
@@ -564,7 +573,7 @@ class MacIconButton extends StatelessWidget {
   final Color? color;
   final double size;
   final double boxSize;
-  final bool active;
+  final bool? active;
 
   const MacIconButton({
     super.key,
@@ -574,7 +583,7 @@ class MacIconButton extends StatelessWidget {
     this.color,
     this.size = 15,
     this.boxSize = 26,
-    this.active = false,
+    this.active,
   });
 
   @override
@@ -583,7 +592,6 @@ class MacIconButton extends StatelessWidget {
     final minimum = _isAndroid(context) ? 48.0 : 44.0;
     final extent = touch && boxSize < minimum ? minimum : boxSize;
     final radius = BorderRadius.circular(extent > 30 ? 10 : 6);
-    final foreground = color ?? (active ? MacPalette.textPrimary : MacPalette.textSecondary);
     final action = onPressed;
     return Tooltip(
       message: tooltip,
@@ -592,6 +600,7 @@ class MacIconButton extends StatelessWidget {
       child: SizedBox.square(
         dimension: extent,
         child: IconButton(
+          isSelected: active,
           icon: Icon(
             icon,
             semanticLabel: tooltip,
@@ -601,13 +610,18 @@ class MacIconButton extends StatelessWidget {
             padding: EdgeInsets.zero,
             minimumSize: Size.zero,
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            foregroundColor: foreground,
-            disabledForegroundColor: MacPalette.textTertiary,
-            backgroundColor: active ? MacPalette.fill(0.16) : Colors.transparent,
+            backgroundColor: active == true ? MacPalette.fill(0.16) : Colors.transparent,
             hoverColor: MacPalette.fill(0.10),
             highlightColor: MacPalette.fill(0.16),
             shape: RoundedRectangleBorder(borderRadius: radius),
           ).copyWith(
+            foregroundColor: WidgetStateProperty.resolveWith((states) {
+              if (states.contains(WidgetState.disabled)) return MacPalette.textTertiary;
+              if (color != null) return color;
+              return active == true || states.contains(WidgetState.hovered)
+                  ? MacPalette.textPrimary
+                  : MacPalette.textSecondary;
+            }),
             side: WidgetStateProperty.resolveWith((states) =>
                 states.contains(WidgetState.focused)
                     ? BorderSide(color: MacPalette.accent, width: 1.5)
@@ -645,7 +659,7 @@ class MacSegmentedControl<T> extends StatelessWidget {
       decoration: BoxDecoration(
         color: MacPalette.shade(0.28),
         borderRadius: BorderRadius.circular(touch ? 9 : 7),
-        border: Border.all(color: MacPalette.hairline, width: 0.5),
+        border: Border.all(color: MacPalette.hairline, width: DrawerStyle.stroke(context)),
       ),
       child: Row(
         children: items.map((entry) {

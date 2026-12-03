@@ -251,6 +251,8 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final isMobile = widget.controller.windowService.isMobile;
+    // Keep secondary actions on the phone caption step while honoring system scaling.
+    final hintSize = isMobile ? DrawerStyle.caption : DrawerStyle.secondary;
     final cfg = _serverConfig;
     final showPasswordForm =
         _mode != _AuthMode.login || (cfg?.passwordLoginEnabled ?? true);
@@ -276,7 +278,7 @@ class _LoginScreenState extends State<LoginScreen> {
           color: isMobile ? MacPalette.background : MacPalette.surfaceTint,
           border: isMobile
               ? null
-              : Border.all(color: MacPalette.hairline, width: 0.8),
+              : Border.all(color: MacPalette.hairline, width: DrawerStyle.stroke(context)),
         ),
         child: SafeArea(
           top: isMobile,
@@ -337,8 +339,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                           if (showPasswordForm &&
                               _mode != _AuthMode.resetPassword) ...[
-                            const Divider(
-                                height: 0.5, thickness: 0.5, indent: 12),
+                            const GroupDivider(),
                             MacFormField(
                               controller: _userCtrl,
                               label: l10n.account,
@@ -349,15 +350,13 @@ class _LoginScreenState extends State<LoginScreen> {
                           ],
                           if (requireEmail ||
                               _mode == _AuthMode.resetPassword) ...[
-                            const Divider(
-                                height: 0.5, thickness: 0.5, indent: 12),
+                            const GroupDivider(),
                             MacFormField(
                               controller: _emailCtrl,
                               label: l10n.email,
                               placeholder: 'you@example.com',
                             ),
-                            const Divider(
-                                height: 0.5, thickness: 0.5, indent: 12),
+                            const GroupDivider(),
                             Row(
                               children: [
                                 Expanded(
@@ -389,7 +388,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                               ? '${_codeCooldown}s'
                                               : l10n.sendCode),
                                       style: TextStyle(
-                                        fontSize: 11.5,
+                                        fontSize: hintSize,
                                         color: _codeCooldown > 0
                                             ? MacPalette.textTertiary
                                             : MacPalette.accent,
@@ -401,8 +400,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                           ],
                           if (requireInvite) ...[
-                            const Divider(
-                                height: 0.5, thickness: 0.5, indent: 12),
+                            const GroupDivider(),
                             MacFormField(
                               controller: _inviteCtrl,
                               label: l10n.invitationCode,
@@ -410,8 +408,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                           ],
                           if (showPasswordForm) ...[
-                            const Divider(
-                                height: 0.5, thickness: 0.5, indent: 12),
+                            const GroupDivider(),
                             MacFormField(
                               controller: _passCtrl,
                               label: _mode == _AuthMode.resetPassword
@@ -434,7 +431,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           color: MacPalette.green,
-                          fontSize: 11.5,
+                          fontSize: hintSize,
                         ),
                       ),
                     ],
@@ -445,7 +442,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           color: MacPalette.red,
-                          fontSize: 11.5,
+                          fontSize: hintSize,
                         ),
                       ),
                     ],
@@ -528,8 +525,8 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                     ],
                     if (!_loading)
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
+                      Wrap(
+                        alignment: WrapAlignment.center,
                         children: [
                           if (showResetEntry)
                             TextButton(
@@ -542,7 +539,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                 l10n.forgotPassword,
                                 style: TextStyle(
                                   color: MacPalette.textSecondary,
-                                  fontSize: 11.5,
+                                  fontSize: hintSize,
                                 ),
                               ),
                             ),
@@ -552,7 +549,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               l10n.privacy,
                               style: TextStyle(
                                 color: MacPalette.textSecondary,
-                                fontSize: 11.5,
+                                fontSize: hintSize,
                               ),
                             ),
                           ),
@@ -580,7 +577,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                     ? l10n.noAccountCreateOne
                                     : l10n.haveAnAccountSignIn,
                                 style: TextStyle(
-                                  fontSize: 11.5,
+                                  fontSize: hintSize,
                                   color: MacPalette.textSecondary,
                                 ),
                               ),

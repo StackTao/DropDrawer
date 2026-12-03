@@ -194,7 +194,7 @@ class LiquidGlass extends StatelessWidget {
                 end: Alignment.bottomCenter,
                 colors: [topColor, bottomColor],
               ),
-              border: Border.all(color: outerBorder, width: 0.5),
+              border: Border.all(color: outerBorder, width: DrawerStyle.stroke(context)),
             ),
             child: DecoratedBox(
               decoration: BoxDecoration(
@@ -464,7 +464,7 @@ class AdaptivePage extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         desktopHeader,
-        const Divider(height: 0.5, thickness: 0.5),
+        Divider(height: DrawerStyle.stroke(context), thickness: DrawerStyle.stroke(context)),
         Expanded(child: body),
       ],
     );
@@ -705,7 +705,7 @@ class _PullDownPanel extends StatelessWidget {
         rows.add(
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-            child: Divider(height: 0.5, thickness: 0.5, color: MacPalette.hairline),
+            child: Divider(height: DrawerStyle.stroke(context), thickness: DrawerStyle.stroke(context), color: MacPalette.hairline),
           ),
         );
       }
@@ -790,7 +790,7 @@ class _PullDownItemState extends State<_PullDownItem> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(entry.icon, size: 18, color: color),
-              const SizedBox(width: 11),
+              const SizedBox(width: 12),
               Flexible(
                 child: Text(
                   entry.label,
@@ -1115,8 +1115,8 @@ class PhoneSection extends StatelessWidget {
                   for (final (index, child) in children.indexed) ...[
                     if (index > 0)
                       Divider(
-                        height: 0.5,
-                        thickness: 0.5,
+                        height: DrawerStyle.stroke(context),
+                        thickness: DrawerStyle.stroke(context),
                         indent: 16,
                         color: MacPalette.hairline,
                       ),
@@ -1320,7 +1320,7 @@ class PhoneRow extends StatelessWidget {
                   ],
                   if (trailing != null) ...[const SizedBox(width: 8), trailing!],
                   if (onTap != null && chevron && !action && !material) ...[
-                    const SizedBox(width: 5),
+                    const SizedBox(width: 4),
                     Icon(
                       CupertinoIcons.chevron_right,
                       size: 13.5,

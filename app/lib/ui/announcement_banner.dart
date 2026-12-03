@@ -45,7 +45,7 @@ class AnnouncementBanner extends StatelessWidget {
         decoration: BoxDecoration(
           color: tint.withValues(alpha: 0.12),
           borderRadius: BorderRadius.circular(mobile ? 12 : 9),
-          border: Border.all(color: tint.withValues(alpha: 0.35), width: 0.8),
+          border: Border.all(color: tint.withValues(alpha: 0.35), width: DrawerStyle.stroke(context)),
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,

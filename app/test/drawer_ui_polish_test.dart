@@ -7,6 +7,8 @@ import 'package:dropdrawer_app/services/drawer_window_service.dart';
 import 'package:dropdrawer_app/state/drawer_controller.dart';
 import 'package:dropdrawer_app/ui/drawer_screen.dart';
 import 'package:dropdrawer_app/ui/item_preview_view.dart';
+import 'package:dropdrawer_app/ui/login_screen.dart';
+import 'package:dropdrawer_app/ui/transfer_status_row.dart';
 import 'package:dropdrawer_app/ui/phone_page.dart';
 import 'package:dropdrawer_app/ui/preferences_view.dart';
 import 'package:dropdrawer_app/ui/storage_settings_view.dart';
@@ -55,6 +57,13 @@ class _TestController extends DropDrawerController {
 
   @override
   Future<String> getEffectiveDownloadDir() async => '/tmp/DropDrawer';
+
+  @override
+  Future<AuthPublicConfig?> fetchServerAuthConfig(String url) async =>
+      const AuthPublicConfig(
+        emailVerificationRequired: true,
+        emailPasswordResetEnabled: true,
+      );
 
   @override
   Future<void> refreshShareLinks() async {}
@@ -934,10 +943,13 @@ void main() {
       expect(ios.scale(10.5), 13);
       expect(ios.scale(11.5), 14.5);
       expect(ios.scale(12), 16);
+      expect(ios.scale(12.5), 16.5);
       expect(ios.scale(13), 17);
       const android = PhoneTypeScaler(TextScaler.linear(2), material: true);
       expect(android.scale(10.5), 24);
+      expect(android.scale(11.5), 27);
       expect(android.scale(12), 30);
+      expect(android.scale(12.5), 31);
     });
   });
 
@@ -1184,6 +1196,90 @@ void main() {
         .hasAction(ui.SemanticsAction.tap), isFalse);
   });
 
+  testWidgets('toolbar hover brightens the icon and pinned state is exposed', (tester) async {
+    Widget button(bool active) => MaterialApp(
+      home: Scaffold(body: Center(child: MacIconButton(
+        icon: Icons.push_pin,
+        tooltip: 'Pin',
+        active: active,
+        onPressed: () {},
+      ))),
+    );
+    await tester.pumpWidget(button(false));
+    final icon = find.byIcon(Icons.push_pin);
+    Color? tint() => IconTheme.of(tester.element(icon)).color;
+    expect(tint(), MacPalette.textSecondary);
+    final mouse = await tester.createGesture(kind: ui.PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(tester.getCenter(icon));
+    await tester.pumpAndSettle();
+    expect(tint(), MacPalette.textPrimary);
+    await mouse.moveTo(Offset.zero);
+    await tester.pumpAndSettle();
+    expect(tint(), MacPalette.textSecondary);
+    await tester.pumpWidget(button(true));
+    await tester.pumpAndSettle();
+    expect(tester.getSemantics(icon).flagsCollection.isSelected, ui.Tristate.isTrue);
+  });
+
+  testWidgets('phone login links retain caption size and system scaling', (tester) async {
+    final ctrl = _TestController(_FakeWindowService(mobile: true));
+    addTearDown(ctrl.dispose);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 800);
+    addTearDown(tester.view.reset);
+    for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+      await tester.pumpWidget(MaterialApp(
+        theme: ThemeData(platform: platform),
+        home: MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(1.25)),
+          child: LoginScreen(controller: ctrl),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      void expectCaption(String label) {
+        final link = find.text(label);
+        final scaler = MediaQuery.textScalerOf(tester.element(link));
+        expect(scaler.scale(tester.widget<Text>(link).style!.fontSize!),
+            (platform == TargetPlatform.iOS ? 13 : 12) * 1.25);
+      }
+      expectCaption(l10n.privacy);
+      expectCaption(l10n.forgotPassword);
+      await tester.ensureVisible(find.text(l10n.noAccountCreateOne));
+      await tester.tap(find.text(l10n.noAccountCreateOne));
+      await tester.pumpAndSettle();
+      expectCaption(l10n.sendCode);
+      expectCaption(l10n.haveAnAccountSignIn);
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(tester.takeException(), isNull);
+    }
+  });
+
+  testWidgets('changing transfer speed keeps cancel right aligned and stable', (tester) async {
+    for (final width in [220.0, 260.0, 320.0, 600.0]) {
+      Rect? previous;
+      for (final speed in [0, 9, 1023999, 12345678]) {
+        final progress = TransferProgress(
+          itemId: 'x', transferred: 42, total: 100, speedBps: speed,
+          channel: 'upload', finished: false,
+        );
+        await tester.pumpWidget(MaterialApp(home: Scaffold(body: SizedBox(
+          width: width,
+          child: TransferStatusRow(progress: progress, onCancel: () {}, fontSize: 12),
+        ))));
+        final cancel = tester.getRect(find.byType(CupertinoButton));
+        expect(cancel.right, width);
+        if (previous != null) expect(cancel, previous);
+        previous = cancel;
+        final value = tester.getRect(find.text(progress.progressText!));
+        expect(cancel.left - value.right, closeTo(6, 0.1));
+        expect(find.text(l10n.cancelUpload).hitTestable(), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
+    }
+  });
+
   testWidgets('touch buttons reserve the platform target size', (tester) async {
     for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
       await tester.pumpWidget(MaterialApp(
@@ -1292,6 +1388,13 @@ void main() {
       expect(find.text(l10n.transferStatus), findsOneWidget);
       expect(tester.getSize(find.text(l10n.transferStatus)).width, greaterThan(64));
       expect(find.text(l10n.sourceDevice), findsOneWidget);
+      double baseline(Finder finder) {
+        final box = tester.renderObject<RenderBox>(finder);
+        return tester.getTopLeft(finder).dy +
+            box.getDryBaseline(box.constraints, TextBaseline.alphabetic)!;
+      }
+      expect(baseline(find.text(l10n.sourceDevice)),
+          closeTo(baseline(find.text(item.ownerDeviceName!)), 0.1));
       expect(tester.getTopLeft(find.text(l10n.transferStatus)).dx,
           tester.getTopLeft(find.text(l10n.sourceDevice)).dx);
     });

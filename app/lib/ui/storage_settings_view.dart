@@ -386,7 +386,7 @@ class _StorageSettingsViewState extends State<StorageSettingsView> {
               child: Text(
                 _feedback!,
                 style: TextStyle(
-                  fontSize: 11,
+                  fontSize: DrawerStyle.caption,
                   color: _feedbackOk ? MacPalette.green : MacPalette.red,
                 ),
                 maxLines: 3,
@@ -749,7 +749,7 @@ class _StorageSettingsViewState extends State<StorageSettingsView> {
                                   child: Text(
                                     list[i].name,
                                     style: const TextStyle(
-                                      fontSize: 12.5,
+                                      fontSize: DrawerStyle.body,
                                       fontWeight: FontWeight.w500,
                                     ),
                                     overflow: TextOverflow.ellipsis,
@@ -768,11 +768,11 @@ class _StorageSettingsViewState extends State<StorageSettingsView> {
                                 ],
                               ],
                             ),
-                            const SizedBox(height: 3),
+                            const SizedBox(height: 4),
                             Text(
                               '${_kindLabel(list[i].kind)} · ${list[i].displayTarget}',
                               style: TextStyle(
-                                fontSize: 11,
+                                fontSize: DrawerStyle.caption,
                                 color: MacPalette.textTertiary,
                               ),
                               overflow: TextOverflow.ellipsis,
@@ -823,7 +823,7 @@ class _StorageSettingsViewState extends State<StorageSettingsView> {
         Text(
           _defaultNote,
           style: TextStyle(
-            fontSize: 11,
+            fontSize: DrawerStyle.caption,
             height: 1.5,
             color: MacPalette.textTertiary,
           ),
@@ -1013,7 +1013,7 @@ class _StorageSettingsViewState extends State<StorageSettingsView> {
           const SizedBox(height: 8),
           Text(
             note,
-            style: TextStyle(fontSize: 11, color: MacPalette.textSecondary),
+            style: TextStyle(fontSize: DrawerStyle.caption, color: MacPalette.textSecondary),
           ),
         ],
         const SizedBox(height: 12),
@@ -1072,18 +1072,18 @@ class _StorageSettingsViewState extends State<StorageSettingsView> {
                     color: selected
                         ? MacPalette.fill(0.18)
                         : MacPalette.group(0.24),
-                    borderRadius: BorderRadius.circular(7),
+                    borderRadius: DrawerStyle.controlRadius,
                     border: Border.all(
                       color: selected
                           ? MacPalette.strongHairline
                           : MacPalette.hairline,
-                      width: 0.7,
+                      width: DrawerStyle.stroke(context),
                     ),
                   ),
                   child: Text(
                     item.$2,
                     style: TextStyle(
-                      fontSize: 11.5,
+                      fontSize: DrawerStyle.secondary,
                       fontWeight: selected ? FontWeight.w500 : FontWeight.w400,
                       color: selected
                           ? MacPalette.textPrimary
@@ -1115,7 +1115,7 @@ class _StorageSettingsViewState extends State<StorageSettingsView> {
                   padding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   child: Text(
                     _localNote,
-                    style: TextStyle(fontSize: 11, color: MacPalette.textSecondary),
+                    style: TextStyle(fontSize: DrawerStyle.caption, color: MacPalette.textSecondary),
                   ),
                 ),
               ],
@@ -1152,10 +1152,10 @@ class _StorageSettingsViewState extends State<StorageSettingsView> {
                 foregroundColor: MacPalette.onTextPrimary,
                 elevation: 0,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(9),
+                  borderRadius: DrawerStyle.controlRadius,
                 ),
                 textStyle: const TextStyle(
-                  fontSize: 12.5,
+                  fontSize: DrawerStyle.body,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -1176,9 +1176,9 @@ class _StorageSettingsViewState extends State<StorageSettingsView> {
               onPressed: _saving ? null : _addBackend,
               style: OutlinedButton.styleFrom(
                 foregroundColor: MacPalette.textSecondary,
-                side: BorderSide(color: MacPalette.hairline, width: 0.8),
+                side: BorderSide(color: MacPalette.hairline, width: DrawerStyle.stroke(context)),
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: DrawerStyle.controlRadius,
                 ),
                 textStyle: const TextStyle(fontSize: 12),
               ),
@@ -1196,10 +1196,10 @@ class _StorageSettingsViewState extends State<StorageSettingsView> {
                 foregroundColor: MacPalette.onTextPrimary,
                 elevation: 0,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(9),
+                  borderRadius: DrawerStyle.controlRadius,
                 ),
                 textStyle: const TextStyle(
-                  fontSize: 12.5,
+                  fontSize: DrawerStyle.body,
                   fontWeight: FontWeight.w600,
                 ),
               ),
