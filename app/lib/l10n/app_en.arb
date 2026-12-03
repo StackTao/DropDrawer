@@ -1,4 +1,5 @@
 {
+  "manualDownload": "Download from website",
   "aiDelivery": "AI file delivery",
   "aiDeliveryHint": "Install the Skill for local AI tools. Keep DropDrawer running to send files to the current account.",
   "aiDeliveryReady": "Enabled. Start a new AI chat and try “Send the report to my drawer.”",

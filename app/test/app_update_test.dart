@@ -116,7 +116,10 @@ class _FakeWindow extends DrawerWindowService {
   }
 
   @override
-  Future<bool> openExternalUrl(String url) async => true;
+  Future<bool> openExternalUrl(String url) async {
+    opened.add(url);
+    return true;
+  }
 }
 
 Future<AppUpdateController> _controller({
@@ -161,7 +164,21 @@ void main() {
       );
       addTearDown(service.close);
       final from = Version.parse('0.9.0');
-      expect(await service.check(from, UpdatePlatform.windowsX64), (update: null, hasNewerRelease: true));
+      final windows = (await service.check(from, UpdatePlatform.windowsX64)).update!;
+      expect(windows.manualOnly, isTrue);
+      expect(windows.version.toString(), '0.20.0');
+      await expectLater(service.download(windows, onProgress: (_, _) {}),
+          throwsA(isA<UpdateException>()));
+      final window = _FakeWindow();
+      final fake = _FakeService(result: (update: windows, hasNewerRelease: true));
+      final controller = await _controller(service: fake, window: window, platform: UpdatePlatform.windowsX64);
+      addTearDown(controller.dispose);
+      await controller.check();
+      expect(controller.showBanner, isTrue);
+      await controller.install();
+      expect(window.opened, ['https://drop.stacktao.cn/#download']);
+      expect(fake.downloaded, isNull);
+      expect(window.installed, isEmpty);
       expect(
         (await service.check(from, UpdatePlatform.androidArm64)).update?.version.toString(),
         '0.10.0-preview.2',
@@ -198,6 +215,7 @@ void main() {
       );
       addTearDown(service.close);
       final update = (await service.check(Version.parse('0.10.0'), UpdatePlatform.windowsX64)).update!;
+      expect(update.manualOnly, isFalse);
       expect(await (await service.download(update, onProgress: (_, _) {})).readAsString(), body);
       valid = false;
       await expectLater(service.download(update, onProgress: (_, _) {}), throwsA(isA<UpdateException>()));

@@ -9,6 +9,9 @@ class AppLocalizationsZh extends AppLocalizations {
   AppLocalizationsZh([String locale = 'zh']) : super(locale);
 
   @override
+  String get manualDownload => '前往官网下载';
+
+  @override
   String get aiDelivery => 'AI 文件投递';
 
   @override

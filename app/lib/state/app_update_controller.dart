@@ -160,6 +160,7 @@ class AppUpdateController extends ChangeNotifier {
         final prefs = await SharedPreferences.getInstance();
         await prefs.setInt(_lastCheckKey, DateTime.now().millisecondsSinceEpoch);
       } catch (_) {}
+      if (update?.version != result.update?.version) manualPackage = null;
       update = result.update;
       hasNewerReleaseForOtherPlatforms =
           result.update == null && result.hasNewerRelease;
@@ -182,6 +183,15 @@ class AppUpdateController extends ChangeNotifier {
   Future<void> install() async {
     final found = update;
     if (found == null || busy) return;
+    if (found.manualOnly) {
+      try {
+        if (await window.openExternalUrl('https://drop.stacktao.cn/#download')) return;
+      } catch (_) {
+        // Fall back to the release page if the website cannot be opened.
+      }
+      if (!await openReleasePage()) _fail(l10n.couldnTOpenTheInstallerDownload);
+      return;
+    }
     phase = UpdatePhase.downloading;
     progress = 0;
     message = null;

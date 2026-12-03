@@ -98,6 +98,12 @@ abstract class AppLocalizations {
     Locale('zh'),
   ];
 
+  /// No description provided for @manualDownload.
+  ///
+  /// In zh, this message translates to:
+  /// **'前往官网下载'**
+  String get manualDownload;
+
   /// No description provided for @aiDelivery.
   ///
   /// In zh, this message translates to:

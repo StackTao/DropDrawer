@@ -132,7 +132,9 @@ class AppUpdate {
   final Uri releasePage;
   final ReleaseAsset package;
 
-  const AppUpdate(this.version, this.releasePage, this.package);
+  final bool manualOnly;
+
+  const AppUpdate(this.version, this.releasePage, this.package, {this.manualOnly = false});
 }
 
 class ReleaseAsset {
@@ -259,13 +261,12 @@ class AppUpdateService {
       for (final name in platform.assetNames) {
         final asset = _findAsset(release.tag, name, release.assets);
         if (asset == null) continue;
-        if (_requiresSignature(name) && (releasePublicKey.isEmpty ||
-            !release.assets.any((a) => a is Map && a['name'] == '$name.sig' && a['size'] == 64))) {
-          continue;
-        }
+        // An unsigned release can be announced, but cannot be installed in-app.
+        final manualOnly = _requiresSignature(name) && (releasePublicKey.isEmpty ||
+            !release.assets.any((a) => a is Map && a['name'] == '$name.sig' && a['size'] == 64));
         final page = Uri.https('github.com', '$_repo/tag/${release.tag}');
         return (
-          update: AppUpdate(release.version, page, asset),
+          update: AppUpdate(release.version, page, asset, manualOnly: manualOnly),
           hasNewerRelease: true,
         );
       }
@@ -342,6 +343,7 @@ class AppUpdateService {
     AppUpdate update, {
     required void Function(int received, int total) onProgress,
   }) async {
+    if (update.manualOnly) throw const UpdateException(UpdateFailure.unavailable);
     final asset = update.package;
     // Only the package being installed is kept on disk.
     await clearDownloads();

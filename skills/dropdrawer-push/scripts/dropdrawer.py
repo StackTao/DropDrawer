@@ -25,7 +25,7 @@ from urllib import error, parse, request
 import uuid
 import webbrowser
 
-VERSION = "0.1.22"
+VERSION = "0.1.23"
 DEFAULT_SERVER = "https://drop.stacktao.cn"
 
 

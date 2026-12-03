@@ -72,7 +72,7 @@ class UpdateBanner extends StatelessWidget {
                     _action(l10n.openInstaller, updates.openManualPackage, fontSize, strong: true)
                   else if (actionable)
                     _action(
-                      phase == UpdatePhase.failed ? l10n.retry : l10n.update,
+                      update.manualOnly ? l10n.manualDownload : (phase == UpdatePhase.failed ? l10n.retry : l10n.update),
                       updates.install,
                       fontSize,
                       strong: true,

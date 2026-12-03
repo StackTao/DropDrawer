@@ -170,6 +170,7 @@ class UpdateSettings extends StatelessWidget {
   }
 
   String _installLabel(AppUpdate update) {
+    if (update.manualOnly) return l10n.manualDownload;
     final mb = (update.package.size / 1048576).toStringAsFixed(1);
     return updates.platform.isDesktop
         ? l10n.updateToMbAndRestart(update.version, mb)
@@ -191,7 +192,9 @@ class UpdateSettings extends StatelessWidget {
       UpdatePhase.upToDate => updates.hasNewerReleaseForOtherPlatforms
           ? l10n.aNewVersionWasReleasedBut
           : l10n.youReUpToDate,
-      UpdatePhase.available => l10n.versionIsReadyToInstall(updates.update!.version),
+      UpdatePhase.available => updates.update!.manualOnly
+          ? l10n.versionIsAvailable(updates.update!.version)
+          : l10n.versionIsReadyToInstall(updates.update!.version),
       UpdatePhase.downloading =>
         l10n.downloadingAndVerifyingProgress(((updates.progress ?? 0) * 100).round()),
       UpdatePhase.installing => updates.platform.isDesktop
