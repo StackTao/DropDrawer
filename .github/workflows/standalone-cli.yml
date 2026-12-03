@@ -1,6 +1,11 @@
 name: Standalone CLI packages
 on:
   workflow_dispatch:
+    inputs:
+      verify_public:
+        description: Verify the published one-line installer against the selected release tag
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -15,13 +20,36 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        if: ${{ !inputs.verify_public }}
         with:
           python-version: '3.13'
       - run: python -m pip install --only-binary=:all: pyinstaller==6.22.0
+        if: ${{ !inputs.verify_public }}
       - run: python scripts/build_standalone_cli.py
+        if: ${{ !inputs.verify_public }}
       - run: python cli/test_packaged.py
+        if: ${{ !inputs.verify_public }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !inputs.verify_public }}
         with:
           name: standalone-cli-${{ matrix.runner }}
           path: dist/cli/
           if-no-files-found: error
+      - name: Install from the public release on macOS or Linux
+        if: inputs.verify_public && runner.os != 'Windows'
+        shell: bash
+        run: |
+          test "$GITHUB_REF_TYPE" = tag
+          bash -o pipefail -c 'curl -fsSL https://github.com/StackTao/DropDrawer/releases/latest/download/install-cli.sh | sh'
+          test "$("$HOME/.local/bin/dropdrawer" --version)" = "dropdrawer ${GITHUB_REF_NAME#v}"
+          grep -F "$HOME/.local/bin/dropdrawer" "$HOME/.codex/skills/dropdrawer-push/SKILL.md"
+      - name: Install from the public release on Windows
+        if: inputs.verify_public && runner.os == 'Windows'
+        shell: powershell
+        run: |
+          if ($env:GITHUB_REF_TYPE -ne 'tag') { throw 'Select the published release tag' }
+          & ([scriptblock]::Create((Invoke-RestMethod https://github.com/StackTao/DropDrawer/releases/latest/download/install-cli.ps1)))
+          $exe = Join-Path $env:LOCALAPPDATA 'DropDrawerCLI\bin\dropdrawer.exe'
+          if ((& $exe --version) -cne "dropdrawer $($env:GITHUB_REF_NAME.Substring(1))") { throw 'Unexpected CLI version' }
+          $skill = Get-Content -Raw "$HOME\.codex\skills\dropdrawer-push\SKILL.md"
+          if (!$skill.Contains(($exe | ConvertTo-Json -Compress))) { throw 'Missing installed CLI path in skill' }
