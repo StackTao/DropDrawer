@@ -221,6 +221,39 @@ void main() {
       await expectLater(service.download(update, onProgress: (_, _) {}), throwsA(isA<UpdateException>()));
     });
 
+    test('a healthy mirror never spends the GitHub quota, even when current', () async {
+      final urls = <Uri>[];
+      final service = AppUpdateService(client: MockClient((request) async {
+        urls.add(request.url);
+        if (request.url.host == 'api.github.com') return http.Response('', 429);
+        return http.Response(jsonEncode([
+          _release('v0.1.23', [_asset('DropDrawer-Windows-x64-Setup.exe', 'exe')]),
+        ]), 200);
+      }));
+      addTearDown(service.close);
+      final found = await service.check(Version.parse('0.1.22'), UpdatePlatform.windowsX64);
+      expect(found.update!.manualOnly, isTrue);
+      expect((await service.check(Version.parse('0.1.23'), UpdatePlatform.windowsX64)).update, isNull);
+      expect(urls, List.filled(2, Uri.parse('https://drop.stacktao.cn/api/updates/releases.json')));
+    });
+
+    test('falls back to GitHub when the mirror is missing or malformed', () async {
+      for (final response in [http.Response('', 503), http.Response('<html>', 200),
+          http.Response('[]', 200), http.Response('[{}]', 200)]) {
+        final hosts = <String>[];
+        final service = AppUpdateService(client: MockClient((request) async {
+          hosts.add(request.url.host);
+          if (request.url.host != 'api.github.com') return response;
+          return http.Response(jsonEncode([
+            _release('v0.1.23', [_asset('DropDrawer-Android-universal.apk', 'apk')]),
+          ]), 200);
+        }));
+        addTearDown(service.close);
+        expect((await service.check(Version.parse('0.1.22'), UpdatePlatform.androidArm)).update, isNotNull);
+        expect(hosts, ['drop.stacktao.cn', 'api.github.com']);
+      }
+    });
+
     test('tells offline, rate limited and unavailable apart', () async {
       Future<UpdateFailure> failure(MockClient client) async {
         final service = AppUpdateService(client: client);
@@ -255,7 +288,7 @@ void main() {
         final downloads = <Uri>[];
         final service = AppUpdateService(
           client: MockClient((request) async {
-            if (request.url.host == 'api.github.com') {
+            if (request.url.path == '/api/updates/releases.json') {
               return http.Response(jsonEncode([_release('v0.2.0', [_asset(name, body)])]), 200);
             }
             downloads.add(request.url);

@@ -76,8 +76,8 @@
   "thisInstallerSBuildNumberIsn": "这个安装包的构建号不比当前版本新，请从发布页选择对应的安装包。",
   "couldnTOpenTheInstallerDownload": "无法打开安装包，请从发布页下载。",
   "canTReachGithubCheckYour": "连不上 GitHub，请检查网络后重试。",
-  "githubIsTemporarilyLimitingUpdateChecks": "GitHub 暂时限制了检查次数，请稍后再试。",
-  "githubRateLimitedUntil": "GitHub 暂时限制了检查次数，请在 {value} 之后再试。",
+  "githubIsTemporarilyLimitingUpdateChecks": "官网版本列表暂不可用，备用的 GitHub 检查已限流，请稍后再试。",
+  "githubRateLimitedUntil": "官网版本列表暂不可用，备用的 GitHub 检查已限流，请在 {value} 之后再试。",
   "@githubRateLimitedUntil": {
     "placeholders": {
       "value": {

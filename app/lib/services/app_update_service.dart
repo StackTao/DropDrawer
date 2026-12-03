@@ -180,6 +180,7 @@ class AppUpdateService {
     'release-assets.githubusercontent.com',
     'objects.githubusercontent.com',
   };
+  static final _mirrorReleases = Uri.https(_mirrorHost, '/api/updates/releases.json');
   static final _releases = Uri.https('api.github.com', '/repos$_repo', {
     'per_page': '20',
   });
@@ -214,7 +215,35 @@ class AppUpdateService {
     }
   }
 
-  Future<UpdateCheck> check(Version installed, UpdatePlatform platform) async {
+  static bool _validMirrorRelease(dynamic row) {
+    if (row is! Map || row['draft'] == true) return false;
+    final tag = row['tag_name'];
+    final assets = row['assets'];
+    if (tag is! String || parseVersion(tag) == null || assets is! List) return false;
+    return assets.any((asset) =>
+        asset is Map &&
+        asset['name'] is String &&
+        asset['size'] is int &&
+        asset['size'] > 0 &&
+        _sha256Digest.hasMatch(asset['digest']?.toString() ?? ''));
+  }
+
+  Future<List<dynamic>> _releaseRows() async {
+    try {
+      final response = await _http.get(_mirrorReleases).timeout(_mirrorTimeout);
+      if (response.statusCode == 200) {
+        final rows = jsonDecode(response.body);
+        if (rows is List && rows.isNotEmpty && rows.every(_validMirrorRelease)) {
+          return rows;
+        }
+      }
+    } on Exception {
+      // A missing, malformed or unreachable mirror must not block updates.
+    }
+    return _githubRows();
+  }
+
+  Future<List<dynamic>> _githubRows() async {
     final http.Response response;
     try {
       response = await _http
@@ -243,6 +272,11 @@ class AppUpdateService {
     } on FormatException {
       throw const UpdateException(UpdateFailure.unavailable);
     }
+    return rows;
+  }
+
+  Future<UpdateCheck> check(Version installed, UpdatePlatform platform) async {
+    final rows = await _releaseRows();
     final releases = <({String tag, Version version, List<dynamic> assets})>[];
     for (final row in rows) {
       if (row is! Map<String, dynamic> || row['draft'] == true) continue;

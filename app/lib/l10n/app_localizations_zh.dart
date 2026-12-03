@@ -177,11 +177,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get githubIsTemporarilyLimitingUpdateChecks =>
-      'GitHub 暂时限制了检查次数，请稍后再试。';
+      '官网版本列表暂不可用，备用的 GitHub 检查已限流，请稍后再试。';
 
   @override
   String githubRateLimitedUntil(Object value) {
-    return 'GitHub 暂时限制了检查次数，请在 $value 之后再试。';
+    return '官网版本列表暂不可用，备用的 GitHub 检查已限流，请在 $value 之后再试。';
   }
 
   @override

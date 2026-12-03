@@ -196,11 +196,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get githubIsTemporarilyLimitingUpdateChecks =>
-      'GitHub is temporarily limiting update checks. Try again later.';
+      'The official update feed is unavailable and GitHub has rate-limited fallback checks. Try again later.';
 
   @override
   String githubRateLimitedUntil(Object value) {
-    return 'GitHub is temporarily limiting update checks. Try again after $value.';
+    return 'The official update feed is unavailable and GitHub has rate-limited fallback checks. Try again after $value.';
   }
 
   @override
