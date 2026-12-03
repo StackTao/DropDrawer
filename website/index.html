@@ -1228,7 +1228,7 @@ footer { border-top: 1px solid var(--line); padding-block: 30px calc(30px + env(
         <span id="hero-cta-label">下载 DropDrawer</span>
       </a>
       <div class="hero-footnote">
-        <span><span data-release-version>v0.1.22</span> · macOS / Windows / Linux / Android / iOS</span>
+        <span><span data-release-version>v0.1.23</span> · macOS / Windows / Linux / Android / iOS</span>
         <div class="hero-footnote-links">
           <a href="#ai-install">Skill 安装教程</a><i>|</i><a href="#demo">交互演示</a><i>|</i><a href="#selfhost">自托管服务端</a><i>|</i><a href="https://github.com/StackTao/DropDrawer" target="_blank" rel="noopener">MIT 开源</a>
         </div>
@@ -1663,9 +1663,9 @@ footer { border-top: 1px solid var(--line); padding-block: 30px calc(30px + env(
   <section id="download">
     <div class="wrap">
       <div class="sec-head reveal">
-        <span class="eyebrow"><i></i>DOWNLOAD · <span data-release-version>v0.1.22</span></span>
+        <span class="eyebrow"><i></i>DOWNLOAD · <span data-release-version>v0.1.23</span></span>
         <h2 class="t-grad">全平台原生客户端</h2>
-        <p>选择设备对应的安装包。Windows 和 Linux 用户请下载安装包手动升级。</p>
+        <p>Windows 和 Linux 用户请在下方下载并手动升级。旧版可能检测不到更新，从 v0.1.23 起会提示新版本并引导下载。</p>
       </div>
 
       <div class="dl-grid reveal">
@@ -1722,7 +1722,7 @@ footer { border-top: 1px solid var(--line); padding-block: 30px calc(30px + env(
       </div>
       <div class="cli-install">
         <label><span>我的 AI 工具</span><select id="skill-agent">
-          <option value="">默认安装</option>
+          <option value="">自动识别（推荐）</option>
           <option value=".codex">Codex</option>
           <option value=".claude">Claude Code</option>
           <option value=".cursor">Cursor</option>
@@ -1733,11 +1733,11 @@ footer { border-top: 1px solid var(--line); padding-block: 30px calc(30px + env(
         </select></label>
         <h3>方式一 · 已登录桌面端</h3>
         <p>打开 DropDrawer → 偏好设置 → AI 文件投递，打开开关并保持应用运行。可以收进托盘，无需再次登录。</p>
-        <p>v0.1.22 会安装到用户主目录下的 .agents/skills。如果工具找不到 Skill，请先在上方选择工具。若下方目录与共享目录不同，将 dropdrawer-push 整个文件夹复制过去。</p>
+        <p>从 v0.1.23 起，桌面端会识别已有的工具配置目录，并安装到共享目录 ~/.agents/skills。下方是所选工具的常用目录。</p>
         <code id="skill-location">~/.agents/skills</code>
         <h3>方式二 · 独立安装 CLI 和 Skill</h3>
         <p>复制对应系统的命令，在本机终端运行或交给 AI 执行。支持 x64 和 ARM64，无需安装 Python 或 Node.js。首次使用时，自己在终端运行安装器显示的登录命令。</p>
-        <p>v0.1.22 的独立安装默认面向 Codex。使用其他工具时，请在上方选择工具后再复制命令。多款工具可分别安装。</p>
+        <p>默认命令会自动识别工具。若只想安装到一个目录，请先在上方选择工具再复制命令。Linux 需要 unzip 或 bsdtar。</p>
         <div class="glass-panel">
           <div class="term-head"><strong>macOS / Linux</strong><button type="button" class="copy-btn" data-copy-command="cli-unix">复制命令</button></div>
           <pre class="term-body" tabindex="0"><code id="cli-unix">bash -o pipefail -c 'curl -fsSL https://github.com/StackTao/DropDrawer/releases/latest/download/install-cli.sh | sh'</code></pre>
@@ -1750,7 +1750,7 @@ footer { border-top: 1px solid var(--line); padding-block: 30px calc(30px + env(
         <p>重启 AI 工具，新开对话，把下面的路径换成真实文件。发送完成后，在同账号的手机或电脑上打开抽屉下载。</p>
         <blockquote class="example">用 dropdrawer-push 把 build/report.pdf 发到我的抽屉。</blockquote>
         <details><summary>仍找不到 Skill？</summary><p>检查目标目录下是否有 dropdrawer-push/SKILL.md，并确认工具允许使用本地 Skill。自定义配置目录请以工具实际设置为准。桌面模式还需要保持登录并开启投递。</p></details>
-        <p><small>开发版已支持自动识别本机已有的工具配置目录，尚未发版。新增工具后，重启桌面端或重新运行默认安装命令。</small></p>
+        <p><small>新增工具后，重启桌面端或重新运行默认安装命令。</small></p>
       </div>
     </div>
   </section>
@@ -1793,22 +1793,22 @@ footer { border-top: 1px solid var(--line); padding-block: 30px calc(30px + env(
     "Skill 安装教程": "Skill installation guide",
     "选择你正在用的 AI 工具，再任选一种安装方式。工具需要能读取本机文件并执行命令。": "Choose your AI tool and one installation method. The tool needs access to local files and permission to run commands.",
     "我的 AI 工具": "My AI tool",
-    "默认安装": "Default installation",
+    "自动识别（推荐）": "Auto-detect (recommended)",
     "共享目录": "Shared directory",
     "方式一 · 已登录桌面端": "Option 1 \u00b7 Use your desktop account",
     "打开 DropDrawer → 偏好设置 → AI 文件投递，打开开关并保持应用运行。可以收进托盘，无需再次登录。": "In DropDrawer, open Preferences, turn on AI file delivery and keep the app running. You can leave it in the tray. No extra sign-in is needed.",
-    "v0.1.22 会安装到用户主目录下的 .agents/skills。如果工具找不到 Skill，请先在上方选择工具。若下方目录与共享目录不同，将 dropdrawer-push 整个文件夹复制过去。": "Version 0.1.22 installs into .agents/skills in your home folder. If the Skill is missing, select your tool above. If the directory below differs from the shared folder, copy the entire dropdrawer-push folder there.",
+    "从 v0.1.23 起，桌面端会识别已有的工具配置目录，并安装到共享目录 ~/.agents/skills。下方是所选工具的常用目录。": "Starting with v0.1.23, the desktop app detects existing tool configuration folders and also installs into ~/.agents/skills. The usual directory for your selection is shown below.",
     "方式二 · 独立安装 CLI 和 Skill": "Option 2 \u00b7 Install the standalone CLI and Skill",
     "复制对应系统的命令，在本机终端运行或交给 AI 执行。支持 x64 和 ARM64，无需安装 Python 或 Node.js。首次使用时，自己在终端运行安装器显示的登录命令。": "Run the command for your system locally or ask your AI tool to run it. Both x64 and ARM64 are supported. No Python or Node.js setup is needed. For first use, run the sign-in command shown by the installer yourself in a terminal.",
-    "v0.1.22 的独立安装默认面向 Codex。使用其他工具时，请在上方选择工具后再复制命令。多款工具可分别安装。": "The default standalone installer in v0.1.22 targets Codex. For other tools, select each one above before copying its command. Repeat for each tool you use.",
+    "默认命令会自动识别工具。若只想安装到一个目录，请先在上方选择工具再复制命令。Linux 需要 unzip 或 bsdtar。": "The default command detects your tools. To install into just one directory, select the tool above before copying the command. Linux requires unzip or bsdtar.",
     "试着发一个文件": "Send your first file",
     "重启 AI 工具，新开对话，把下面的路径换成真实文件。发送完成后，在同账号的手机或电脑上打开抽屉下载。": "Restart your AI tool and open a new chat. Replace the example path with a real file. After delivery, open your drawer on a phone or computer signed in to the same account to download it.",
     "用 dropdrawer-push 把 build/report.pdf 发到我的抽屉。": "Use dropdrawer-push to send build/report.pdf to my drawer.",
     "仍找不到 Skill？": "Still missing the Skill?",
     "检查目标目录下是否有 dropdrawer-push/SKILL.md，并确认工具允许使用本地 Skill。自定义配置目录请以工具实际设置为准。桌面模式还需要保持登录并开启投递。": "Check for dropdrawer-push/SKILL.md in the selected directory and allow local Skills in your tool. If you use a custom configuration folder, check that location instead. For desktop delivery, stay signed in and keep delivery enabled.",
-    "开发版已支持自动识别本机已有的工具配置目录，尚未发版。新增工具后，重启桌面端或重新运行默认安装命令。": "Automatic detection of existing tool configuration folders is available in development builds and has not shipped yet. In those builds, restart DropDrawer or rerun the default installer after adding a tool.",
+    "新增工具后，重启桌面端或重新运行默认安装命令。": "After adding a tool, restart DropDrawer or rerun the default installer.",
     "Skill 安装教程与一键命令": "Skill guide and install commands",
-    "选择设备对应的安装包。Windows 和 Linux 用户请下载安装包手动升级。": "Choose the installer for your device. On Windows and Linux, download the installer to update manually.",
+    "Windows 和 Linux 用户请在下方下载并手动升级。旧版可能检测不到更新，从 v0.1.23 起会提示新版本并引导下载。": "On Windows and Linux, download your installer below and update manually. Older versions may miss updates. Starting with v0.1.23, the app announces new versions and links here.",
     "Win32 贴边抽屉，支持托盘常驻和覆盖安装。": "Win32 edge drawer with a tray icon and in-place installation.",
     "X11 下支持贴边抽屉、全局热键与托盘。": "Edge drawer, global hotkey and tray on X11.",
     "DropDrawer — 文件拖进边缘，全端即刻取走": "DropDrawer — Drop files at the screen edge, pick them up on any device",

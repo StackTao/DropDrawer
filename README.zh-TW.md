@@ -106,7 +106,7 @@ Windows 與 Linux 桌面版請從[官網下載頁](https://drop.stacktao.cn/#dow
 
 **[Skill 安裝教學與各工具指令](https://drop.stacktao.cn/?lang=zh#ai-install)** · Codex / Claude Code / Cursor / Gemini CLI / OpenCode / GitHub Copilot
 
-下方 v0.1.22 指令預設安裝至 Codex。其他工具請在教學中選取後複製指令。尚未發布的桌面版與 CLI 會安裝至 `~/.agents/skills`，並偵測現有工具的設定目錄。新增工具後請重啟桌面版或重新安裝。
+從 v0.1.23 起，桌面版與 CLI 會偵測現有工具的設定目錄，並安裝至 `~/.agents/skills`。若只需單一目錄，請在教學中選取工具。新增工具後請重啟桌面版或重新安裝。Linux 需要 `unzip` 或 `bsdtar`。
 
 macOS / Linux
 

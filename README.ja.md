@@ -106,7 +106,7 @@ Windows と Linux のデスクトップ版は[公式ダウンロードページ]
 
 **[Skill の導入手順とツール別コマンド](https://drop.stacktao.cn/?lang=en#ai-install)** · Codex / Claude Code / Cursor / Gemini CLI / OpenCode / GitHub Copilot
 
-以下の v0.1.22 用コマンドは既定で Codex にインストールします。他のツールはガイドで選択してください。開発版のデスクトップアプリと CLI は `~/.agents/skills` と検出したツールの設定先にインストールします。ツールを追加したらアプリを再起動するか、インストールを再実行してください。
+v0.1.23 以降、デスクトップ版と CLI は既存の設定先を検出し、共有先の `~/.agents/skills` にもインストールします。対象を限定する場合はガイドで選択してください。ツールを追加したらアプリを再起動するか再インストールしてください。Linux では `unzip` または `bsdtar` が必要です。
 
 macOS / Linux
 

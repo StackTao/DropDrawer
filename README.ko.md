@@ -106,7 +106,7 @@ Windows와 Linux 데스크톱 앱은 [공식 다운로드 페이지](https://dro
 
 **[Skill 설치 가이드 및 도구별 명령](https://drop.stacktao.cn/?lang=en#ai-install)** · Codex / Claude Code / Cursor / Gemini CLI / OpenCode / GitHub Copilot
 
-아래 v0.1.22 명령은 기본적으로 Codex에 설치합니다. 다른 도구는 가이드에서 선택하세요. 개발 버전의 데스크톱 앱과 CLI는 `~/.agents/skills`와 감지된 도구의 설정 폴더에 설치합니다. 도구를 추가하면 앱을 다시 시작하거나 설치 명령을 다시 실행하세요.
+v0.1.23부터 데스크톱 앱과 CLI는 감지된 도구의 설정 폴더와 `~/.agents/skills`에 설치합니다. 한 도구에만 설치하려면 가이드에서 선택하세요. 도구를 추가하면 앱을 다시 시작하거나 설치 명령을 다시 실행하세요. Linux에서는 `unzip` 또는 `bsdtar`가 필요합니다.
 
 macOS / Linux
 

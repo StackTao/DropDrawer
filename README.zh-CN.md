@@ -118,7 +118,7 @@ macOS、Linux 和 Windows 均支持 x64 与 ARM64。把对应系统的一行命�
 
 **[Skill 安装教程与各工具专用命令](https://drop.stacktao.cn/?lang=zh#ai-install)** · Codex / Claude Code / Cursor / Gemini CLI / OpenCode / GitHub Copilot
 
-下方 v0.1.22 命令默认安装到 Codex。其他工具请在教程中选择后复制命令。尚未发布的桌面端和 CLI 会安装到共享目录 `~/.agents/skills`，并识别已有的工具配置目录。新增工具后，重启桌面端或重新执行安装命令。
+从 v0.1.23 起，桌面端和 CLI 自动识别已有的工具配置目录，并安装到共享目录 `~/.agents/skills`。如需只安装到一个目录，在教程中选择对应工具即可。新增工具后，重启桌面端或重新执行默认安装命令。Linux 需有 `unzip` 或 `bsdtar`。
 
 macOS / Linux
 

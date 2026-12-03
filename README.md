@@ -118,7 +118,7 @@ Install the CLI and Skill together on macOS, Linux or Windows (x64 and ARM64). R
 
 **[Skill installation guide and per-tool commands](https://drop.stacktao.cn/?lang=en#ai-install)** · Codex / Claude Code / Cursor / Gemini CLI / OpenCode / GitHub Copilot
 
-The v0.1.22 commands below default to Codex. Select your tool in the guide for a tailored command. In development builds, desktop and CLI installers use `~/.agents/skills` and detect existing tool configuration folders. Restart the desktop app or rerun the installer after adding a tool.
+Since v0.1.23 the desktop and CLI installers detect existing tool configuration folders and also install into `~/.agents/skills`. To target just one tool, select it in the guide. After adding a tool, restart the desktop app or rerun the installer. On Linux, install `unzip` or `bsdtar` first.
 
 macOS / Linux
 
