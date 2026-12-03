@@ -531,6 +531,7 @@ pub(super) async fn get_download_plan(
         .db
         .get_drawer_item(&id, &auth.user_id)
         .map_err(internal_err)?
+        .filter(|item| !item.is_expired(Utc::now()))
         .ok_or_else(|| (StatusCode::NOT_FOUND, t!("条目不存在或已被移出", "The item doesn't exist or was removed").to_string()))?;
 
     let mut p2p = None;
@@ -671,6 +672,7 @@ pub(super) async fn download_item_content(
         .db
         .get_drawer_item(&id, &auth.user_id)
         .map_err(internal_err)?
+        .filter(|item| !item.is_expired(Utc::now()))
         .ok_or_else(|| (StatusCode::NOT_FOUND, t!("条目不存在或已被移出", "The item doesn't exist or was removed").to_string()))?;
 
     let (Some(backend_id), Some(storage_path)) =

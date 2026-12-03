@@ -3,11 +3,13 @@ mod account;
 mod devices;
 mod google_drive_oauth;
 mod items;
+mod share_ticket;
 mod shares;
 mod storage_backends;
 mod ws;
 
 use self::google_drive_oauth::{google_oauth_callback, start_google_oauth};
+use self::share_ticket::create_share_ticket;
 // Handlers live in one module per area; the router below refers to them by name.
 use self::{account::*, devices::*, items::*, shares::*, storage_backends::*, ws::*};
 
@@ -155,6 +157,7 @@ pub fn build_router_with_cors(state: Arc<AppState>, allowed_origins: Option<&[St
         }))
         .route("/api/s/{code}/meta", get(public_share_meta))
         .route("/api/s/{code}/download", get(public_share_download))
+        .route("/api/s/{code}/ticket", post(create_share_ticket))
         .route("/api/s/{code}/peer", post(browser_share::offer))
         .route("/api/s/{code}/peer/{session}/claim", post(browser_share::claim))
         // Real-time WebSocket

@@ -130,6 +130,14 @@ pub struct DrawerItemRow {
     pub created_at: DateTime<Utc>,
 }
 
+impl DrawerItemRow {
+    /// Past its TTL. The cleanup task removes such items only periodically
+    /// (and retries when storage deletion fails), so reads must not serve them.
+    pub fn is_expired(&self, now: DateTime<Utc>) -> bool {
+        self.expires_at.is_some_and(|expires| expires <= now)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct ShareLinkRow {
     pub code: String,
@@ -1654,7 +1662,9 @@ impl Database {
             "SELECT id, user_id, owner_device_id, kind, name, size, mime_type,
                     blake3_hash, text_content, thumbnail_base64, transfer_mode,
                     storage_backend_id, storage_path, cloud_ready, expires_at, created_at
-             FROM drawer_items WHERE user_id = ?1 ORDER BY created_at DESC LIMIT ?2",
+             FROM drawer_items WHERE user_id = ?1
+               AND (?2 < 0 OR expires_at IS NULL OR julianday(expires_at) > julianday('now'))
+             ORDER BY created_at DESC LIMIT ?2",
         )?;
         let rows = stmt.query_map(params![user_id, limit], Self::map_item_row)?;
         let mut out = Vec::new();
@@ -1728,8 +1738,11 @@ impl Database {
         row: &ShareLinkRow,
         item_ids: &[String],
     ) -> anyhow::Result<()> {
-        let conn = self.lock_conn();
-        conn.execute(
+        let mut conn = self.lock_conn();
+        // All or nothing: a failure part way must not leave a live share
+        // exposing only some of the selected items.
+        let tx = conn.transaction()?;
+        tx.execute(
             "INSERT INTO share_links (code, user_id, item_id, title, passcode_hash, max_downloads, download_count, expires_at, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
@@ -1745,12 +1758,13 @@ impl Database {
             ],
         )?;
         for (idx, iid) in item_ids.iter().enumerate() {
-            conn.execute(
+            tx.execute(
                 "INSERT OR IGNORE INTO share_link_items (share_code, item_id, position)
                  VALUES (?1, ?2, ?3)",
                 params![row.code, iid, idx as i64],
             )?;
         }
+        tx.commit()?;
         Ok(())
     }
 
@@ -1786,11 +1800,9 @@ impl Database {
         for r in rows {
             out.push(r?);
         }
-        if !out.is_empty() {
-            return Ok(out);
-        }
-        // Fallback for shares created prior to `share_link_items` table.
-        if let Some(single) = conn
+        if out.is_empty()
+            // Fallback for shares created prior to `share_link_items` table.
+            && let Some(single) = conn
             .query_row(
                 "SELECT id, user_id, owner_device_id, kind, name, size, mime_type,
                         blake3_hash, text_content, thumbnail_base64, transfer_mode,
@@ -1803,6 +1815,9 @@ impl Database {
         {
             out.push(single);
         }
+        // Expired items wait for the cleanup task, but are no longer shared.
+        let now = Utc::now();
+        out.retain(|item| !item.is_expired(now));
         Ok(out)
     }
 

@@ -138,10 +138,25 @@ function esc(s) {
   return String(s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 }
 
-function buildDlUrl(itemId, session) {
+// Keep the passcode out of subsequent requests' URLs. A legacy preview URL
+// may already contain it; metadata uses a header and downloads use a ticket.
+function fetchMeta(passcode) {
+  const headers = passcode ? { "X-Share-Passcode": encodeURIComponent(passcode) } : {};
+  return fetch("/api/s/" + encodeURIComponent(code) + "/meta", { headers });
+}
+
+async function buildDlUrl(itemId, session) {
   const params = new URLSearchParams();
   if (itemId) params.set("item_id", itemId);
-  if (currentPasscode) params.set("passcode", currentPasscode);
+  if (currentPasscode) {
+    const resp = await fetch(shareApi + "/ticket", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ passcode: currentPasscode }),
+    });
+    if (!resp.ok) throw new Error((await resp.text()) || resp.statusText);
+    params.set("ticket", (await resp.json()).ticket);
+  }
   if (session) params.set("peer_session", session);
   return shareApi + "/download?" + params.toString();
 }
@@ -152,8 +167,7 @@ async function load(errMsg, preloaded) {
   // response of a successful unlock is rendered as is instead of fetched again.
   let d = preloaded;
   if (!d) {
-    const q = currentPasscode ? ("?passcode=" + encodeURIComponent(currentPasscode)) : "";
-    const resp = await fetch("/api/s/" + encodeURIComponent(code) + "/meta" + q);
+    const resp = await fetchMeta(currentPasscode);
     if (!resp.ok) {
       const t = await resp.text();
       el.innerHTML = `<p class="name">${T.cantOpen}</p><p class="err">${esc(t || resp.statusText)}</p>`;
@@ -238,8 +252,7 @@ async function load(errMsg, preloaded) {
 async function unlock() {
   const typed = document.getElementById("pw").value.trim();
   if (!typed) return;
-  const q = "?passcode=" + encodeURIComponent(typed);
-  const resp = await fetch("/api/s/" + encodeURIComponent(code) + "/meta" + q);
+  const resp = await fetchMeta(typed);
   // Failed attempts are rate limited, so never resend a rejected passcode.
   if (!resp.ok) {
     currentPasscode = "";
@@ -285,8 +298,15 @@ async function downloadFile(idx) {
       status.textContent = error.message || T.cantOpen;
     } else if (item.cloud_ready) {
       status.textContent = T.cloud;
+      let href;
+      try {
+        href = await buildDlUrl(item.id, attempt.session);
+      } catch (ticketError) {
+        status.textContent = ticketError.message || T.cantOpen;
+        return;
+      }
       const link = document.createElement("a");
-      link.href = buildDlUrl(item.id, attempt.session);
+      link.href = href;
       link.download = item.name;
       document.body.append(link);
       link.click();

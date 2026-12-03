@@ -85,6 +85,7 @@ pub(super) async fn create_share_for_items(
             .db
             .get_drawer_item(id, user_id)
             .map_err(internal_err)?
+            .filter(|item| !item.is_expired(Utc::now()))
             .ok_or_else(|| (StatusCode::NOT_FOUND, t!("抽屉条目不存在", "Drawer item not found").to_string()))?;
 
         items.push(item);
@@ -223,6 +224,9 @@ pub(super) struct PublicShareQuery {
     item_id: Option<String>,
     #[serde(default)]
     peer_session: Option<String>,
+    /// Download ticket from `POST /api/s/{code}/ticket`, in place of the passcode.
+    #[serde(default)]
+    ticket: Option<String>,
 }
 
 /// Whether `passcode` unlocks `share`. Failed attempts are rate limited per share code.
@@ -258,6 +262,18 @@ pub(super) async fn validate_share_access(
     passcode: Option<&str>,
     check_limit: bool,
 ) -> Result<(), (StatusCode, String)> {
+    validate_share_terms(share, check_limit)?;
+    if !share_unlocked(state, share, passcode).await? {
+        return Err((StatusCode::FORBIDDEN, t!("需要正确的提取码", "A correct passcode is required").to_string()));
+    }
+    Ok(())
+}
+
+/// Rejects shares past their expiry or, when `check_limit`, their download limit.
+fn validate_share_terms(
+    share: &crate::db::ShareLinkRow,
+    check_limit: bool,
+) -> Result<(), (StatusCode, String)> {
     if let Some(exp) = share.expires_at
         && exp <= Utc::now()
     {
@@ -269,9 +285,6 @@ pub(super) async fn validate_share_access(
     {
         return Err((StatusCode::GONE, t!("该分享链接已达到下载次数上限", "This share link has reached its download limit").to_string()));
     }
-    if !share_unlocked(state, share, passcode).await? {
-        return Err((StatusCode::FORBIDDEN, t!("需要正确的提取码", "A correct passcode is required").to_string()));
-    }
     Ok(())
 }
 
@@ -280,20 +293,12 @@ pub(super) async fn public_share_meta(
     ClientIp(ip): ClientIp,
     Path(code): Path<String>,
     Query(query): Query<PublicShareQuery>,
-) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    headers: axum::http::HeaderMap,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
     let share = lookup_public_share(&state, &ip, &code)?;
     policy::ensure_share_access(&state, &share.user_id)?;
 
-    if let Some(exp) = share.expires_at
-        && exp <= Utc::now()
-    {
-        return Err((StatusCode::GONE, t!("该分享链接已过期", "This share link has expired").to_string()));
-    }
-    if let Some(max) = share.max_downloads
-        && share.download_count >= max
-    {
-        return Err((StatusCode::GONE, t!("该分享链接已达到下载次数上限", "This share link has reached its download limit").to_string()));
-    }
+    validate_share_terms(&share, true)?;
 
     let items = state
         .db
@@ -303,7 +308,8 @@ pub(super) async fn public_share_meta(
         return Err((StatusCode::NOT_FOUND, t!("关联文件已被删除", "The linked file has been deleted").to_string()));
     }
 
-    let locked = !share_unlocked(&state, &share, query.passcode.as_deref()).await?;
+    let passcode = super::share_ticket::request_passcode(&headers, query.passcode.as_deref());
+    let locked = !share_unlocked(&state, &share, passcode.as_deref()).await?;
 
     // Without a title chosen by the sharer, the name comes from the files, which
     // the passcode protects. Before unlocking, show a neutral title instead.
@@ -361,7 +367,7 @@ pub(super) async fn public_share_meta(
         })
         .collect();
 
-    Ok(Json(serde_json::json!({
+    let meta = Json(serde_json::json!({
         "code": share.code,
         "name": display_name,
         "kind": primary_kind,
@@ -374,7 +380,8 @@ pub(super) async fn public_share_meta(
         "max_downloads": share.max_downloads,
         "expires_at": share.expires_at,
         "text_content": single_text,
-    })))
+    }));
+    Ok(([(header::CACHE_CONTROL, "private, no-store")], meta))
 }
 
 pub(super) async fn public_share_download(
@@ -392,7 +399,14 @@ pub(super) async fn public_share_download(
         }
         _ => None,
     };
-    validate_share_access(&state, &share, query.passcode.as_deref(), retry_session.is_none()).await?;
+    let ticket_ok = query.ticket.as_deref().is_some_and(|ticket| {
+        super::share_ticket::verify_ticket(&state.jwt_secret, &share.code, ticket, Utc::now().timestamp())
+    });
+    if ticket_ok {
+        validate_share_terms(&share, retry_session.is_none())?;
+    } else {
+        validate_share_access(&state, &share, query.passcode.as_deref(), retry_session.is_none()).await?;
+    }
 
     let items = state
         .db
@@ -420,9 +434,13 @@ pub(super) async fn public_share_download(
             return Err((StatusCode::GONE, t!("该分享链接已达到下载次数上限", "This share link has reached its download limit").to_string()));
         }
         let text = item.text_content.unwrap_or_default();
+        // Shared text never runs as a page of this origin, like uploaded files.
         return Response::builder()
             .status(StatusCode::OK)
             .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
+            .header(header::CACHE_CONTROL, "private, no-store")
+            .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+            .header(header::CONTENT_SECURITY_POLICY, "sandbox")
             .body(Body::from(text))
             .map_err(internal_err);
     }

@@ -1,4 +1,5 @@
-//! Browser share fallback after confirmed LAN delivery.
+//! Public share hardening: expired items, text download headers, passcode
+//! tickets and the browser-share fallback after a completed LAN transfer.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -115,6 +116,131 @@ async fn share(app: &Router, token: &str, item_id: &str, terms: Value) -> ShareL
     .await;
     assert_eq!(status, StatusCode::OK);
     share
+}
+
+fn file_item(size: u64) -> Value {
+    json!({"kind": "file", "name": "report.bin", "size": size, "transfer_mode": "cloud_cached"})
+}
+
+#[tokio::test]
+async fn incomplete_batch_does_not_create_a_share() {
+    let (app, state, _tmp) = test_server();
+    let token = register(&app, "batch").await;
+    let item = create_item(&app, &token, "mac", file_item(4)).await;
+    let existing = share(&app, &token, &item.id, json!({})).await;
+    let mut row = state.db.get_share_link(&existing.code).unwrap().unwrap();
+    row.code = "newBatchCode".into();
+    let result = state.db.create_share_link(&row, &[item.id, "missing-item".into()]);
+    assert!(result.is_err());
+    assert!(state.db.get_share_link(&row.code).unwrap().is_none());
+}
+
+#[tokio::test]
+async fn expired_items_are_no_longer_shared_or_downloadable() {
+    let (app, state, tmp) = test_server();
+    let token = register(&app, "expiry").await;
+    let item = create_item(&app, &token, "mac", file_item(4)).await;
+    upload_local(&app, &token, &item.id, b"data").await;
+    let share = share(&app, &token, &item.id, json!({})).await;
+    let base = format!("/api/s/{}", share.code);
+    let download = format!("{base}/download");
+    assert_eq!(request(&app, "GET", &download, None, &[], None).await.0, StatusCode::OK);
+
+    // Past its TTL, before the cleanup task has run.
+    let past = (chrono::Utc::now() - chrono::Duration::minutes(1)).to_rfc3339();
+    rusqlite::Connection::open(tmp.path().join("test.db"))
+        .unwrap()
+        .execute("UPDATE drawer_items SET expires_at = ?1", [past])
+        .unwrap();
+
+    let (status, listed): (_, Vec<DrawerItem>) =
+        json(&app, "GET", "/api/drawer/items", Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(listed.is_empty());
+    assert_eq!(state.db.list_all_drawer_items(&item.user_id).unwrap().len(), 1);
+    assert_eq!(
+        request(&app, "POST", &format!("/api/drawer/items/{}/share", item.id), Some(&token), &[], Some(json!({}))).await.0,
+        StatusCode::NOT_FOUND
+    );
+    for uri in [format!("{base}/meta"), download] {
+        assert_eq!(request(&app, "GET", &uri, None, &[], None).await.0, StatusCode::NOT_FOUND, "{uri}");
+    }
+    for uri in [
+        format!("/api/drawer/items/{}/download-plan?requester_device_id=mac", item.id),
+        format!("/api/drawer/items/{}/download", item.id),
+    ] {
+        assert_eq!(
+            request(&app, "GET", &uri, Some(&token), &[], None).await.0,
+            StatusCode::NOT_FOUND,
+            "{uri}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn shared_text_downloads_cannot_run_as_pages() {
+    let (app, _state, _tmp) = test_server();
+    let token = register(&app, "text-share").await;
+    let item = create_item(
+        &app,
+        &token,
+        "mac",
+        json!({"kind": "text", "name": "note", "size": 22, "transfer_mode": "cloud_cached",
+            "text_content": "<script>alert(1)</script>"}),
+    )
+    .await;
+    let share = share(&app, &token, &item.id, json!({})).await;
+    let (status, headers, body) =
+        request(&app, "GET", &format!("/api/s/{}/download", share.code), None, &[], None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, b"<script>alert(1)</script>");
+    assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+    assert_eq!(headers[header::CONTENT_SECURITY_POLICY], "sandbox");
+}
+
+#[tokio::test]
+async fn passcodes_stay_out_of_download_urls() {
+    let (app, _state, _tmp) = test_server();
+    let token = register(&app, "ticket").await;
+    let item = create_item(&app, &token, "mac", file_item(6)).await;
+    upload_local(&app, &token, &item.id, b"secret").await;
+    let share = share(&app, &token, &item.id, json!({"passcode": "提取 1"})).await;
+    let base = format!("/api/s/{}", share.code);
+
+    // Metadata unlocks with the percent-encoded header.
+    let (status, headers, meta) = request(
+        &app,
+        "GET",
+        &format!("{base}/meta"),
+        None,
+        &[("x-share-passcode", "%E6%8F%90%E5%8F%96%201")],
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::CACHE_CONTROL], "private, no-store");
+    let meta: Value = serde_json::from_slice(&meta).unwrap();
+    assert_eq!(meta["locked"], false);
+    assert_eq!(meta["items"][0]["id"], item.id);
+
+    let ticket_path = format!("{base}/ticket");
+    let (status, _, _) =
+        request(&app, "POST", &ticket_path, None, &[], Some(json!({"passcode": "wrong"}))).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, grant): (_, Value) =
+        json(&app, "POST", &ticket_path, None, Some(json!({"passcode": "提取 1"}))).await;
+    assert_eq!(status, StatusCode::OK);
+    let ticket = grant["ticket"].as_str().unwrap();
+
+    let (status, _, body) =
+        request(&app, "GET", &format!("{base}/download?ticket={ticket}"), None, &[], None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, b"secret");
+    for bad in ["", "1.AAAA", "99999999999.forged"] {
+        let (status, _, _) =
+            request(&app, "GET", &format!("{base}/download?ticket={bad}"), None, &[], None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{bad}");
+    }
 }
 
 #[tokio::test]

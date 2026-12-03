@@ -83,7 +83,7 @@ DropDrawer 将**控制面**与**数据面**解耦：
 - **存储后端**：`GET /api/storage/backends`、`POST /api/storage/backends`、`DELETE /api/storage/backends/{id}`、`POST /api/storage/backends/{id}/health`、`POST /api/storage/google/oauth/start`、`GET /api/storage/google/oauth/callback`
 - **公网外链分享**：
   - 管理接口：`POST /api/drawer/items/{id}/share`（单文件）、`POST /api/shares`（多选打包）、`GET /api/shares`、`DELETE /api/shares/{code}`
-  - 公开访问：`GET /s/{code}`（内置响应式下载页，支持单文件与多文件打包）、`GET /api/s/{code}/meta`、`GET /api/s/{code}/download?item_id=&passcode=`
+  - 公开访问：`GET /s/{code}` 提供浏览器分享页。有提取码时，页面在 `GET /api/s/{code}/meta` 的 `X-Share-Passcode` 请求头中传入百分号编码的提取码。云端下载前通过 `POST /api/s/{code}/ticket` 在 JSON 请求体中提交提取码，随后访问 `GET /api/s/{code}/download?item_id=…&ticket=…`。票据仅对该外链有效，10 分钟后过期；下载仍受撤销、有效期和下载次数限制。
   - 局域网直传：浏览器先通过 `POST /api/s/{code}/peer` 协商 WebRTC DataChannel。服务端经鉴权 WebSocket 通知在线的文件来源，发送端只公布私网地址，文件数据通过加密 DataChannel 直传。
   - 下载授权：连接后调用 `POST /api/s/{code}/peer/{session}/claim` 消耗一次下载额度并领取文件专用令牌。直连失败时，有云端副本可回退到 HTTP 下载。同一次直连中断后的云端回退可复用一次额度。纯 P2P 文件可以直接建链接，无需先上传。
 
