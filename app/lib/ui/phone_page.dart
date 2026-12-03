@@ -25,8 +25,10 @@ class PhoneTypeScaler extends TextScaler {
   double ramp(double size) {
     final shift = material ? 1.0 : 0.0;
     if (size < 10) return 11 - shift;
-    if (size < 11.75) return 13 - shift; // descriptions, section labels
-    if (size < 12.75) return 16 - shift; // row titles, field text
+    // Interpolate half sizes between the caption, title and body anchors.
+    if (size <= 11) return 13 - shift;
+    if (size < 12) return 13 - shift + (size - 11) * 3;
+    if (size < 13) return 16 - shift + (size - 12);
     if (size < 13.5) return 17 - shift; // emphasized rows, button labels
     final grown = size * (material ? 1.05 : 1.1);
     return grown < 17 - shift ? 17 - shift : grown;
@@ -47,6 +49,22 @@ class PhoneTypeScaler extends TextScaler {
 
   @override
   int get hashCode => Object.hash(system, material);
+}
+
+/// Keep a single readable column on tablets and in landscape.
+class PhoneContent extends StatelessWidget {
+  const PhoneContent({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.topCenter,
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 720),
+      child: SizedBox.expand(child: child),
+    ),
+  );
 }
 
 /// Applies [PhoneTypeScaler] to [child], keeping the system text size.
@@ -413,7 +431,7 @@ class PhonePage extends StatelessWidget {
         Expanded(
           child: SafeArea(
             top: false,
-            child: PhoneTypeScale(child: body),
+            child: PhoneContent(child: PhoneTypeScale(child: body)),
           ),
         ),
       ],
@@ -1433,40 +1451,37 @@ class PhoneFieldRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final size = usesMaterialChrome(context) ? 16.0 : 17.0;
-    return ConstrainedBox(
-      constraints: BoxConstraints(minHeight: usesMaterialChrome(context) ? 56 : 44),
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(16, 0, trailing == null ? 16 : 4, 0),
-        child: Row(
-          children: [
-            if (label != null)
-              SizedBox(
-                width: 96,
-                child: Text(
-                  label!,
-                  style: TextStyle(fontSize: size, color: MacPalette.textPrimary),
-                ),
-              ),
-            Expanded(
-              child: TextField(
-                controller: controller,
-                obscureText: obscureText,
-                keyboardType: keyboardType,
-                onSubmitted: onSubmitted,
-                style: TextStyle(fontSize: size, color: MacPalette.textPrimary),
-                cursorColor: MacPalette.accent,
-                decoration: InputDecoration.collapsed(
-                  hintText: placeholder,
-                  hintStyle: TextStyle(
-                    fontSize: size,
-                    color: MacPalette.textTertiary,
-                  ),
-                ),
-              ),
+    final field = Row(
+      children: [
+        Expanded(
+          child: TextField(
+            controller: controller,
+            obscureText: obscureText,
+            keyboardType: keyboardType,
+            onSubmitted: onSubmitted,
+            style: TextStyle(fontSize: size, color: MacPalette.textPrimary),
+            cursorColor: MacPalette.accent,
+            decoration: InputDecoration.collapsed(
+              hintText: placeholder,
+              hintStyle: TextStyle(fontSize: size, color: MacPalette.textTertiary),
             ),
-            ?trailing,
-          ],
+          ),
         ),
+        ?trailing,
+      ],
+    );
+    return Container(
+      alignment: AlignmentDirectional.centerStart,
+      constraints: BoxConstraints(minHeight: usesMaterialChrome(context) ? 56 : 44),
+      padding: EdgeInsets.fromLTRB(16, 8, trailing == null ? 16 : 4, 8),
+      child: label == null ? field : Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label!, style: TextStyle(fontSize: 13, color: MacPalette.textSecondary)),
+          const SizedBox(height: 4),
+          field,
+        ],
       ),
     );
   }

@@ -220,15 +220,10 @@ class _ShareViewState extends State<ShareView> {
               ),
               const SizedBox(height: 8),
               if (c.shareLinks.isEmpty)
-                Container(
+                GroupPanel(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 14,
                     vertical: 20,
-                  ),
-                  decoration: BoxDecoration(
-                    color: MacPalette.group(0.2),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: MacPalette.hairline, width: 0.7),
                   ),
                   child: Text(
                     l10n.noShareLinksYetNclickAn,
@@ -546,13 +541,8 @@ class _ShareViewState extends State<ShareView> {
     final pendingUploadCount = c.browserShareEnabled ? 0 : filesWithoutCloud;
     final primary = items.first;
 
-    return Container(
+    return GroupPanel(
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: MacPalette.group(0.24),
-        borderRadius: BorderRadius.circular(11),
-        border: Border.all(color: MacPalette.hairline, width: 0.7),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

@@ -520,9 +520,44 @@ class UiDensity extends InheritedWidget {
   bool updateShouldNotify(UiDensity oldWidget) => oldWidget.touch != touch;
 }
 
-/// Compact 26x26 macOS toolbar/action icon button with subtle hover plate.
-/// Under a touch [UiDensity] it grows to at least 40x40 and shows a pressed state.
-class MacIconButton extends StatefulWidget {
+/// Shared treatment for settings, forms and detail cards.
+class GroupPanel extends StatelessWidget {
+  const GroupPanel({super.key, required this.child, this.padding, this.margin});
+
+  final Widget child;
+  final EdgeInsetsGeometry? padding;
+  final EdgeInsetsGeometry? margin;
+
+  static double stroke(BuildContext context) =>
+      (1 / MediaQuery.devicePixelRatioOf(context)).clamp(0.5, 1.0);
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: padding,
+    margin: margin,
+    decoration: BoxDecoration(
+      color: MacPalette.group(0.22),
+      borderRadius: BorderRadius.circular(11),
+      border: Border.all(color: MacPalette.hairline, width: stroke(context)),
+    ),
+    child: child,
+  );
+}
+
+class GroupDivider extends StatelessWidget {
+  const GroupDivider({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final width = GroupPanel.stroke(context);
+    return Divider(height: width, thickness: width, indent: 12);
+  }
+}
+
+const controlTransition = Duration(milliseconds: 140);
+
+/// Compact desktop toolbar action with platform-sized touch targets.
+class MacIconButton extends StatelessWidget {
   final IconData icon;
   final String tooltip;
   final VoidCallback? onPressed;
@@ -543,63 +578,45 @@ class MacIconButton extends StatefulWidget {
   });
 
   @override
-  State<MacIconButton> createState() => _MacIconButtonState();
-}
-
-class _MacIconButtonState extends State<MacIconButton> {
-  bool _hovered = false;
-  bool _pressed = false;
-
-  void _setPressed(bool value) {
-    if (_pressed != value) setState(() => _pressed = value);
-  }
-
-  @override
   Widget build(BuildContext context) {
     final touch = UiDensity.isTouch(context);
-    final boxSize = touch ? (widget.boxSize < 40 ? 40.0 : widget.boxSize) : widget.boxSize;
-    final iconSize = touch && widget.size < 17 ? widget.size + 2.5 : widget.size;
-    final bg = widget.active
-        ? MacPalette.fill(0.16)
-        : (_pressed
-            ? MacPalette.fill(0.14)
-            : (_hovered ? MacPalette.fill(0.10) : Colors.transparent));
-    final fg = widget.color ??
-        (widget.active
-            ? MacPalette.textPrimary
-            : (_hovered ? MacPalette.textPrimary : MacPalette.textSecondary));
-
+    final minimum = _isAndroid(context) ? 48.0 : 44.0;
+    final extent = touch && boxSize < minimum ? minimum : boxSize;
+    final radius = BorderRadius.circular(extent > 30 ? 10 : 6);
+    final foreground = color ?? (active ? MacPalette.textPrimary : MacPalette.textSecondary);
+    final action = onPressed;
     return Tooltip(
-      message: widget.tooltip,
+      message: tooltip,
+      excludeFromSemantics: true,
       waitDuration: const Duration(milliseconds: 500),
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        cursor: widget.onPressed != null
-            ? SystemMouseCursors.click
-            : SystemMouseCursors.basic,
-        child: GestureDetector(
-          onTap: widget.onPressed == null
-              ? null
-              : () {
-                  if (touch) HapticFeedback.selectionClick();
-                  widget.onPressed!();
-                },
-          onTapDown: touch && widget.onPressed != null ? (_) => _setPressed(true) : null,
-          onTapUp: touch ? (_) => _setPressed(false) : null,
-          onTapCancel: touch ? () => _setPressed(false) : null,
-          behavior: HitTestBehavior.opaque,
-          child: AnimatedContainer(
-            duration: Duration(milliseconds: _pressed ? 60 : 120),
-            width: boxSize,
-            height: boxSize,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: bg,
-              borderRadius: BorderRadius.circular(boxSize > 30 ? 10 : 6),
-            ),
-            child: Icon(widget.icon, size: iconSize, color: fg),
+      child: SizedBox.square(
+        dimension: extent,
+        child: IconButton(
+          icon: Icon(
+            icon,
+            semanticLabel: tooltip,
+            size: touch && size < 17 ? size + 2.5 : size,
           ),
+          style: IconButton.styleFrom(
+            padding: EdgeInsets.zero,
+            minimumSize: Size.zero,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            foregroundColor: foreground,
+            disabledForegroundColor: MacPalette.textTertiary,
+            backgroundColor: active ? MacPalette.fill(0.16) : Colors.transparent,
+            hoverColor: MacPalette.fill(0.10),
+            highlightColor: MacPalette.fill(0.16),
+            shape: RoundedRectangleBorder(borderRadius: radius),
+          ).copyWith(
+            side: WidgetStateProperty.resolveWith((states) =>
+                states.contains(WidgetState.focused)
+                    ? BorderSide(color: MacPalette.accent, width: 1.5)
+                    : BorderSide.none),
+          ),
+          onPressed: action == null ? null : () {
+            if (touch) HapticFeedback.selectionClick();
+            action();
+          },
         ),
       ),
     );
@@ -641,7 +658,7 @@ class MacSegmentedControl<T> extends StatelessWidget {
               },
               behavior: HitTestBehavior.opaque,
               child: AnimatedContainer(
-                duration: const Duration(milliseconds: 150),
+                duration: controlTransition,
                 curve: Curves.easeOutCubic,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(

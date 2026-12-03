@@ -726,17 +726,12 @@ class _StorageSettingsViewState extends State<StorageSettingsView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Container(
-          decoration: BoxDecoration(
-            color: MacPalette.group(0.22),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: MacPalette.hairline, width: 0.7),
-          ),
+        GroupPanel(
           child: Column(
             children: [
               for (var i = 0; i < list.length; i++) ...[
                 if (i > 0)
-                  const Divider(height: 0.5, thickness: 0.5, indent: 12),
+                  const GroupDivider(),
                 Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 12,
@@ -1004,17 +999,12 @@ class _StorageSettingsViewState extends State<StorageSettingsView> {
             style: TextStyle(fontSize: 12, color: MacPalette.textSecondary),
           ),
           const SizedBox(height: 8),
-          Container(
-            decoration: BoxDecoration(
-              color: MacPalette.group(0.24),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: MacPalette.hairline, width: 0.7),
-            ),
+          GroupPanel(
             child: Column(
               children: [
                 for (final (index, field) in fields.indexed) ...[
                   if (index > 0)
-                    const Divider(height: 0.5, thickness: 0.5, indent: 12),
+                    const GroupDivider(),
                   field,
                 ],
               ],
@@ -1076,7 +1066,7 @@ class _StorageSettingsViewState extends State<StorageSettingsView> {
               child: MouseRegion(
                 cursor: SystemMouseCursors.click,
                 child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 120),
+                  duration: controlTransition,
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                   decoration: BoxDecoration(
                     color: selected
@@ -1106,17 +1096,12 @@ class _StorageSettingsViewState extends State<StorageSettingsView> {
           }).toList(),
         ),
         const SizedBox(height: 10),
-        Container(
-          decoration: BoxDecoration(
-            color: MacPalette.group(0.24),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: MacPalette.hairline, width: 0.7),
-          ),
+        GroupPanel(
           child: Column(
             children: [
               for (final (index, field) in _fields().indexed) ...[
                 if (index > 0)
-                  const Divider(height: 0.5, thickness: 0.5, indent: 12),
+                  const GroupDivider(),
                 MacFormField(
                   controller: field.controller,
                   label: field.label,
@@ -1125,7 +1110,7 @@ class _StorageSettingsViewState extends State<StorageSettingsView> {
                 ),
               ],
               if (_selectedKind == 'local') ...[
-                const Divider(height: 0.5, thickness: 0.5, indent: 12),
+                const GroupDivider(),
                 Padding(
                   padding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   child: Text(

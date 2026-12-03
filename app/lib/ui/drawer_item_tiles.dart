@@ -80,7 +80,7 @@ class _DrawerItemTileState extends State<_DrawerItemTile> {
         onLongPress: widget.onLongPress,
         behavior: HitTestBehavior.opaque,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 120),
+          duration: controlTransition,
           padding: EdgeInsets.symmetric(
             horizontal: isMobile ? 12 : 10,
             vertical: isMobile ? 11 : 9,
@@ -330,53 +330,10 @@ Widget _transferSection(
           ),
         ),
         const SizedBox(height: 3),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Flexible(
-              child: Text(
-              switch (progress.channel) {
-                'preparing' => l10n.preparingDownload,
-                'upload' => progress.uploadLabel,
-                'p2p_connecting' => l10n.connectingOverP2p,
-                'p2p_replica' => l10n.p2pLanCopy,
-                'p2p_direct' => l10n.p2pDirectConnection,
-                'p2p_relay' => l10n.p2pEncryptedRelay,
-                _ => l10n.cloudDownload,
-              },
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: isMobile ? 12 : 10,
-                color: MacPalette.textTertiary,
-              ),
-            ),
-            ),
-            const SizedBox(width: 8),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (progress.progressText case final text?)
-                  Text(
-                    text,
-                    style: TextStyle(
-                      fontSize: isMobile ? 12 : 10,
-                      color: MacPalette.textSecondary,
-                    ),
-                  ),
-                const SizedBox(width: 6),
-                CupertinoButton(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  minimumSize: const Size(0, 24),
-                  onPressed: c.isCancelling(item.id) ? null : () => c.cancelTransfer(item.id),
-                  child: Text(
-                    c.isCancelling(item.id) ? l10n.canceling : (progress.channel == 'upload' ? l10n.cancelUpload : l10n.cancelDownload),
-                    style: TextStyle(fontSize: isMobile ? 12 : 10, color: MacPalette.red),
-                  ),
-                ),
-              ],
-            ),
-          ],
+        TransferStatusRow(
+          progress: progress,
+          fontSize: isMobile ? 12 : 11,
+          onCancel: c.isCancelling(item.id) ? null : () => c.cancelTransfer(item.id),
         ),
       ],
       for (final entry in c.outgoingTransfers.entries.where((e) => e.value.itemId == item.id))
@@ -386,14 +343,14 @@ Widget _transferSection(
               child: Text(
                 l10n.sendingToProgress(c.recipientName(entry.value.sendingTo!), (entry.value.fraction * 100).floor()),
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: isMobile ? 12 : 10, color: MacPalette.textSecondary),
+                style: TextStyle(fontSize: isMobile ? 12 : 11, color: MacPalette.textSecondary),
               ),
             ),
             CupertinoButton(
               minimumSize: const Size(0, 24),
               padding: const EdgeInsets.symmetric(horizontal: 4),
               onPressed: c.isCancellingSend(entry.key) ? null : () => c.cancelOutgoingTransfer(entry.key),
-              child: Text(c.isCancellingSend(entry.key) ? l10n.canceling : l10n.cancelSending, style: TextStyle(fontSize: isMobile ? 12 : 10, color: MacPalette.red)),
+              child: Text(c.isCancellingSend(entry.key) ? l10n.canceling : l10n.cancelSending, style: TextStyle(fontSize: isMobile ? 12 : 11, color: MacPalette.red)),
             ),
           ],
         ),
@@ -405,7 +362,7 @@ Widget _transferSection(
               child: Text(
                 l10n.transferFailedError(progress.error ?? ''),
                 style: TextStyle(
-                  fontSize: isMobile ? 12 : 10,
+                  fontSize: isMobile ? 12 : 11,
                   color: MacPalette.red,
                 ),
                 maxLines: 1,

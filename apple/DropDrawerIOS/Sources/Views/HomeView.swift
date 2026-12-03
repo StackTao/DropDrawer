@@ -711,6 +711,7 @@ struct HomeItemRow: View {
                     .foregroundStyle(Color.accentColor)
             }
             .buttonStyle(.borderless)
+            .accessibilityLabel(String(localized: "复制文本"))
         } else if let local = store.localFileURL(for: item.id) {
             ShareLink(item: local) {
                 Image(systemName: "square.and.arrow.up")
@@ -718,6 +719,7 @@ struct HomeItemRow: View {
                     .foregroundStyle(Color.accentColor)
             }
             .buttonStyle(.borderless)
+            .accessibilityLabel(String(localized: "分享或用其他 App 打开"))
         } else {
             Button {
                 Task { await store.downloadItem(item) }
@@ -727,6 +729,7 @@ struct HomeItemRow: View {
                     .foregroundStyle(Color.accentColor)
             }
             .buttonStyle(.borderless)
+            .accessibilityLabel(String(localized: "下载"))
         }
     }
 

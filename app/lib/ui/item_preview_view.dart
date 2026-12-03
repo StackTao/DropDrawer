@@ -9,6 +9,7 @@ import '../models/models.dart';
 import '../state/drawer_controller.dart';
 import 'phone_page.dart';
 import 'theme.dart';
+import 'transfer_status_row.dart';
 import '../l10n/l10n.dart';
 
 /// Full-width macOS in-drawer quick preview for text notes, images, and files.
@@ -165,7 +166,7 @@ class ItemPreviewView extends StatelessWidget {
               else
                 _buildFileHero(),
               const SizedBox(height: 12),
-              _buildMetaCard(hasLocalFile ? localPath : null),
+              _buildMetaCard(context, hasLocalFile ? localPath : null),
               ListenableBuilder(
                 listenable: c.transferTicksFor(item.id),
                 builder: (context, _) => _buildTransferStatus(c),
@@ -488,13 +489,8 @@ class ItemPreviewView extends StatelessWidget {
   }
 
   Widget _buildFileHero() {
-    return Container(
+    return GroupPanel(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 18),
-      decoration: BoxDecoration(
-        color: MacPalette.group(0.24),
-        borderRadius: BorderRadius.circular(11),
-        border: Border.all(color: MacPalette.hairline, width: 0.7),
-      ),
       child: Column(
         children: [
           Container(
@@ -526,7 +522,7 @@ class ItemPreviewView extends StatelessWidget {
     );
   }
 
-  Widget _buildMetaCard(String? localPath) {
+  Widget _buildMetaCard(BuildContext context, String? localPath) {
     final rows = <(String, String)>[
       if (item.kind == 'file') (l10n.fileName, item.name),
       (l10n.size, formatBytes(item.size)),
@@ -545,44 +541,36 @@ class ItemPreviewView extends StatelessWidget {
       if (localPath != null) (l10n.localPath, localPath),
     ];
 
-    return Container(
-      decoration: BoxDecoration(
-        color: MacPalette.group(0.2),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: MacPalette.hairline, width: 0.7),
-      ),
-      child: Column(
+    return GroupPanel(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Table(
+        columnWidths: const {
+          0: MinColumnWidth(IntrinsicColumnWidth(), FractionColumnWidth(0.45)),
+        },
+        border: TableBorder(
+          horizontalInside: BorderSide(
+            color: MacPalette.hairline,
+            width: GroupPanel.stroke(context),
+          ),
+        ),
         children: [
-          for (var i = 0; i < rows.length; i++) ...[
-            if (i > 0) const Divider(height: 0.5, thickness: 0.5, indent: 12),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(
-                    width: 64,
-                    child: Text(
-                      rows[i].$1,
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: MacPalette.textTertiary,
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: SelectableText(
-                      rows[i].$2,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: MacPalette.textSecondary,
-                      ),
-                    ),
-                  ),
-                ],
+          for (final (label, value) in rows)
+            TableRow(children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(0, 8, 12, 8),
+                child: Text(label, style: TextStyle(
+                  fontSize: 11,
+                  color: MacPalette.textSecondary,
+                )),
               ),
-            ),
-          ],
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: SelectableText(value, style: TextStyle(
+                  fontSize: 12,
+                  color: MacPalette.textPrimary,
+                )),
+              ),
+            ]),
         ],
       ),
     );
@@ -596,14 +584,9 @@ class ItemPreviewView extends StatelessWidget {
         .toList();
     if (!isTransferring && outgoing.isEmpty) return const SizedBox.shrink();
 
-    return Container(
+    return GroupPanel(
       margin: const EdgeInsets.only(top: 12),
       padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: MacPalette.group(0.22),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: MacPalette.hairline, width: 0.7),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -620,48 +603,10 @@ class ItemPreviewView extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 6),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  switch (progress.channel) {
-                    'preparing' => l10n.preparingDownload,
-                    'upload' => progress.uploadLabel,
-                    'p2p_connecting' => l10n.connectingOverP2p,
-                    'p2p_replica' => l10n.p2pLanCopy,
-                    'p2p_direct' => l10n.p2pDirectConnection,
-                    'p2p_relay' => l10n.p2pEncryptedRelay,
-                    _ => l10n.cloudDownload,
-                  },
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: MacPalette.textSecondary,
-                  ),
-                ),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (progress.progressText case final text?)
-                      Text(
-                        text,
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: MacPalette.textPrimary,
-                        ),
-                      ),
-                    const SizedBox(width: 8),
-                    CupertinoButton(
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      minimumSize: const Size(0, 24),
-                      onPressed: c.isCancelling(item.id) ? null : () => c.cancelTransfer(item.id),
-                      child: Text(
-                        c.isCancelling(item.id) ? l10n.canceling : (progress.channel == 'upload' ? l10n.cancelUpload : l10n.cancelDownload),
-                        style: TextStyle(fontSize: 11, color: MacPalette.red),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+            TransferStatusRow(
+              progress: progress,
+              fontSize: 11,
+              onCancel: c.isCancelling(item.id) ? null : () => c.cancelTransfer(item.id),
             ),
           ],
           for (final entry in outgoing)

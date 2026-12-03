@@ -327,13 +327,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     const SizedBox(height: 24),
                     // Grouped form
-                    Container(
-                      decoration: BoxDecoration(
-                        color: MacPalette.group(0.24),
-                        borderRadius: BorderRadius.circular(10),
-                        border:
-                            Border.all(color: MacPalette.hairline, width: 0.8),
-                      ),
+                    GroupPanel(
                       child: Column(
                         children: [
                           MacFormField(

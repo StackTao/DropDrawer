@@ -537,7 +537,7 @@ extension _DesktopLayout on _DrawerScreenState {
             child: MouseRegion(
               cursor: SystemMouseCursors.click,
               child: AnimatedContainer(
-                duration: const Duration(milliseconds: 140),
+                duration: controlTransition,
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
                 decoration: BoxDecoration(
                   color: _isDragHovering
@@ -563,7 +563,7 @@ extension _DesktopLayout on _DrawerScreenState {
                 child: Row(
                   children: [
                     AnimatedContainer(
-                      duration: const Duration(milliseconds: 140),
+                      duration: controlTransition,
                       width: 32,
                       height: 32,
                       decoration: BoxDecoration(
@@ -724,30 +724,21 @@ extension _DesktopLayout on _DrawerScreenState {
         ),
       );
     }
-    return GestureDetector(
-      onTap: enabled ? onTap : null,
-      behavior: HitTestBehavior.opaque,
-      child: MouseRegion(
-        cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 13.5, color: effectiveColor),
-              const SizedBox(width: 4),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w500,
-                  color: effectiveColor,
-                ),
-              ),
-            ],
-          ),
+    return TextButton.icon(
+      onPressed: enabled ? onTap : null,
+      style: TextButton.styleFrom(
+        minimumSize: const Size(0, 32),
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        foregroundColor: effectiveColor,
+        disabledForegroundColor: MacPalette.textTertiary,
+        textStyle: Theme.of(context).textTheme.labelMedium?.copyWith(
+          fontSize: 11,
+          fontWeight: FontWeight.w500,
         ),
       ),
+      icon: Icon(icon, size: 13.5),
+      label: Text(label),
     );
   }
 
@@ -869,13 +860,8 @@ extension _DesktopLayout on _DrawerScreenState {
       body: ListView(
             padding: const EdgeInsets.all(14),
             children: [
-              Container(
+              GroupPanel(
                 padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: MacPalette.group(0.22),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: MacPalette.hairline, width: 0.7),
-                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -932,17 +918,11 @@ extension _DesktopLayout on _DrawerScreenState {
   }
 
   Widget _buildDeviceRows(List<DeviceInfo> devices, String? localDeviceId) =>
-      Container(
-        decoration: BoxDecoration(
-          color: MacPalette.group(0.22),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: MacPalette.hairline, width: 0.7),
-        ),
+      GroupPanel(
         child: Column(
           children: [
             for (final (i, device) in devices.indexed) ...[
-              if (i > 0)
-                const Divider(height: 0.5, thickness: 0.5, indent: 12),
+              if (i > 0) const GroupDivider(),
               Padding(
                 padding: const EdgeInsets.symmetric(
                     horizontal: 12, vertical: 10),

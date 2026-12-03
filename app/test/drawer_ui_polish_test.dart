@@ -6,6 +6,7 @@ import 'package:dropdrawer_app/models/models.dart';
 import 'package:dropdrawer_app/services/drawer_window_service.dart';
 import 'package:dropdrawer_app/state/drawer_controller.dart';
 import 'package:dropdrawer_app/ui/drawer_screen.dart';
+import 'package:dropdrawer_app/ui/item_preview_view.dart';
 import 'package:dropdrawer_app/ui/phone_page.dart';
 import 'package:dropdrawer_app/ui/preferences_view.dart';
 import 'package:dropdrawer_app/ui/storage_settings_view.dart';
@@ -196,18 +197,18 @@ void main() {
         expect(tester.takeException(), isNull);
         // Adding sits behind "+" (iOS) or the floating button (Android); the
         // desktop footer is gone.
-        expect(find.byTooltip('添加'), findsOneWidget);
+        expect(find.byTooltip(l10n.add), findsOneWidget);
         expect(find.textContaining('iroh P2P'), findsNothing);
         // Meta leads with origin and time; text items preview their content.
-        expect(find.textContaining('来自 Studio MacBook Pro'), findsWidgets);
-        expect(find.textContaining('5 分钟前'), findsWidgets);
+        expect(find.textContaining(l10n.fromDevice('Studio MacBook Pro')), findsWidgets);
+        expect(find.textContaining(l10n.minutesAgo(5)), findsWidgets);
         expect(find.textContaining('第二行'), findsOneWidget);
-        expect(find.textContaining('来源离线'), findsOneWidget);
+        expect(find.textContaining(l10n.sourceOffline), findsOneWidget);
         ctrl.pendingDrops.add(PendingDrop(id: 'p1', name: 'Big video.mov'));
         ctrl.notifyListeners();
         await tester.pump();
         expect(find.text('Big video.mov'), findsOneWidget);
-        expect(find.text('正在加入抽屉…'), findsOneWidget);
+        expect(find.text(l10n.addingToTheDrawer), findsOneWidget);
         expect(tester.takeException(), isNull);
       });
     }
@@ -217,8 +218,8 @@ void main() {
       await tester.longPress(find.text(_item('a').name));
       await tester.pump();
       // The large app bar becomes a selection bar.
-      expect(find.text('已选 1 项'), findsWidgets);
-      expect(find.text('移出(1)'), findsOneWidget);
+      expect(find.text(l10n.selectedCount(1)), findsWidgets);
+      expect(find.text(l10n.removeCount(1)), findsOneWidget);
     });
 
     testWidgets('swipe to remove asks for confirmation before deleting', (tester) async {
@@ -230,16 +231,16 @@ void main() {
 
       await tester.drag(tileA, const Offset(-500, 0));
       await tester.pumpAndSettle();
-      expect(find.text('移出此项？'), findsOneWidget);
-      await tester.tap(find.text('取消'));
+      expect(find.text(l10n.removeItemTitle), findsOneWidget);
+      await tester.tap(find.text(l10n.cancel));
       await tester.pumpAndSettle();
       expect(tileA, findsOneWidget);
       expect(ctrl.deleted, isEmpty);
 
       await tester.drag(tileA, const Offset(-500, 0));
       await tester.pumpAndSettle();
-      expect(find.text('移出此项？'), findsOneWidget);
-      await tester.tap(find.text('移出'));
+      expect(find.text(l10n.removeItemTitle), findsOneWidget);
+      await tester.tap(find.text(l10n.remove));
       await tester.pumpAndSettle();
       await tester.pump(const Duration(milliseconds: 50));
       expect(ctrl.deleted, ['a']);
@@ -248,20 +249,20 @@ void main() {
 
     testWidgets('each status message is shown once as a toast', (tester) async {
       final ctrl = await _pumpPhone(tester, items: [_item('a', cloud: true)]);
-      ctrl.setBanner('已复制到剪贴板');
+      ctrl.setBanner(l10n.copiedToClipboard);
       await tester.pump();
       await tester.pump();
-      expect(find.text('已复制到剪贴板'), findsOneWidget);
+      expect(find.text(l10n.copiedToClipboard), findsOneWidget);
       // Let the entrance finish, then outlast the display duration.
       await tester.pumpAndSettle();
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
-      expect(find.text('已复制到剪贴板'), findsNothing);
+      expect(find.text(l10n.copiedToClipboard), findsNothing);
       // The same text again is a new message and shows again.
-      ctrl.setBanner('已复制到剪贴板');
+      ctrl.setBanner(l10n.copiedToClipboard);
       await tester.pump();
       await tester.pump();
-      expect(find.text('已复制到剪贴板'), findsOneWidget);
+      expect(find.text(l10n.copiedToClipboard), findsOneWidget);
     });
 
     testWidgets('thumbnails are decoded once and reused across rebuilds', (tester) async {
@@ -310,14 +311,14 @@ void main() {
       );
       await tester.pump();
       expect(tester.takeException(), isNull);
-      expect(find.text('新文件传输策略'), findsOneWidget);
+      expect(find.text(l10n.transferPolicyForNewFiles), findsOneWidget);
       // Each choice opens its own list (a dialog on Android).
-      await tester.tap(find.text('新文件传输策略'));
+      await tester.tap(find.text(l10n.transferPolicyForNewFiles));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('纯 P2P'));
+      await tester.tap(find.text(l10n.p2pOnly));
       await tester.pumpAndSettle();
       expect(ctrl.defaultDropPolicy, 'p2p_only');
-      expect(find.text('纯 P2P'), findsOneWidget); // the row's value
+      expect(find.text(l10n.p2pOnly), findsOneWidget); // the row's value
     });
 
     testWidgets('retention choices respect the administrator maximum', (tester) async {
@@ -347,14 +348,14 @@ void main() {
       );
       await tester.pump();
       // The stored default follows server policy, even when there is a cap.
-      await tester.scrollUntilVisible(find.text('默认过期时间'), 200);
-      expect(find.text('跟随服务器'), findsOneWidget);
-      await tester.tap(find.text('默认过期时间'));
+      await tester.scrollUntilVisible(find.text(l10n.defaultExpiration), 200);
+      expect(find.text(l10n.serverDefault), findsOneWidget);
+      await tester.tap(find.text(l10n.defaultExpiration));
       await tester.pumpAndSettle();
-      expect(find.text('永不过期'), findsNothing);
-      expect(find.text('30 天'), findsNothing);
-      expect(find.text('24 小时'), findsOneWidget);
-      expect(find.text('3 天（上限）'), findsOneWidget);
+      expect(find.text(l10n.neverExpires), findsNothing);
+      expect(find.text(l10n.n30Days), findsNothing);
+      expect(find.text(l10n.n24Hours), findsOneWidget);
+      expect(find.text(l10n.valueAtCap(l10n.daysCount(3))), findsOneWidget);
     });
   });
 
@@ -420,16 +421,16 @@ void main() {
     ctrl.activeTransfers['upload'] = progress(awaiting: false);
     ctrl.notifyTransferProgress('upload');
     await tester.pump();
-    expect(find.text('正在发送文件'), findsOneWidget);
+    expect(find.text(l10n.sendingFile), findsOneWidget);
     expect(find.text('99% · 1.0 KB/s'), findsOneWidget);
 
     ctrl.activeTransfers['upload'] = progress(awaiting: true);
     ctrl.notifyTransferProgress('upload');
     await tester.pump();
-    expect(find.text('等待存储确认…'), findsOneWidget);
+    expect(find.text(l10n.waitingForStorageConfirmation), findsOneWidget);
     expect(find.text('100%'), findsNothing);
     expect(find.textContaining('KB/s'), findsNothing);
-    expect(find.text('取消上传'), findsOneWidget);
+    expect(find.text(l10n.cancelUpload).hitTestable(), findsOneWidget);
     expect(tester.widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator)).value, isNull);
   });
 
@@ -454,8 +455,8 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('incoming.zip'), findsOneWidget);
     // Desktop keeps its drop header and status footer.
-    expect(find.textContaining('拖入、选取或'), findsOneWidget);
-    expect(find.text('选文件'), findsNothing);
+    expect(find.textContaining(l10n.dropPickOrPaste(window.pasteShortcutLabel)), findsOneWidget);
+    expect(find.text(AppLocale.isChinese ? '选文件' : 'Choose file'), findsNothing);
   });
 
   testWidgets('Windows guide pill shows its whole label even with larger text', (tester) async {
@@ -478,9 +479,9 @@ void main() {
     );
     await tester.pump();
     expect(tester.takeException(), isNull);
-    final label = tester.widget<Text>(find.text('拖到这儿，放入跨端抽屉'));
+    final label = tester.widget<Text>(find.text(l10n.dragHereToDropIntoThe));
     expect(label.overflow, isNot(TextOverflow.ellipsis));
-    final labelBox = tester.getRect(find.text('拖到这儿，放入跨端抽屉'));
+    final labelBox = tester.getRect(find.text(l10n.dragHereToDropIntoThe));
     expect(labelBox.right, lessThanOrEqualTo(252));
   });
 
@@ -554,23 +555,23 @@ void main() {
       expect(tester.takeException(), isNull);
       // The search bar heads the page and holds the overflow menu; no large title.
       expect(find.byType(SearchBar), findsOneWidget);
-      expect(find.text('在 DropDrawer 中搜索'), findsOneWidget);
+      expect(find.text(l10n.searchDropdrawer), findsOneWidget);
       expect(
-        find.descendant(of: find.byType(SearchBar), matching: find.byTooltip('更多')),
+        find.descendant(of: find.byType(SearchBar), matching: find.byTooltip(l10n.more)),
         findsOneWidget,
       );
       expect(find.text('DropDrawer'), findsNothing);
-      expect(find.widgetWithText(ActionChip, '正在连接…'), findsOneWidget);
-      expect(find.text('1 项'), findsOneWidget);
+      expect(find.widgetWithText(ActionChip, l10n.connecting), findsOneWidget);
+      expect(find.text(l10n.itemsCount(1)), findsOneWidget);
 
       // Searching shows filter chips; the back arrow leaves search.
       await tester.tap(find.byType(SearchBar));
       await tester.pump();
-      expect(find.widgetWithText(FilterChip, '文本'), findsOneWidget);
-      await tester.tap(find.byTooltip('关闭搜索'));
+      expect(find.widgetWithText(FilterChip, l10n.text), findsOneWidget);
+      await tester.tap(find.byTooltip(l10n.closeSearch));
       await tester.pump();
       expect(find.byType(FilterChip), findsNothing);
-      expect(find.byTooltip('更多'), findsOneWidget);
+      expect(find.byTooltip(l10n.more), findsOneWidget);
     });
 
     testWidgets('Windows drawer, input and action text inherit Chinese UI fonts', (tester) async {
@@ -615,8 +616,8 @@ void main() {
 
   testWidgets('Android settings keeps its tap target across the first online snapshot', (tester) async {
     final ctrl = await _pumpPhone(tester);
-    final more = find.byTooltip('更多');
-    final preferences = find.text('偏好设置');
+    final more = find.byTooltip(l10n.more);
+    final preferences = find.text(l10n.preferences);
     await tester.tap(more);
     await tester.pumpAndSettle();
     final settingsPosition = tester.getCenter(preferences);
@@ -634,7 +635,7 @@ void main() {
     await tester.tap(more);
     await tester.pumpAndSettle();
     expect(tester.getCenter(preferences), settingsPosition);
-    final select = find.widgetWithText(PopupMenuItem<PhoneMenuEntry>, '选择');
+    final select = find.widgetWithText(PopupMenuItem<PhoneMenuEntry>, l10n.select);
     expect(tester.widget<PopupMenuItem<PhoneMenuEntry>>(select).enabled, isTrue);
 
     ctrl.items.clear();
@@ -653,26 +654,26 @@ void main() {
 
   testWidgets('Android back leaves settings and selection before the app', (tester) async {
     await _pumpPhone(tester, items: [_item('a', cloud: true)]);
-    await tester.tap(find.byTooltip('更多'));
+    await tester.tap(find.byTooltip(l10n.more));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('偏好设置'));
+    await tester.tap(find.text(l10n.preferences));
     await tester.pumpAndSettle();
-    expect(find.text('新文件传输策略'), findsOneWidget);
+    expect(find.text(l10n.transferPolicyForNewFiles), findsOneWidget);
     // A Material 3 top app bar with a back button.
-    expect(find.widgetWithText(AppBar, '偏好设置'), findsOneWidget);
+    expect(find.widgetWithText(AppBar, l10n.preferences), findsOneWidget);
     expect(find.byType(BackButton), findsOneWidget);
 
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    expect(find.text('新文件传输策略'), findsNothing);
-    expect(find.byTooltip('添加'), findsOneWidget);
+    expect(find.text(l10n.transferPolicyForNewFiles), findsNothing);
+    expect(find.byTooltip(l10n.add), findsOneWidget);
 
     await tester.longPress(find.text(_item('a').name));
     await tester.pump();
-    expect(find.text('已选 1 项'), findsWidgets);
+    expect(find.text(l10n.selectedCount(1)), findsWidgets);
     await tester.binding.handlePopRoute();
     await tester.pump();
-    expect(find.text('已选 1 项'), findsNothing);
+    expect(find.text(l10n.selectedCount(1)), findsNothing);
   });
 
   group('phone navigation', () {
@@ -683,29 +684,29 @@ void main() {
         platform: TargetPlatform.iOS,
       );
       expect(find.byType(CupertinoSliverNavigationBar), findsOneWidget);
-      expect(find.textContaining('正在连接'), findsOneWidget);
+      expect(find.textContaining(l10n.connecting), findsOneWidget);
 
-      await tester.tap(find.byTooltip('更多'));
+      await tester.tap(find.byTooltip(l10n.more));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('偏好设置'));
+      await tester.tap(find.text(l10n.preferences));
       await tester.pumpAndSettle();
       expect(find.byType(CupertinoNavigationBar), findsOneWidget);
-      expect(find.text('新文件传输策略'), findsOneWidget);
+      expect(find.text(l10n.transferPolicyForNewFiles), findsOneWidget);
       // Right-hand setting values must sit flush against the right edge, not
       // float in the middle of the row.
       final rowRect = tester.getRect(find.ancestor(
-        of: find.text('新文件传输策略'),
+        of: find.text(l10n.transferPolicyForNewFiles),
         matching: find.byType(PhoneRow),
       ));
-      final valRect = tester.getRect(find.text('智能'));
+      final valRect = tester.getRect(find.text(l10n.smart));
       expect(valRect.right, greaterThan(rowRect.left + rowRect.width * 0.72));
       // The back button is titled after the previous page.
-      expect(find.widgetWithText(CupertinoNavigationBarBackButton, '返回'), findsOneWidget);
+      expect(find.widgetWithText(CupertinoNavigationBarBackButton, l10n.back), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       await tester.tap(find.byType(CupertinoNavigationBarBackButton));
       await tester.pumpAndSettle();
-      expect(find.text('新文件传输策略'), findsNothing);
+      expect(find.text(l10n.transferPolicyForNewFiles), findsNothing);
       expect(find.byType(CupertinoSliverNavigationBar), findsOneWidget);
     });
 
@@ -717,12 +718,12 @@ void main() {
       );
       await tester.tap(find.text(_item('a').name));
       await tester.pumpAndSettle();
-      expect(find.text('文件详情'), findsOneWidget);
+      expect(find.text(l10n.fileDetails), findsOneWidget);
 
       ctrl.items.clear();
       ctrl.notifyListeners();
       await tester.pumpAndSettle();
-      expect(find.text('文件详情'), findsNothing);
+      expect(find.text(l10n.fileDetails), findsNothing);
       expect(tester.takeException(), isNull);
     });
 
@@ -731,14 +732,14 @@ void main() {
       ctrl.wsConnected = true;
       ctrl.notifyListeners();
       await tester.pump();
-      await tester.tap(find.textContaining('台设备在线'));
+      await tester.tap(find.textContaining(l10n.devicesOnline(ctrl.onlineDeviceCount)));
       await tester.pumpAndSettle();
-      expect(find.text('设备与 P2P'), findsOneWidget);
+      expect(find.text(l10n.devicesP2p), findsOneWidget);
 
       ctrl.user = null;
       ctrl.notifyListeners();
       await tester.pumpAndSettle();
-      expect(find.text('设备与 P2P'), findsNothing);
+      expect(find.text(l10n.devicesP2p), findsNothing);
       expect(find.text('signed out'), findsOneWidget);
     });
 
@@ -748,30 +749,30 @@ void main() {
         items: [for (var i = 0; i < 12; i++) _item('i$i', cloud: true)],
         platform: TargetPlatform.iOS,
       );
-      await tester.tap(find.byTooltip('添加'));
+      await tester.tap(find.byTooltip(l10n.add));
       await tester.pumpAndSettle();
-      expect(find.text('选取文件'), findsOneWidget);
-      expect(find.text('照片图库'), findsOneWidget);
-      expect(find.text('粘贴'), findsOneWidget);
+      expect(find.text(l10n.chooseFiles), findsOneWidget);
+      expect(find.text(l10n.photoLibrary), findsOneWidget);
+      expect(find.text(l10n.paste), findsOneWidget);
       // Pull-down menus render in a PopupRoute outside Scaffold; verify they
       // have an explicit no-underline text style rather than Flutter's yellow
       // debug fallback.
-      final menuText = tester.widget<Text>(find.text('选取文件'));
+      final menuText = tester.widget<Text>(find.text(l10n.chooseFiles));
       expect(menuText.style?.decoration, TextDecoration.none);
       expect(
-        DefaultTextStyle.of(tester.element(find.text('选取文件'))).style.decoration,
+        DefaultTextStyle.of(tester.element(find.text(l10n.chooseFiles))).style.decoration,
         TextDecoration.none,
       );
       await tester.tapAt(const Offset(20, 600)); // outside: dismiss
       await tester.pumpAndSettle();
-      expect(find.text('选取文件'), findsNothing);
+      expect(find.text(l10n.chooseFiles), findsNothing);
 
       // Collapse the large title, then open the other menu.
       await tester.drag(find.byType(CustomScrollView), const Offset(0, -400));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('更多'));
+      await tester.tap(find.byTooltip(l10n.more));
       await tester.pumpAndSettle();
-      expect(find.text('偏好设置'), findsOneWidget);
+      expect(find.text(l10n.preferences), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -783,26 +784,26 @@ void main() {
       );
       await tester.drag(find.text(_item('a').name), const Offset(-120, 0));
       await tester.pumpAndSettle();
-      expect(find.text('移出'), findsOneWidget);
-      await tester.tap(find.text('移出'));
+      expect(find.text(l10n.remove), findsOneWidget);
+      await tester.tap(find.text(l10n.remove));
       await tester.pumpAndSettle();
-      expect(find.text('移出此项？'), findsOneWidget);
-      await tester.tap(find.text('取消'));
+      expect(find.text(l10n.removeItemTitle), findsOneWidget);
+      await tester.tap(find.text(l10n.cancel));
       await tester.pumpAndSettle();
       expect(find.text(_item('a').name), findsOneWidget);
       expect(ctrl.deleted, isEmpty);
 
       await tester.drag(find.text(_item('a').name), const Offset(-120, 0));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('移出'));
+      await tester.tap(find.text(l10n.remove));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('移出').last);
+      await tester.tap(find.text(l10n.remove).last);
       await tester.pumpAndSettle();
       await tester.pump(const Duration(milliseconds: 50)); // deletion timer
       expect(find.text(_item('a').name), findsNothing);
       expect(ctrl.deleted, ['a']);
       // No undo bar on iOS.
-      expect(find.text('撤销'), findsNothing);
+      expect(find.text(l10n.undo), findsNothing);
     });
 
     testWidgets('iOS long press shows the item menu', (tester) async {
@@ -815,19 +816,19 @@ void main() {
           await tester.startGesture(tester.getCenter(find.text(_item('a').name)));
       await tester.pump(const Duration(milliseconds: 900));
       await tester.pumpAndSettle();
-      expect(find.text('创建外链'), findsOneWidget);
-      expect(find.text('移出'), findsOneWidget);
+      expect(find.text(l10n.createShareLink2), findsOneWidget);
+      expect(find.text(l10n.remove), findsOneWidget);
       await gesture.up();
       await tester.pumpAndSettle();
-      await tester.tap(find.text('选择'));
+      await tester.tap(find.text(l10n.select));
       await tester.pumpAndSettle();
       // Selecting: the bar offers select-all and 完成.
-      expect(find.text('已选 1 项'), findsWidgets);
+      expect(find.text(l10n.selectedCount(1)), findsWidgets);
       // The only item is selected, so the leading button deselects all.
-      expect(find.text('取消全选'), findsOneWidget);
-      await tester.tap(find.text('完成'));
+      expect(find.text(l10n.deselectAll), findsOneWidget);
+      await tester.tap(find.text(l10n.done));
       await tester.pumpAndSettle();
-      expect(find.text('已选 1 项'), findsNothing);
+      expect(find.text(l10n.selectedCount(1)), findsNothing);
     });
 
     testWidgets('iOS shows status messages as a capsule, not a snack bar', (tester) async {
@@ -836,14 +837,14 @@ void main() {
         items: [_item('a', cloud: true)],
         platform: TargetPlatform.iOS,
       );
-      ctrl.setBanner('已复制到剪贴板');
+      ctrl.setBanner(l10n.copiedToClipboard);
       await tester.pump();
       await tester.pump();
-      expect(find.text('已复制到剪贴板'), findsOneWidget);
+      expect(find.text(l10n.copiedToClipboard), findsOneWidget);
       expect(find.byType(SnackBar), findsNothing);
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
-      expect(find.text('已复制到剪贴板'), findsNothing);
+      expect(find.text(l10n.copiedToClipboard), findsNothing);
     });
 
     test('iOS dark uses a black background with raised rows', () {
@@ -873,16 +874,16 @@ void main() {
         createdAt: DateTime.now(),
         sharePath: '/s/abc',
       ));
-      await tester.tap(find.byTooltip('更多'));
+      await tester.tap(find.byTooltip(l10n.more));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('外链管理'));
+      await tester.tap(find.text(l10n.shareLinksTitle));
       await tester.pumpAndSettle();
       expect(find.text('季度报告'), findsOneWidget);
-      expect(find.textContaining('需提取码'), findsOneWidget);
+      expect(find.textContaining(l10n.passcodeRequired2), findsOneWidget);
       await tester.tap(find.text('季度报告'));
       await tester.pumpAndSettle();
       expect(find.byType(CupertinoActionSheet), findsOneWidget);
-      expect(find.text('撤销外链'), findsOneWidget);
+      expect(find.text(l10n.revokeLink), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -895,21 +896,21 @@ void main() {
         isDefault: true,
         displayTarget: 'https://nas.local/dav',
       ));
-      await tester.tap(find.byTooltip('更多'));
+      await tester.tap(find.byTooltip(l10n.more));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('云盘与存储'));
+      await tester.tap(find.text(l10n.cloudStorage));
       await tester.pumpAndSettle();
       expect(find.text('家里的 NAS'), findsOneWidget);
-      expect(find.text('默认'), findsOneWidget);
+      expect(find.text(l10n.defaultLabel), findsOneWidget);
 
-      await tester.tap(find.text('添加云盘'));
+      await tester.tap(find.text(l10n.addStorage));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('类型'));
+      await tester.tap(find.text(l10n.typeLabel));
       await tester.pumpAndSettle();
       await tester.tap(find.text('WebDAV'));
       await tester.pumpAndSettle();
-      expect(find.text('地址'), findsOneWidget);
-      expect(find.text('密码'), findsOneWidget);
+      expect(find.text(l10n.url), findsOneWidget);
+      expect(find.text(l10n.password), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -921,16 +922,17 @@ void main() {
       );
       await tester.tap(find.text('Q4-Proposal.pdf'));
       await tester.pumpAndSettle();
-      expect(find.text('文件详情'), findsOneWidget);
-      expect(find.text('从云端下载'), findsOneWidget);
-      expect(find.text('信息'), findsOneWidget);
-      expect(find.text('来源设备'), findsOneWidget);
+      expect(find.text(l10n.fileDetails), findsOneWidget);
+      expect(find.text(l10n.downloadFromCloud), findsOneWidget);
+      expect(find.text(l10n.info), findsOneWidget);
+      expect(find.text(l10n.sourceDevice), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
     test('phone type ramp maps desktop sizes onto the system scale', () {
       const ios = PhoneTypeScaler(TextScaler.noScaling, material: false);
       expect(ios.scale(10.5), 13);
+      expect(ios.scale(11.5), 14.5);
       expect(ios.scale(12), 16);
       expect(ios.scale(13), 17);
       const android = PhoneTypeScaler(TextScaler.linear(2), material: true);
@@ -1033,7 +1035,7 @@ void main() {
     await tester.pump();
 
     // Navigate to a secondary page (Storage Settings).
-    await tester.tap(find.byTooltip('云盘与存储'));
+    await tester.tap(find.byTooltip(l10n.cloudStorage));
     await tester.pump();
     expect(find.byType(StorageSettingsView), findsOneWidget);
 
@@ -1060,7 +1062,7 @@ void main() {
       DropOperation.copy,
     );
     await tester.pump();
-    expect(find.text('松手放入跨端抽屉'), findsOneWidget);
+    expect(find.text(l10n.releaseToDropIntoTheDrawer), findsOneWidget);
 
     // Move-only drags (e.g. Windows browser/editor text drags) must negotiate
     // `move` instead of forcing `copy` (which Win32 OLE rejects as NONE).
@@ -1079,7 +1081,7 @@ void main() {
     // tear down the hover overlay before the debounce window expires.
     region.onDropLeave?.call(DropEvent(session: moveOnlySession));
     await tester.pump(const Duration(milliseconds: 50));
-    expect(find.text('松手放入跨端抽屉'), findsOneWidget);
+    expect(find.text(l10n.releaseToDropIntoTheDrawer), findsOneWidget);
     expect(
       await region.onDropOver(
         DropOverEvent(session: moveOnlySession, position: pos),
@@ -1087,13 +1089,13 @@ void main() {
       DropOperation.move,
     );
     await tester.pump(const Duration(milliseconds: 120));
-    expect(find.text('松手放入跨端抽屉'), findsOneWidget);
+    expect(find.text(l10n.releaseToDropIntoTheDrawer), findsOneWidget);
 
     // Leaving without dropping dismisses the overlay after the debounce window
     // and keeps the secondary page.
     region.onDropLeave?.call(DropEvent(session: session));
     await tester.pump(const Duration(milliseconds: 160));
-    expect(find.text('松手放入跨端抽屉'), findsNothing);
+    expect(find.text(l10n.releaseToDropIntoTheDrawer), findsNothing);
     expect(find.byType(StorageSettingsView), findsOneWidget);
 
     // Performing a drop switches back to the home drawer immediately.
@@ -1106,7 +1108,7 @@ void main() {
     );
     await tester.pump();
     expect(find.byType(StorageSettingsView), findsNothing);
-    expect(find.textContaining('拖入、选取或'), findsOneWidget);
+    expect(find.textContaining(l10n.dropPickOrPaste(window.pasteShortcutLabel)), findsOneWidget);
   });
 
   test('status messages bump the serial even when the text repeats', () {
@@ -1121,12 +1123,12 @@ void main() {
 
   test('relative time labels', () {
     final now = DateTime(2026, 11, 25, 15, 0);
-    expect(relativeTimeLabel(now.subtract(const Duration(seconds: 20)), now: now), '刚刚');
-    expect(relativeTimeLabel(now.subtract(const Duration(minutes: 7)), now: now), '7 分钟前');
-    expect(relativeTimeLabel(now.subtract(const Duration(hours: 3)), now: now), '3 小时前');
-    expect(relativeTimeLabel(DateTime(2026, 11, 24, 23, 0), now: now), '昨天');
-    expect(relativeTimeLabel(DateTime(2026, 3, 2, 9, 0), now: now), '3月2日');
-    expect(relativeTimeLabel(DateTime(2025, 3, 2, 9, 0), now: now), '2025年3月2日');
+    expect(relativeTimeLabel(now.subtract(const Duration(seconds: 20)), now: now), AppLocale.isChinese ? '刚刚' : 'Just now');
+    expect(relativeTimeLabel(now.subtract(const Duration(minutes: 7)), now: now), AppLocale.isChinese ? '7 分钟前' : '7 minutes ago');
+    expect(relativeTimeLabel(now.subtract(const Duration(hours: 3)), now: now), AppLocale.isChinese ? '3 小时前' : '3 hours ago');
+    expect(relativeTimeLabel(DateTime(2026, 11, 24, 23, 0), now: now), AppLocale.isChinese ? '昨天' : 'Yesterday');
+    expect(relativeTimeLabel(DateTime(2026, 3, 2, 9, 0), now: now), AppLocale.isChinese ? '3月2日' : 'Mar 2');
+    expect(relativeTimeLabel(DateTime(2025, 3, 2, 9, 0), now: now), AppLocale.isChinese ? '2025年3月2日' : 'Mar 2, 2025');
   });
 
   test('AuthPublicConfig parses registration mode, email rules and providers', () {
@@ -1156,9 +1158,92 @@ void main() {
     expect(closed.googleEnabled, isFalse);
   });
 
+  testWidgets('toolbar buttons support keyboard activation and disabled semantics', (tester) async {
+    var taps = 0;
+    Widget button(bool enabled) => MaterialApp(
+      home: Scaffold(body: Center(child: MacIconButton(
+        icon: Icons.add,
+        tooltip: 'Add',
+        onPressed: enabled ? () => taps++ : null,
+      ))),
+    );
+    await tester.pumpWidget(button(true));
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    expect(taps, 2);
+    final node = tester.getSemantics(find.byIcon(Icons.add));
+    expect(node.flagsCollection.isButton, isTrue);
+    expect(node.label, 'Add');
+    expect(node.getSemanticsData().hasAction(ui.SemanticsAction.tap), isTrue);
+    await tester.pumpWidget(button(false));
+    await tester.pumpAndSettle();
+    expect(tester.getSemantics(find.byIcon(Icons.add)).getSemanticsData()
+        .hasAction(ui.SemanticsAction.tap), isFalse);
+  });
+
+  testWidgets('touch buttons reserve the platform target size', (tester) async {
+    for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+      await tester.pumpWidget(MaterialApp(
+        theme: ThemeData(platform: platform),
+        home: const Scaffold(body: Center(child: UiDensity(
+          touch: true,
+          child: MacIconButton(icon: Icons.add, tooltip: 'Add'),
+        ))),
+      ));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(find.byType(MacIconButton)),
+          Size.square(platform == TargetPlatform.android ? 48 : 44));
+    }
+  });
+
+  testWidgets('group dividers stay visible at standard and high density', (tester) async {
+    for (final ratio in [1.0, 2.0, 3.0]) {
+      await tester.pumpWidget(MediaQuery(
+        data: MediaQueryData(devicePixelRatio: ratio),
+        child: const Directionality(
+          textDirection: TextDirection.ltr,
+          child: GroupDivider(),
+        ),
+      ));
+      final line = tester.widget<Divider>(find.byType(Divider));
+      expect(line.thickness, ratio == 1 ? 1.0 : 0.5);
+    }
+  });
+
+  testWidgets('tablet keeps the add button inside the list column', (tester) async {
+    await _pumpPhone(tester, items: [_item('tablet')]);
+    tester.view.physicalSize = const Size(1024 * 3, 768 * 3);
+    await tester.pumpAndSettle();
+    final add = tester.getRect(find.byType(FloatingActionButton));
+    expect(add.right, lessThanOrEqualTo((1024 + 720) / 2));
+    expect(find.byType(FloatingActionButton).hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('phone pages center wide content and keep narrow content full width', (tester) async {
+    const body = ValueKey('page-body');
+    for (final width in [1024.0, 360.0]) {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = Size(width, 768);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(const MaterialApp(home: Scaffold(
+        body: PhonePage(title: 'Page', body: SizedBox.expand(key: body)),
+      )));
+      final rect = tester.getRect(find.byKey(body));
+      expect(rect.width, width > 720 ? 720 : width);
+      expect(rect.center.dx, width / 2);
+    }
+  });
+
   group('English layout', () {
-    setUp(() => AppLocale.apply(AppLanguage.english));
-    tearDown(() => AppLocale.apply(AppLanguage.chinese));
+    setUp(() {
+      final previous = AppLocale.preference;
+      addTearDown(() => AppLocale.apply(previous));
+      AppLocale.apply(AppLanguage.english);
+    });
 
     TransferProgress progress({required String channel, bool awaiting = false}) =>
         TransferProgress(
@@ -1170,6 +1255,46 @@ void main() {
           finished: false,
           awaitingUploadConfirmation: awaiting,
         );
+
+    testWidgets('waiting for storage keeps the cancel action visible', (tester) async {
+      final ctrl = await _pumpPhone(tester, textScale: 1.3, items: [_item('x')]);
+      ctrl.activeTransfers['x'] = progress(channel: 'upload');
+      ctrl.notifyTransferProgress('x');
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.text(l10n.cancelUpload).hitTestable(), findsOneWidget);
+      ctrl.activeTransfers['x'] = progress(channel: 'upload', awaiting: true);
+      ctrl.notifyTransferProgress('x');
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.text(l10n.waitingForStorageConfirmation), findsOneWidget);
+      expect(find.text(l10n.cancelUpload).hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('preview leaves room for English labels and long values', (tester) async {
+      final item = _item('x', cloud: true);
+      final ctrl = _TestController(_FakeWindowService(windows: true));
+      addTearDown(ctrl.dispose);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(368, 560);
+      addTearDown(tester.view.reset);
+      ctrl.activeTransfers[item.id] = progress(channel: 'upload');
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(body: ItemPreviewView(
+          controller: ctrl,
+          item: item,
+          onBack: () {},
+          onShare: () {},
+        )),
+      ));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.text(l10n.transferStatus), findsOneWidget);
+      expect(tester.getSize(find.text(l10n.transferStatus)).width, greaterThan(64));
+      expect(find.text(l10n.sourceDevice), findsOneWidget);
+      expect(tester.getTopLeft(find.text(l10n.transferStatus)).dx,
+          tester.getTopLeft(find.text(l10n.sourceDevice)).dx);
+    });
 
     testWidgets('desktop edge drawer with transfers', (tester) async {
       tester.view.physicalSize = const Size(410, 645);
@@ -1313,28 +1438,30 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('多选'));
+    await tester.tap(find.text(l10n.multiSelect));
     await tester.pumpAndSettle();
 
     // Done button must sit flush to the right edge of the 380px strip, not
     // halfway across because of Flexible + Spacer splitting free space.
-    final doneRect = tester.getRect(find.text('完成'));
+    final doneRect = tester.getRect(find.text(l10n.done));
     expect(doneRect.right, greaterThan(350));
 
     // Select one item and verify batch delete asks for confirmation.
     await tester.tap(find.text(_item('a').name));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('移出(1)'));
+    expect(tester.takeException(), isNull);
+    expect(find.text(l10n.removeCount(1)).hitTestable(), findsOneWidget);
+    await tester.tap(find.text(l10n.removeCount(1)));
     await tester.pumpAndSettle();
-    expect(find.text('移出已选内容？'), findsOneWidget);
+    expect(find.text(l10n.removeSelectedTitle), findsOneWidget);
 
-    await tester.tap(find.text('取消'));
+    await tester.tap(find.text(l10n.cancel));
     await tester.pumpAndSettle();
     expect(ctrl.deleted, isEmpty);
 
-    await tester.tap(find.text('移出(1)'));
+    await tester.tap(find.text(l10n.removeCount(1)));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('移出(1)').last);
+    await tester.tap(find.text(l10n.removeCount(1)).last);
     await tester.pumpAndSettle();
     expect(ctrl.deleted, ['a']);
   });

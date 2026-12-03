@@ -18,6 +18,7 @@ import 'preferences_view.dart';
 import 'share_view.dart';
 import 'storage_settings_view.dart';
 import 'theme.dart';
+import 'transfer_status_row.dart';
 import 'announcement_banner.dart';
 import 'update_banner.dart';
 import '../l10n/l10n.dart';
@@ -446,7 +447,7 @@ class _DrawerScreenState extends State<DrawerScreen>
         final canPop = _page == _DrawerPage.drawer &&
             !_selectionMode &&
             !_searchOpen;
-        return PopScope(
+        final drawer = PopScope(
           canPop: canPop,
           onPopInvokedWithResult: (didPop, _) {
             if (!didPop) _handleBack();
@@ -467,7 +468,7 @@ class _DrawerScreenState extends State<DrawerScreen>
                     )
                   : null,
               body: AnimatedContainer(
-                duration: const Duration(milliseconds: 140),
+                duration: controlTransition,
                 decoration: BoxDecoration(
                   // macOS draws a vibrancy view behind this tint. Windows only
                   // has a backdrop when Mica/Acrylic is on, and Linux never
@@ -522,6 +523,12 @@ class _DrawerScreenState extends State<DrawerScreen>
               ),
             ),
           ),
+        );
+        if (!isMobile) return drawer;
+        // Keep the floating add button aligned with the list on wide screens.
+        return ColoredBox(
+          color: MacPalette.background,
+          child: PhoneContent(child: drawer),
         );
       },
     );
@@ -592,7 +599,7 @@ class _DrawerScreenState extends State<DrawerScreen>
             ? (_) => unawaited(c.windowService.moveDrawerHandle(save: true))
             : null,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 140),
+          duration: controlTransition,
           decoration: BoxDecoration(
             color: MacPalette.shade(_handleHovered ? 0.65 : 0.42),
             borderRadius: isLeft
@@ -604,7 +611,7 @@ class _DrawerScreenState extends State<DrawerScreen>
           ),
           child: Center(
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 140),
+              duration: controlTransition,
               width: 3,
               height: _handleHovered ? 40 : 28,
               decoration: BoxDecoration(
@@ -1604,106 +1611,109 @@ class _DrawerScreenState extends State<DrawerScreen>
         .toList();
 
     final isMobile = c.windowService.isMobile;
+    final actions = <Widget>[
+      _batchFooterBtn(
+        isMobile: isMobile,
+        icon: CupertinoIcons.arrow_down_circle,
+        label: l10n.downloads,
+        enabled: hasSelection,
+        onTap: () async {
+          await c.batchDownloadItems(selectedItems);
+          if (mounted) {
+            setState(() {
+              _selectionMode = false;
+              _selectedIds.clear();
+            });
+          }
+        },
+      ),
+      _batchFooterBtn(
+        isMobile: isMobile,
+        icon: c.windowService.isMobile
+            ? CupertinoIcons.share
+            : CupertinoIcons.doc_on_doc,
+        label: c.windowService.isMobile ? l10n.shareAction : l10n.copy,
+        enabled: localSelectedPaths.isNotEmpty,
+        onTap: () async {
+          if (c.windowService.isMobile) {
+            final ok = await c.windowService
+                .shareFilesNative(localSelectedPaths);
+            if (!ok) c.setBanner(l10n.couldnTOpenTheShareSheet);
+            return;
+          }
+          final ok = await c.windowService
+              .copyFilesToClipboard(localSelectedPaths);
+          c.setBanner(
+            ok
+                ? l10n.copiedFiles(localSelectedPaths.length, c.windowService.pasteShortcutLabel)
+                : l10n.couldnTCopyTheFile,
+          );
+        },
+      ),
+      if (c.canCreateShares)
+        _batchFooterBtn(
+          isMobile: isMobile,
+          icon: CupertinoIcons.link,
+          label: l10n.link,
+          enabled: hasSelection,
+          onTap: () {
+            final targets = List<DrawerItem>.from(selectedItems);
+            setState(() {
+              _selectionMode = false;
+              _selectedIds.clear();
+            });
+            _switchPage(_DrawerPage.share, shareItems: targets);
+          },
+        ),
+      if (c.canUploadToCloud)
+        _batchFooterBtn(
+          isMobile: isMobile,
+          icon: CupertinoIcons.cloud_upload,
+          label: l10n.saveToCloudShort,
+          enabled: hasSelection,
+          onTap: () async {
+            await c.batchCacheToCloud(selectedItems);
+          },
+        ),
+      _batchFooterBtn(
+        isMobile: isMobile,
+        icon: CupertinoIcons.trash,
+        label: hasSelection ? l10n.removeCount(selectedItems.length) : l10n.remove,
+        enabled: hasSelection,
+        color: MacPalette.red,
+        onTap: () async {
+          final ids = selectedItems.map((e) => e.id).toList();
+          final confirmed = await confirmBatchRemoveItems(
+            context,
+            count: ids.length,
+            onModalChanged: c.windowService.setModalOpen,
+          );
+          if (!confirmed || !mounted) return;
+          await c.batchDeleteItems(ids);
+          if (mounted) {
+            setState(() {
+              _selectedIds.clear();
+              if (c.items.isEmpty) _selectionMode = false;
+            });
+          }
+        },
+      ),
+    ];
     return Container(
-      height: isMobile ? 62 : 38,
-      padding: const EdgeInsets.symmetric(horizontal: 10),
+      height: isMobile ? 62 : null,
+      padding: EdgeInsets.symmetric(horizontal: 10, vertical: isMobile ? 0 : 3),
       decoration: BoxDecoration(
         color: MacPalette.shade(0.28),
         border: Border(
-          top: BorderSide(color: MacPalette.hairline, width: 0.6),
+          top: BorderSide(color: MacPalette.hairline, width: GroupPanel.stroke(context)),
         ),
       ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceAround,
-        children: [
-          _batchFooterBtn(
-            isMobile: isMobile,
-            icon: CupertinoIcons.arrow_down_circle,
-            label: l10n.downloads,
-            enabled: hasSelection,
-            onTap: () async {
-              await c.batchDownloadItems(selectedItems);
-              if (mounted) {
-                setState(() {
-                  _selectionMode = false;
-                  _selectedIds.clear();
-                });
-              }
-            },
-          ),
-          _batchFooterBtn(
-            isMobile: isMobile,
-            icon: c.windowService.isMobile
-                ? CupertinoIcons.share
-                : CupertinoIcons.doc_on_doc,
-            label: c.windowService.isMobile ? l10n.shareAction : l10n.copy,
-            enabled: localSelectedPaths.isNotEmpty,
-            onTap: () async {
-              if (c.windowService.isMobile) {
-                final ok = await c.windowService
-                    .shareFilesNative(localSelectedPaths);
-                if (!ok) c.setBanner(l10n.couldnTOpenTheShareSheet);
-                return;
-              }
-              final ok = await c.windowService
-                  .copyFilesToClipboard(localSelectedPaths);
-              c.setBanner(
-                ok
-                    ? l10n.copiedFiles(localSelectedPaths.length, c.windowService.pasteShortcutLabel)
-                    : l10n.couldnTCopyTheFile,
-              );
-            },
-          ),
-          if (c.canCreateShares)
-          _batchFooterBtn(
-            isMobile: isMobile,
-            icon: CupertinoIcons.link,
-            label: l10n.link,
-            enabled: hasSelection,
-            onTap: () {
-              final targets = List<DrawerItem>.from(selectedItems);
-              setState(() {
-                _selectionMode = false;
-                _selectedIds.clear();
-              });
-              _switchPage(_DrawerPage.share, shareItems: targets);
-            },
-          ),
-          if (c.canUploadToCloud)
-          _batchFooterBtn(
-            isMobile: isMobile,
-            icon: CupertinoIcons.cloud_upload,
-            label: l10n.saveToCloudShort,
-            enabled: hasSelection,
-            onTap: () async {
-              await c.batchCacheToCloud(selectedItems);
-            },
-          ),
-          _batchFooterBtn(
-            isMobile: isMobile,
-            icon: CupertinoIcons.trash,
-            label: hasSelection ? l10n.removeCount(selectedItems.length) : l10n.remove,
-            enabled: hasSelection,
-            color: MacPalette.red,
-            onTap: () async {
-              final ids = selectedItems.map((e) => e.id).toList();
-              final confirmed = await confirmBatchRemoveItems(
-                context,
-                count: ids.length,
-                onModalChanged: c.windowService.setModalOpen,
-              );
-              if (!confirmed || !mounted) return;
-              await c.batchDeleteItems(ids);
-              if (mounted) {
-                setState(() {
-                  _selectedIds.clear();
-                  if (c.items.isEmpty) _selectionMode = false;
-                });
-              }
-            },
-          ),
-        ],
-      ),
+      child: isMobile
+          ? Row(children: actions)
+          : SizedBox(
+              width: double.infinity,
+              child: Wrap(alignment: WrapAlignment.spaceAround, children: actions),
+            ),
     );
   }
 
