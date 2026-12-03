@@ -137,16 +137,44 @@ class PushTest(unittest.TestCase):
             self.assertNotEqual(probe.connect_ex(("127.0.0.1", port)), 0)
 
     def check_delivery(self, work, server):
-        installer = [sys.executable, str(ROOT / "scripts/install_cli.py")]
+        package = os.environ.get("DROP_TEST_CLI_PACKAGE")
+        installer = [package, "install"] if package else [sys.executable, str(ROOT / "scripts/install_cli.py")]
         for _ in range(2):
             subprocess.run(installer, cwd=work, check=True, stdout=subprocess.DEVNULL)
         self.assertTrue((work / "codex/skills/dropdrawer-push/SKILL.md").is_file())
-        exe = work / ("DropDrawerCLI/bin/dropdrawer.cmd" if os.name == "nt" else ".local/bin/dropdrawer")
+        windows_name = "dropdrawer.exe" if package else "dropdrawer.cmd"
+        exe = work / ("DropDrawerCLI/bin/" + windows_name if os.name == "nt" else ".local/bin/dropdrawer")
         password = secrets.token_urlsafe(20)
         account = {"username": "cli-test", "password": password}
         cli.api(server, "POST", "/api/auth/register", payload=account)
-        with patch("sys.stdin.isatty", return_value=True), patch("getpass.getpass", return_value=password):
-            cli.login(argparse.Namespace(server=server, username=account["username"], google=False))
+        if package and os.name != "nt":
+            # Drive the packaged binary's real password prompt in a private terminal.
+            import pty
+            import select
+            master, slave = pty.openpty()
+            try:
+                proc = subprocess.Popen([exe, "login", "--server", server, "--username", account["username"]],
+                                        stdin=slave, stdout=slave, stderr=slave, start_new_session=True,
+                                        env=dict(os.environ, LC_ALL="C", PATH=str(work / "empty")))
+                try:
+                    seen = b""
+                    until = time.monotonic() + 30
+                    while b"Password:" not in seen:
+                        ready, _, _ = select.select([master], [], [], max(0, until - time.monotonic()))
+                        self.assertTrue(ready, "Timed out waiting for packaged login")
+                        seen += os.read(master, 4096)
+                    os.write(master, password.encode() + b"\n")
+                    self.assertEqual(proc.wait(30), 0)
+                finally:
+                    if proc.poll() is None:
+                        proc.kill()
+                        proc.wait()
+            finally:
+                os.close(master)
+                os.close(slave)
+        else:
+            with patch("sys.stdin.isatty", return_value=True), patch("getpass.getpass", return_value=password):
+                cli.login(argparse.Namespace(server=server, username=account["username"], google=False))
         status = json.loads(subprocess.check_output([str(exe), "status", "--json"]))
         self.assertEqual((status["username"], status["server"], status["cloud_upload_enabled"]),
                          (account["username"], server, True))
@@ -166,11 +194,15 @@ class PushTest(unittest.TestCase):
                 response.close()
                 raise error.URLError(ConnectionResetError("lost upload response"))
             return response
-        stdout = io.StringIO()
-        with patch.object(cli.HTTP, "open", side_effect=lose_upload_reply), contextlib.redirect_stdout(stdout):
-            cli.push(argparse.Namespace(file=path, json=True))
-        self.assertEqual(len(writes), 1)
-        first = json.loads(stdout.getvalue())
+        if package:
+            first = json.loads(subprocess.check_output(command, cwd=work, env=dict(os.environ, PATH=str(work / "empty"))))
+            self.assertTrue(first["cloud_ready"])
+        else:
+            stdout = io.StringIO()
+            with patch.object(cli.HTTP, "open", side_effect=lose_upload_reply), contextlib.redirect_stdout(stdout):
+                cli.push(argparse.Namespace(file=path, json=True))
+            self.assertEqual(len(writes), 1)
+            first = json.loads(stdout.getvalue())
         again = json.loads(subprocess.check_output(command, cwd=work, env=dict(os.environ, PYTHONIOENCODING="ascii")))
         self.assertEqual(first["item_id"], again["item_id"])
         self.assertTrue(again["already_available"])

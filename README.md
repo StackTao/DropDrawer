@@ -114,17 +114,23 @@ To make a file available while the source device is offline, enable cloud cachin
 
 On a computer with DropDrawer, open **Preferences → AI file delivery**. This installs the bundled Codex skill for the current user. Keep DropDrawer running (the tray is fine), then start a new Codex chat. Uploads use the active desktop account, including after switching accounts. The desktop app includes the native upload tool and needs no separate runtime.
 
-For a computer without the desktop app, ask Codex to run:
+### Install the standalone CLI and Codex Skill
+
+The standalone package includes its runtime. After a release ships the CLI assets, use the command for your system.
+
+macOS / Linux
 
 ```sh
-npx --yes skills add StackTao/DropDrawer --skill dropdrawer-push -a codex -g -y
+bash -o pipefail -c 'curl -fsSL https://github.com/StackTao/DropDrawer/releases/latest/download/install-cli.sh | sh'
 ```
 
-The skill includes the upload CLI. Requires Node.js with npx and Python 3.9+. For Claude Code use `-a claude-code`. Open a new agent session and ask it to send your named file to your drawer. On first use it will give you a local terminal command to sign in.
+Windows PowerShell
 
-### Install the standalone terminal command (optional)
+```powershell
+& ([scriptblock]::Create((Invoke-RestMethod https://github.com/StackTao/DropDrawer/releases/latest/download/install-cli.ps1)))
+```
 
-From this checkout, run `python3 scripts/install_cli.py` (Windows: `py -3 scripts/install_cli.py`). Requires Python 3.9+. The installer prints the executable path. Use it directly or add its directory to PATH. Restart Codex to discover the bundled `dropdrawer-push` Skill. Use `--skill-dir <directory>` for another compatible agent.
+For an unpublished local build, run `sh scripts/install-cli.sh --local dist/cli` from this checkout, or `.\scripts\install-cli.ps1 -AssetDirectory .\dist\cli` in PowerShell. You can also run the downloaded platform executable with `install`. The installer prints the installed command and records its absolute path in the Skill. Start a new agent session after installation.
 
 ```sh
 dropdrawer login
@@ -139,7 +145,7 @@ Run `dropdrawer` for quick-start examples. Login shows the destination server an
 
 For scripts, use `status --json` or `push --json`. Success writes JSON to stdout. Runtime errors write `error.code`, `message` and `retryable` to stderr and leave stdout empty. Exit code 4 requests sign-in and 130 indicates cancellation. Receipts include `already_available` and the server’s `expires_at`.
 
-Run the installer again to upgrade, or run `python3 scripts/install_cli.py --uninstall` to remove the installed files from this version. Pass the original `--skill-dir` for custom installations. To clear the session, log out before uninstalling.
+Run the one-line installer again to upgrade. To uninstall this build, run the downloaded executable with `install --uninstall`. For a custom agent skills directory pass `install --skill-dir <directory>` and use the same directory for uninstall. Local sign-in state is preserved.
 
 `dropdrawer logout` clears the local session token. The session file is owner-only on macOS/Linux. Windows protects the token with the current user's DPAPI.
 

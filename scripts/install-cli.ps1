@@ -1,0 +1,22 @@
+param([string]$AssetDirectory, [string]$SkillDirectory)
+$ErrorActionPreference = 'Stop'
+$arch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
+if ($arch -notin 'x64','arm64') { throw "Unsupported CPU: $arch" }
+$name = "dropdrawer-windows-$arch.exe"
+$tmp = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString()))
+try {
+    $exe = Join-Path $tmp.FullName $name
+    foreach ($file in $name, "$name.sha256") {
+        $target = Join-Path $tmp.FullName $file
+        if ($AssetDirectory) { Copy-Item -LiteralPath (Join-Path $AssetDirectory $file) -Destination $target }
+        else { Invoke-WebRequest -UseBasicParsing "https://github.com/StackTao/DropDrawer/releases/latest/download/$file" -OutFile $target }
+    }
+    $digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash.ToLowerInvariant()
+    if ((Get-Content -Raw -LiteralPath "$exe.sha256").TrimEnd() -cne "$digest  $name") { throw 'CLI checksum mismatch' }
+    $options = @('install')
+    if ($SkillDirectory) { $options += @('--skill-dir', $SkillDirectory) }
+    & $exe @options
+    if ($LASTEXITCODE -ne 0) { throw "CLI installer exited with $LASTEXITCODE" }
+} finally {
+    Remove-Item -Recurse -Force -LiteralPath $tmp.FullName
+}

@@ -114,23 +114,23 @@ DropDrawer 的发布版本每天自动检查一次更新，有新版时在抽屉
 
 已安装桌面端时，在**偏好设置 → AI 文件投递**启用即可为当前用户装好 Codex Skill。保持 DropDrawer 运行（可收进托盘），新开一个 Codex 会话即可发送文件。投递跟随桌面当前账号，切换账号后也随之切换。投递工具随桌面安装包提供，无需另装运行环境。
 
-如果这台电脑没有安装桌面端，让 Codex 执行：
+### 一行安装独立 CLI 和 Codex Skill
+
+独立安装包自带运行环境。含 CLI 安装包的正式版本发布后，把对应系统的一行命令交给 AI 执行即可。
+
+macOS / Linux
 
 ```sh
-npx --yes skills add StackTao/DropDrawer --skill dropdrawer-push -a codex -g -y
+bash -o pipefail -c 'curl -fsSL https://github.com/StackTao/DropDrawer/releases/latest/download/install-cli.sh | sh'
 ```
 
-这一行会安装 Skill 和内置的投递 CLI。需要 Node.js（含 npx）和 Python 3.9+。Claude Code 用户将 `-a codex` 换为 `-a claude-code`。安装后新开一次 AI 会话，说「把 build/My App.apk 发到我的抽屉」。首次使用时，AI 会给出本机的登录命令，由你在终端完成登录。
+Windows PowerShell
 
-### 安装独立终端命令（可选）
-
-在本仓库根目录执行下面一条命令。需要 Python 3.9+，仅安装到当前用户目录。Windows 使用 `py -3 scripts/install_cli.py`。
-
-```sh
-python3 scripts/install_cli.py
+```powershell
+& ([scriptblock]::Create((Invoke-RestMethod https://github.com/StackTao/DropDrawer/releases/latest/download/install-cli.ps1)))
 ```
 
-安装器会显示可执行文件的完整路径。若终端找不到 `dropdrawer`，使用该路径或将所在目录加入 PATH。重启 Codex 后可使用 `dropdrawer-push` Skill；其他兼容工具可通过安装参数 `--skill-dir <技能目录>` 指定位置。
+本地未发布版本可在仓库根目录运行 `sh scripts/install-cli.sh --local dist/cli`，Windows PowerShell 使用 `.\scripts\install-cli.ps1 -AssetDirectory .\dist\cli`。也可直接运行对应平台的可执行文件并传入 `install`。安装器会显示 CLI 路径，并把绝对路径写入 Skill。安装后新开 AI 会话即可使用。
 
 ```sh
 dropdrawer login
@@ -145,7 +145,7 @@ dropdrawer push --json -- "./build/My App.apk"
 
 脚本可使用 `status --json` 和 `push --json`。成功时 stdout 输出 JSON；执行失败时 stderr 输出包含 `error.code`、`message` 和 `retryable` 的 JSON，stdout 留空。退出码 4 表示需要登录，130 表示已取消。回执包含 `already_available` 和服务端提供的有效期 `expires_at`。
 
-重复执行安装命令可更新 CLI 和 Skill。要移除本版本的安装文件，运行 `python3 scripts/install_cli.py --uninstall`；自定义 Skill 目录时带上原来的 `--skill-dir`。如需清除登录会话，请先运行 `dropdrawer logout`。
+重复执行安装命令即可更新。卸载时，运行下载的同版本可执行文件并传入 `install --uninstall`。自定义技能目录可用 `install --skill-dir <目录>`，卸载时传入相同目录。卸载保留登录状态。
 
 `dropdrawer logout` 清除本地登录令牌。macOS/Linux 的会话文件仅当前用户可读写，Windows 使用当前用户的 DPAPI 保护令牌。
 

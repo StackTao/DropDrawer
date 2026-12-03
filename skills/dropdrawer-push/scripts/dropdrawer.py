@@ -58,10 +58,12 @@ class NoRedirect(request.HTTPRedirectHandler):
 
 def http_client():
     tls = ssl.create_default_context()
-    # python.org macOS installs may have no OpenSSL CA bundle of their own.
-    if (sys.platform == "darwin" and not tls.get_ca_certs() and Path("/etc/ssl/cert.pem").is_file()
-            and not os.environ.get("SSL_CERT_FILE") and not os.environ.get("SSL_CERT_DIR")):
-        tls.load_verify_locations("/etc/ssl/cert.pem")
+    # A packaged interpreter's build-time CA path may not exist on the user's machine.
+    if not tls.get_ca_certs() and not os.environ.get("SSL_CERT_FILE") and not os.environ.get("SSL_CERT_DIR"):
+        for system_ca in ("/etc/ssl/cert.pem", "/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt"):
+            if os.name != "nt" and Path(system_ca).is_file():
+                tls.load_verify_locations(system_ca)
+                break
     return request.build_opener(NoRedirect(), request.HTTPSHandler(context=tls))
 
 
@@ -437,6 +439,10 @@ def main():
                                      epilog='dropdrawer login\ndropdrawer status\ndropdrawer push -- "./build/My App.apk"')
     parser.add_argument("--version", action="version", version="%(prog)s " + VERSION)
     commands = parser.add_subparsers(dest="command")
+    if getattr(sys, "frozen", False):
+        setup = commands.add_parser("install", help=t("安装 CLI 和 Skill", "Install the CLI and skill"))
+        setup.add_argument("--skill-dir", type=Path)
+        setup.add_argument("--uninstall", action="store_true")
     signin = commands.add_parser("login", help=t("登录并注册此 CLI 设备", "Sign in and register this CLI device"))
     signin.add_argument("--server", help=t("官方或自托管服务地址", "Official or self-hosted server URL"))
     signin.add_argument("--no-browser", action="store_true", help=t("仅显示 Google 登录链接", "Print the Google sign-in URL without opening it"))
@@ -456,7 +462,10 @@ def main():
         parser.print_help()
         return 0
     try:
-        if args.command == "login":
+        if args.command == "install":
+            from install_cli import main as install_cli
+            install_cli(sys.argv[2:], packaged=True)
+        elif args.command == "login":
             login(args)
         elif args.command == "push":
             push(args)
