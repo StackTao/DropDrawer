@@ -23,7 +23,7 @@ jobs:
         if: ${{ !inputs.verify_public }}
         with:
           python-version: '3.13'
-      - run: python -m pip install --only-binary=:all: pyinstaller==6.22.0
+      - run: 'python -m pip install --only-binary=:all: pyinstaller==6.22.0'
         if: ${{ !inputs.verify_public }}
       - run: python scripts/build_standalone_cli.py
         if: ${{ !inputs.verify_public }}
