@@ -27,6 +27,9 @@ ASSET_NAMES = frozenset({
     "DropDrawer-iOS-native-arm64-unsigned.ipa",
     "SHA256SUMS.txt",
     "DropDrawer-CLI.zip",
+    "DropDrawer-Windows-x64-Setup.exe.sig",
+    "DropDrawer-Linux-x64.AppImage.sig",
+    "DropDrawer-Linux-x64.tar.gz.sig",
     "install-cli.sh",
     "install-cli.ps1",
     *(f"dropdrawer-{system}-{arch}{suffix}{checksum}"
@@ -127,13 +130,26 @@ def download(asset, path):
         raise ValueError(f"Release asset verification failed: {asset.path}")
 
 
+def release_feed(assets):
+    # Only announce packages in the same verified snapshot as this index.
+    grouped = {}
+    for asset in assets.values():
+        grouped.setdefault(asset.tag, []).append({
+            "name": asset.name, "size": asset.size, "digest": "sha256:" + asset.digest,
+        })
+    return json.dumps([{"tag_name": tag, "assets": rows} for tag, rows in grouped.items()],
+                      separators=(",", ":")).encode()
+
+
 def synchronize(root, assets):
     current = root / "current"
+    feed = release_feed(assets)
+    index = current / "releases.json"
     reusable = {
         path for path, asset in assets.items()
         if has_expected_bytes(current / path, asset)
     }
-    if reusable == set(assets) and {
+    if index.is_file() and index.read_bytes() == feed and reusable == set(assets) and {
         path.relative_to(current) for path in current.glob("*/*") if path.is_file()
     } == reusable:
         return
@@ -150,6 +166,9 @@ def synchronize(root, assets):
             else:
                 download(asset, destination)
                 destination.chmod(0o644)
+        index = snapshot / "releases.json"
+        index.write_bytes(feed)
+        index.chmod(0o644)
         next_link.unlink(missing_ok=True)
         next_link.symlink_to(snapshot.name, target_is_directory=True)
         next_link.replace(current)

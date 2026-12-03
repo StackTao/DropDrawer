@@ -1,6 +1,6 @@
 # DropDrawer app updates
 
-Release builds check the public [GitHub Releases](https://github.com/StackTao/DropDrawer/releases) once a day. When a newer version has a package for the platform, the drawer shows a bar with **更新**. **偏好设置 → 关于与更新** shows the version, turns automatic checks on or off and checks on demand.
+Release builds check the [official update feed](https://drop.stacktao.cn/api/updates/releases.json) once a day. GitHub Releases is the fallback when the mirror is unreachable or returns an invalid list. When a newer version has a package for the platform, the drawer shows a bar with **更新**. **偏好设置 → 关于与更新** shows the version, turns automatic checks on or off and checks on demand.
 
 | Platform | What **更新** does |
 | --- | --- |
@@ -28,7 +28,7 @@ Only **release builds** take part. A release build embeds its tag with `--dart-d
 
 ### Windows and Linux release signatures
 
-Set the build variable `DROPDRAWER_UPDATE_PUBLIC_KEY` to the base64-encoded raw 32-byte Ed25519 public key. The Windows and Linux workflows embed this repository variable at build time. Builds without a pinned key support manual upgrades. Keep the private key in the independent release-signing environment.
+Set the build variable `DROPDRAWER_UPDATE_PUBLIC_KEY` to the base64-encoded raw 32-byte Ed25519 public key. The Windows and Linux workflows embed this repository variable at build time. Without a pinned key or a matching signature attachment, Windows and Linux announce new versions and link to the official download page for manual installation. Invalid signatures still block installation. Keep the private key in the independent release-signing environment.
 
 After reviewing the built package there, sign its tag, exact filename and lowercase SHA-256 digest as UTF-8, with one LF after each field. With OpenSSL 3 and a PEM Ed25519 private key, the following creates the detached signature. Upload the 64-byte `.sig` alongside the original asset.
 
@@ -56,12 +56,12 @@ Keep the keystore backed up and reuse it for every release. Untagged CI builds u
 
 ## Limits
 
-- The SHA-256 digest comes from GitHub, so it detects damaged downloads, not a tampered release. On macOS the code-signature check also rejects a bundle signed by anyone else. The Windows installer is not Authenticode-signed yet, so Windows relies on the digest alone.
-- The version list and expected SHA-256 still come from `api.github.com`. The app tries the official DropDrawer server for installer downloads first. It retries directly from GitHub if the mirror is unavailable, is missing the file, or serves bytes that fail validation.
+- The mirror copies GitHub’s SHA-256 digests. They detect damaged downloads. The app retains platform signature checks for installation.
+- Downloads try the official mirror first and retry GitHub on a missing, unreachable or corrupt mirror file. Older clients that query GitHub directly may need a manual upgrade to v0.1.23.
 
 ## Official download mirror
 
-`scripts/sync_update_mirror.py` reads public releases for this repository and mirrors allowed assets from the two most recent releases returned by GitHub, within a 768 MiB cache budget. It checks size and SHA-256 before switching the Nginx download directory. A failed sync keeps the previous cache available.
+`scripts/sync_update_mirror.py` reads public releases for this repository and mirrors allowed assets from the two most recent releases returned by GitHub, within a 768 MiB cache budget. It checks size and SHA-256 before switching the Nginx download directory. The version list and files switch together. A failed sync keeps the previous snapshot available, so clients can temporarily see an older version.
 
 The official deployment uses [a dedicated Compose service](../deploy/compose.update-mirror.yml) to run the sync every five minutes. Nginx serves the verified files with [the Nginx update location](../deploy/reverse-proxy/dropdrawer-update-mirror.conf). Check that this path returns the correct size after publishing a release. Packages outside the cache window continue to use GitHub.
 

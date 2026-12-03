@@ -1,0 +1,40 @@
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import sync_update_mirror as mirror
+
+
+class MirrorTest(unittest.TestCase):
+    def test_feed_switches_with_verified_files_and_survives_failed_sync(self):
+        name = "DropDrawer-Windows-x64-Setup.exe"
+        row = {"name": name, "size": 3, "digest": "sha256:" + hashlib.sha256(b"exe").hexdigest()}
+        release = {"tag_name": "v0.1.23", "assets": [row]}
+        assets = mirror.select_assets([dict(release, tag_name="v9.0.0", draft=True), release])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            current = root / "current"
+            index = current / "releases.json"
+            with patch.object(mirror, "download", lambda asset, path: path.write_bytes(b"exe")):
+                mirror.synchronize(root, assets)
+            self.assertEqual(json.loads(index.read_bytes()), [release])
+            self.assertEqual((current / "v0.1.23" / name).read_bytes(), b"exe")
+            previous = current.resolve()
+            mirror.synchronize(root, assets)
+            self.assertEqual(current.resolve(), previous)
+            # Upgrade a pre-index cache without fetching the installers again.
+            index.unlink()
+            newer = mirror.select_assets([dict(release, tag_name="v0.1.24")])
+            with patch.object(mirror, "download", side_effect=OSError("offline")):
+                mirror.synchronize(root, assets)
+                with self.assertRaises(OSError):
+                    mirror.synchronize(root, newer)
+            self.assertEqual(json.loads(index.read_bytes()), [release])
+            self.assertEqual((current / "v0.1.23" / name).read_bytes(), b"exe")
+
+
+if __name__ == "__main__":
+    unittest.main()
