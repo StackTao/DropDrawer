@@ -104,6 +104,18 @@ abstract class AppLocalizations {
   /// **'前往官网下载'**
   String get manualDownload;
 
+  /// No description provided for @reconnectGoogleDrive.
+  ///
+  /// In zh, this message translates to:
+  /// **'重新授权 Google Drive'**
+  String get reconnectGoogleDrive;
+
+  /// No description provided for @useOriginalDriveAccount.
+  ///
+  /// In zh, this message translates to:
+  /// **'请选择原来的 Google 账号。授权成功后会保留原有文件和网盘设置。'**
+  String get useOriginalDriveAccount;
+
   /// No description provided for @aiDelivery.
   ///
   /// In zh, this message translates to:

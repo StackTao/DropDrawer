@@ -1,5 +1,7 @@
 {
   "manualDownload": "前往官网下载",
+  "reconnectGoogleDrive": "重新授权 Google Drive",
+  "useOriginalDriveAccount": "请选择原来的 Google 账号。授权成功后会保留原有文件和网盘设置。",
   "aiDelivery": "AI 文件投递",
   "aiDeliveryHint": "自动为本机 AI 工具安装 Skill。保持桌面端运行，即可让 AI 把指定文件发到当前账号的抽屉。",
   "aiDeliveryReady": "已启用。新开一个 AI 会话，试试「把报告发到我的抽屉」。",

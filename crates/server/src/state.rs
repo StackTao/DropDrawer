@@ -72,6 +72,8 @@ pub const WS_QUEUE_CAPACITY: usize = 4096;
 
 #[derive(Debug, Clone)]
 pub struct PendingGoogleOAuth {
+    // Existing backend ID and credential snapshot for a conditional update.
+    pub reconnect: Option<(String, String)>,
     pub confirmation: String,
     pub user_id: String,
     pub name: String,

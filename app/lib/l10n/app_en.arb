@@ -1,5 +1,7 @@
 {
   "manualDownload": "Download from website",
+  "reconnectGoogleDrive": "Reconnect Google Drive",
+  "useOriginalDriveAccount": "Choose the original Google account. Your existing files and storage settings will be preserved.",
   "aiDelivery": "AI file delivery",
   "aiDeliveryHint": "Install the Skill for local AI tools. Keep DropDrawer running to send files to the current account.",
   "aiDeliveryReady": "Enabled. Start a new AI chat and try “Send the report to my drawer.”",

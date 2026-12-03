@@ -12,6 +12,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get manualDownload => '前往官网下载';
 
   @override
+  String get reconnectGoogleDrive => '重新授权 Google Drive';
+
+  @override
+  String get useOriginalDriveAccount => '请选择原来的 Google 账号。授权成功后会保留原有文件和网盘设置。';
+
+  @override
   String get aiDelivery => 'AI 文件投递';
 
   @override

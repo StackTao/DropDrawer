@@ -12,6 +12,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get manualDownload => 'Download from website';
 
   @override
+  String get reconnectGoogleDrive => 'Reconnect Google Drive';
+
+  @override
+  String get useOriginalDriveAccount =>
+      'Choose the original Google account. Your existing files and storage settings will be preserved.';
+
+  @override
   String get aiDelivery => 'AI file delivery';
 
   @override

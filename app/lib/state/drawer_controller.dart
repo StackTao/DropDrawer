@@ -2395,6 +2395,12 @@ class DropDrawerController extends ChangeNotifier {
     return _api!.checkStorageHealth(id);
   }
 
+  Future<({String url, String? confirmationCode})> reconnectGoogleDrive(String id) {
+    final api = _api;
+    if (api == null) throw StateError('Not connected');
+    return api.reconnectGoogleDrive(id);
+  }
+
   Future<({String url, String? confirmationCode})> startGoogleDriveOAuth({
     required String name,
     required String clientId,

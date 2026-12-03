@@ -1116,6 +1116,19 @@ class ApiClient {
         'redirect_uri': redirectUri,
       }),
     );
+    return _googleAuthorization(resp);
+  }
+
+  Future<({String url, String? confirmationCode})> reconnectGoogleDrive(String id) async {
+    final resp = await http.post(
+      Uri.parse('$_cleanBase/api/storage/${Uri.encodeComponent(id)}/google/reauthorize'),
+      headers: _headers(),
+      body: jsonEncode({'redirect_uri': '$_cleanBase/api/oauth/google/callback'}),
+    );
+    return _googleAuthorization(resp);
+  }
+
+  ({String url, String? confirmationCode}) _googleAuthorization(http.Response resp) {
     _check(resp);
     final data = jsonDecode(resp.body) as Map<String, dynamic>;
     final url = Uri.parse(data['auth_url'] as String);

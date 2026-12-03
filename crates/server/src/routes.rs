@@ -124,6 +124,7 @@ pub fn build_router_with_cors(state: Arc<AppState>, allowed_origins: Option<&[St
         .route("/api/storage/{id}/default", put(set_default_storage_backend))
         .route("/api/storage/{id}/health", post(check_storage_health))
         .route("/api/oauth/google/start", post(start_google_oauth))
+        .route("/api/storage/{id}/google/reauthorize", post(google_drive_oauth::reauthorize))
         .route("/api/oauth/google/callback", get(google_oauth_callback).post(google_drive_oauth::confirm))
         // Drawer items
         .route(

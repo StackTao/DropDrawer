@@ -2014,6 +2014,7 @@ async fn google_drive_callback_uses_static_html_and_expires_pending_states() {
 
     let (app, state, _tmp) = spawn_test_server().await;
     let pending = PendingGoogleOAuth {
+        reconnect: None,
         confirmation: "12345678".into(),
         user_id: "test-user".into(),
         name: "test-drive".into(),
@@ -4697,4 +4698,39 @@ async fn website_statistics_count_only_supported_events_and_persist() {
     drop(app);
     let db = Database::open(tmp.path().join("admin-policy.db")).unwrap();
     assert_eq!(db.admin_overview_stats().unwrap().website_page_views, 2);
+}
+
+#[tokio::test]
+async fn drive_reconnect_is_owner_scoped_and_cancel_keeps_the_binding() {
+    let (app, state, _tmp) = spawn_test_server().await;
+    let alice = register_user(&app, "reconnect-alice").await;
+    let bob = register_user(&app, "reconnect-bob").await;
+    let config = StorageBackendConfig::GoogleDrive {
+        client_id: "fixture-client".into(), client_secret: "fixture-private".into(),
+        refresh_token: "fixture-old".into(), folder_id: "root".into(),
+        api_base_url: None, token_url: None,
+    };
+    state.db.create_storage_backend("drive", &alice.user.id, "Original", &config, true).unwrap();
+    let url = "/api/storage/drive/google/reauthorize";
+    let body = json!({"redirect_uri":"https://example.invalid/api/oauth/google/callback"});
+    assert_eq!(send_raw(&app, "POST", url, Some(&bob.token), Some(body.clone())).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(send_raw(&app, "POST", url, Some(&alice.token), Some(body.clone())).await.0, StatusCode::CONFLICT);
+    state.db.create_drawer_item(&DrawerItemRow {
+        id: "item".into(), user_id: alice.user.id.clone(), owner_device_id: "desktop".into(),
+        kind: DrawerItemKind::File, name: "file".into(), size: 1, mime_type: None,
+        blake3_hash: None, text_content: None, thumbnail_base64: None,
+        transfer_mode: TransferMode::CloudCached, storage_backend_id: Some("drive".into()),
+        storage_path: Some("object".into()), cloud_ready: true, expires_at: None, created_at: Utc::now(),
+    }).unwrap();
+    let (status, bytes) = send_raw(&app, "POST", url, Some(&alice.token), Some(body)).await;
+    assert_eq!(status, StatusCode::OK);
+    let response: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert!(!response.to_string().contains("fixture-private"));
+    assert!(!response.to_string().contains("fixture-old"));
+    let nonce = response["state"].as_str().unwrap();
+    let callback = format!("/api/oauth/google/callback?error=access_denied&state={nonce}");
+    assert_eq!(send_raw(&app, "GET", &callback, None, None).await.0, StatusCode::BAD_REQUEST);
+    assert!(!state.pending_google_oauth.lock().await.contains_key(nonce));
+    let stored = state.db.get_storage_backend("drive", &alice.user.id).unwrap().unwrap();
+    assert_eq!(serde_json::to_value(stored.config).unwrap(), serde_json::to_value(config).unwrap());
 }

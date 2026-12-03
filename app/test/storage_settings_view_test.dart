@@ -1,11 +1,34 @@
 import 'package:dropdrawer_app/models/models.dart';
+import 'package:dropdrawer_app/services/drawer_window_service.dart';
 import 'package:dropdrawer_app/state/drawer_controller.dart';
 import 'package:dropdrawer_app/ui/storage_settings_view.dart';
 import 'package:dropdrawer_app/ui/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+class _Window extends DrawerWindowService {
+  String? opened;
+  @override
+  bool get isLinux => false;
+  @override
+  Future<bool> openExternalUrl(String url) async {
+    opened = url;
+    return true;
+  }
+}
+
 class _StorageController extends DropDrawerController {
+  final browser = _Window();
+  @override
+  DrawerWindowService get windowService => browser;
+
+  String? reconnectId;
+  @override
+  Future<({String url, String? confirmationCode})> reconnectGoogleDrive(String id) async {
+    reconnectId = id;
+    return (url: 'https://accounts.google.com/test', confirmationCode: '12345678');
+  }
+
   String? selectedBackend;
   String? editedBackend;
   Map<String, dynamic>? savedConfig;
@@ -120,6 +143,7 @@ void main() {
           await tester.tap(find.byTooltip('编辑').first);
         }
         await tester.pumpAndSettle();
+        expect(find.text('重新授权 Google Drive'), findsNothing);
         expect(find.text('1024'), findsOneWidget);
         await tester.enterText(find.byType(TextField).first, '本地归档');
         await tester.enterText(find.byType(TextField).last, '');
@@ -129,6 +153,19 @@ void main() {
         expect(controller.editedBackend, 'local');
         expect(controller.savedConfig, {'max_bytes': null});
         expect(find.text('本地归档'), findsOneWidget);
+        if (phone) {
+          await tester.tap(find.text('Google Drive'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('编辑'));
+        } else {
+          await tester.tap(find.byTooltip('编辑').last);
+        }
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('重新授权 Google Drive'));
+        await tester.pumpAndSettle();
+        expect(controller.reconnectId, 'drive');
+        expect(controller.browser.opened, 'https://accounts.google.com/test');
+        expect(find.textContaining('12345678'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );

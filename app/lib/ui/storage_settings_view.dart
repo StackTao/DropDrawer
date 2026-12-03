@@ -130,6 +130,45 @@ class _StorageSettingsViewState extends State<StorageSettingsView> {
     });
   }
 
+  Future<void> _reconnectGoogleDrive(StorageBackendSummary backend) async {
+    setState(() {
+      _saving = true;
+      _feedback = null;
+    });
+    try {
+      final auth = await widget.controller.reconnectGoogleDrive(backend.id);
+      if (!mounted) return;
+      final code = auth.confirmationCode;
+      if (code == null || code.isEmpty) throw StateError(l10n.theServerReturnedAnInvalidGoogle);
+      if (!await widget.controller.windowService.openExternalUrl(auth.url)) {
+        throw StateError(l10n.couldnTOpenTheBrowser);
+      }
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(l10n.reconnectGoogleDrive),
+          content: SelectableText('${l10n.useOriginalDriveAccount}\n\n${l10n.oauthDeviceCode(code)}'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text(MaterialLocalizations.of(context).closeButtonLabel),
+            ),
+          ],
+        ),
+      );
+      if (mounted) await widget.controller.refreshStorageBackends();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _feedbackOk = false;
+        _feedback = l10n.authorizationFailedToStart(e);
+      });
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
   Future<void> _launchGoogleOAuth() async {
     if (_clientIdCtrl.text.trim().isEmpty ||
         _clientSecretCtrl.text.trim().isEmpty) {
@@ -937,6 +976,14 @@ class _StorageSettingsViewState extends State<StorageSettingsView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (backend.kind == 'google_drive') ...[
+          OutlinedButton.icon(
+            onPressed: _saving ? null : () => _reconnectGoogleDrive(backend),
+            icon: const Icon(CupertinoIcons.arrow_clockwise, size: 16),
+            label: Text(l10n.reconnectGoogleDrive),
+          ),
+          const SizedBox(height: 8),
+        ],
         if (phone)
           PhoneSection(
             header: l10n.editStorage,

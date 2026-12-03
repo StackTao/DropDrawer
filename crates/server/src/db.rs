@@ -1178,6 +1178,16 @@ impl Database {
         .map_err(Into::into)
     }
 
+    /// Only metadata for previously uploaded objects is needed to verify Drive ownership.
+    pub(crate) fn drive_owner_samples(&self, backend: &str, user: &str) -> anyhow::Result<Vec<String>> {
+        let conn = self.lock_conn();
+        let mut stmt = conn.prepare(
+            "SELECT storage_path FROM drawer_items WHERE storage_backend_id = ?1 AND user_id = ?2
+             AND cloud_ready = 1 AND storage_path <> '' ORDER BY created_at DESC LIMIT 3",
+        )?;
+        Ok(stmt.query_map(params![backend, user], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn get_default_storage_backend(
         &self,
         user_id: &str,
