@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:cryptography/cryptography.dart' as signing;
+import 'package:dropdrawer_app/l10n/l10n.dart';
 import 'package:dropdrawer_app/services/app_update_service.dart';
 import 'package:dropdrawer_app/services/drawer_window_service.dart';
 import 'package:dropdrawer_app/state/app_update_controller.dart';
@@ -545,6 +546,57 @@ void main() {
         expect(tester.takeException(), isNull);
         // Cancels the install watchdog before the test's pending-timer check.
         c.dispose();
+      });
+    }
+
+    for (final language in [AppLanguage.chinese, AppLanguage.english]) {
+      testWidgets('narrow desktop update states in ${language.name}', (tester) async {
+        final previous = AppLocale.preference;
+        addTearDown(() => AppLocale.apply(previous));
+        AppLocale.apply(language);
+        final c = await _controller(service: _FakeService());
+        addTearDown(c.dispose);
+        final update = _update('0.2.0');
+        for (final phase in UpdatePhase.values) {
+          c.phase = phase;
+          c.update = switch (phase) {
+            UpdatePhase.available || UpdatePhase.downloading ||
+            UpdatePhase.installing || UpdatePhase.failed => update,
+            _ => null,
+          };
+          c.progress = phase == UpdatePhase.downloading ? 0.45 : null;
+          await tester.pumpWidget(MaterialApp(
+            home: Scaffold(
+              body: MediaQuery(
+                data: const MediaQueryData(textScaler: TextScaler.linear(1.3)),
+                child: SizedBox(
+                  width: 280,
+                  child: UpdateSettings(updates: c, mobile: false),
+                ),
+              ),
+            ),
+          ));
+          expect(tester.takeException(), isNull, reason: phase.name);
+          expect(find.text(l10n.updateAndRestart),
+              c.update != null && !c.busy ? findsOneWidget : findsNothing);
+          expect(find.text(l10n.checkForUpdates), c.busy ? findsNothing : findsOneWidget);
+          if (phase == UpdatePhase.available) {
+            expect(find.text(l10n.availableUpdateSize(update.version, '30.0')), findsOneWidget);
+          }
+          if (phase == UpdatePhase.downloading) {
+            expect(tester.widget<LinearProgressIndicator>(
+              find.byType(LinearProgressIndicator),
+            ).value, 0.45);
+          }
+        }
+        c.manualPackage = File('installer.dmg');
+        c.phase = UpdatePhase.failed;
+        c.update = update;
+        await tester.pumpWidget(MaterialApp(
+          home: Scaffold(body: UpdateSettings(updates: c, mobile: false)),
+        ));
+        expect(find.text(l10n.openInstaller), findsOneWidget);
+        expect(find.text(l10n.updateAndRestart), findsNothing);
       });
     }
 

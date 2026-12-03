@@ -935,7 +935,11 @@ class _StorageSettingsViewState extends State<StorageSettingsView> {
     final backend = _editingBackend!;
     final local = backend.kind == 'local';
     final target = '${_kindLabel(backend.kind)} · ${backend.displayTarget}';
-    final note = local ? l10n.leaveTheCapacityLimitEmptyFor : l10n.leaveFieldsEmptyToKeepThe;
+    final note = local
+        ? l10n.leaveTheCapacityLimitEmptyFor
+        : phone
+            ? l10n.leaveFieldsEmptyToKeepThe
+            : l10n.changeStorageLocationHint;
 
     Widget field(
       String label,
@@ -954,7 +958,8 @@ class _StorageSettingsViewState extends State<StorageSettingsView> {
         : MacFormField(
             controller: controller,
             label: label,
-            placeholder: placeholder,
+            labelAbove: !local,
+            placeholder: obscure ? l10n.keepCurrentValue : placeholder,
             obscureText: obscure,
           );
 

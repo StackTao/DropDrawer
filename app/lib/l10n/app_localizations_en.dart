@@ -237,8 +237,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get checkForUpdatesAutomatically => 'Check for updates automatically';
 
   @override
-  String updateToMbAndRestart(Object version, Object mb) {
-    return 'Update to $version ($mb MB) and restart';
+  String get changeStorageLocationHint =>
+      'To change the storage location, use “Add storage”.';
+
+  @override
+  String get keepCurrentValue => 'Leave blank to keep current value';
+
+  @override
+  String get updateAndRestart => 'Update and restart';
+
+  @override
+  String availableUpdateSize(Object version, Object mb) {
+    return 'New version $version · $mb MB';
   }
 
   @override
@@ -255,7 +265,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get developmentBuildNoReleaseTagAt =>
-      'Development build (no release tag at build time). Updates aren\'t checked.';
+      'Development builds do not check for updates.';
 
   @override
   String get checksForANewVersionOnce => 'Checks for a new version once a day.';

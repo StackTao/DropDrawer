@@ -161,6 +161,18 @@ void main() {
           await tester.tap(find.byTooltip('编辑').last);
         }
         await tester.pumpAndSettle();
+        if (!phone) {
+          expect(find.text('留空保留原值'), findsNWidgets(2));
+          for (final label in ['Client Secret', 'Refresh Token']) {
+            final title = find.text(label);
+            final input = find.descendant(
+              of: find.ancestor(of: title, matching: find.byType(MacFormField)),
+              matching: find.byType(TextField),
+            );
+            expect(tester.getBottomLeft(title).dy, lessThan(tester.getTopLeft(input).dy));
+            expect(tester.widget<TextField>(input).obscureText, isTrue);
+          }
+        }
         await tester.tap(find.text('重新授权 Google Drive'));
         await tester.pumpAndSettle();
         expect(controller.reconnectId, 'drive');

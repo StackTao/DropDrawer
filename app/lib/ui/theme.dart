@@ -686,6 +686,7 @@ class MacSegmentedControl<T> extends StatelessWidget {
 class MacFormField extends StatelessWidget {
   final TextEditingController controller;
   final String label;
+  final bool labelAbove;
   final String? placeholder;
   final bool obscureText;
   final ValueChanged<String>? onSubmitted;
@@ -694,6 +695,7 @@ class MacFormField extends StatelessWidget {
     super.key,
     required this.controller,
     required this.label,
+    this.labelAbove = false,
     this.placeholder,
     this.obscureText = false,
     this.onSubmitted,
@@ -703,47 +705,49 @@ class MacFormField extends StatelessWidget {
   Widget build(BuildContext context) {
     final touch = UiDensity.isTouch(context);
     final fieldFont = touch ? 15.0 : 12.5;
+    final title = Text(
+      label,
+      style: TextStyle(
+        fontSize: touch ? 14 : 12,
+        color: MacPalette.textSecondary,
+        fontWeight: FontWeight.w500,
+      ),
+    );
+    final input = TextField(
+      controller: controller,
+      obscureText: obscureText,
+      onSubmitted: onSubmitted,
+      style: TextStyle(
+        fontSize: fieldFont,
+        color: MacPalette.textPrimary,
+      ),
+      cursorColor: MacPalette.textPrimary,
+      cursorWidth: 1.5,
+      decoration: InputDecoration(
+        isDense: true,
+        contentPadding: EdgeInsets.zero,
+        border: InputBorder.none,
+        filled: false,
+        hintText: placeholder,
+        hintStyle: TextStyle(
+          fontSize: fieldFont,
+          color: MacPalette.textTertiary,
+        ),
+      ),
+    );
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: 12, vertical: touch ? 12 : 8),
-      child: Row(
-        children: [
-          SizedBox(
-            width: touch ? 92 : 68,
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: touch ? 14 : 12,
-                color: MacPalette.textSecondary,
-                fontWeight: FontWeight.w500,
-              ),
+      child: labelAbove
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [title, const SizedBox(height: 4), input],
+            )
+          : Row(
+              children: [
+                SizedBox(width: touch ? 92 : 68, child: title),
+                Expanded(child: input),
+              ],
             ),
-          ),
-          Expanded(
-            child: TextField(
-              controller: controller,
-              obscureText: obscureText,
-              onSubmitted: onSubmitted,
-              style: TextStyle(
-                fontSize: fieldFont,
-                color: MacPalette.textPrimary,
-              ),
-              cursorColor: MacPalette.textPrimary,
-              cursorWidth: 1.5,
-              decoration: InputDecoration(
-                isDense: true,
-                contentPadding: EdgeInsets.zero,
-                border: InputBorder.none,
-                filled: false,
-                hintText: placeholder,
-                hintStyle: TextStyle(
-                  fontSize: fieldFont,
-                  color: MacPalette.textTertiary,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

@@ -21,44 +21,59 @@ class UpdateSettings extends StatelessWidget {
         final installed = updates.installed;
         final version = installed?.version;
         if (mobile) return _buildPhone(version?.toString());
-        final titleSize = mobile ? 14.0 : 12.0;
-        final noteSize = mobile ? 12.5 : 10.5;
-        final buttonHeight = mobile ? 44.0 : 30.0;
+        final update = updates.update;
+        final manual = updates.manualPackage != null;
+        final available = update != null && !updates.busy;
+        final note = TextStyle(fontSize: 11, color: MacPalette.textSecondary);
+        final linkStyle = TextButton.styleFrom(
+          minimumSize: const Size(0, 30),
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          foregroundColor: MacPalette.accent,
+          textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(fontSize: 12),
+        );
         return Padding(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
                 children: [
-                  Expanded(
-                    child: Text(
-                      version == null ? 'DropDrawer' : 'DropDrawer $version',
-                      style: TextStyle(
-                        fontSize: titleSize,
-                        fontWeight: FontWeight.w500,
-                        color: MacPalette.textPrimary,
-                      ),
+                  Text(
+                    version == null ? 'DropDrawer' : 'DropDrawer $version',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: MacPalette.textPrimary,
                     ),
                   ),
-                  if (updates.canUpdate)
-                    Text(
-                      l10n.checkAutomatically,
-                      style: TextStyle(fontSize: noteSize, color: MacPalette.textSecondary),
-                    ),
-                  if (updates.canUpdate)
-                    AdaptiveSwitch(
-                      value: updates.autoCheck,
-                      onChanged: updates.setAutoCheck,
-                    ),
+                  TextButton(
+                    style: linkStyle,
+                    onPressed: updates.openReleasePage,
+                    child: Text(update == null ? l10n.releases : l10n.releaseNotes),
+                  ),
                 ],
               ),
-              const SizedBox(height: 2),
               Semantics(
                 liveRegion: true,
-                child: Text(
-                  _status(),
-                  style: TextStyle(fontSize: noteSize, color: MacPalette.textTertiary),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (available)
+                      Text(
+                        update.manualOnly
+                            ? l10n.versionIsAvailable(update.version)
+                            : l10n.availableUpdateSize(update.version, _megabytes(update)),
+                        style: TextStyle(fontSize: 12, color: MacPalette.textPrimary),
+                      ),
+                    if (available && updates.phase == UpdatePhase.failed)
+                      const SizedBox(height: 4),
+                    if (!available || updates.phase != UpdatePhase.available)
+                      Text(_status(), style: note),
+                  ],
                 ),
               ),
               if (updates.phase == UpdatePhase.checking ||
@@ -74,36 +89,49 @@ class UpdateSettings extends StatelessWidget {
                   ),
                 ),
               ],
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                children: [
-                  if (updates.canUpdate)
-                    OutlinedButton(
-                      style: OutlinedButton.styleFrom(minimumSize: Size(0, buttonHeight)),
-                      onPressed: updates.busy ? null : () => updates.check(),
-                      child: Text(l10n.checkForUpdates),
-                    ),
-                  if (updates.update != null && updates.manualPackage == null)
-                    FilledButton(
-                      style: FilledButton.styleFrom(minimumSize: Size(0, buttonHeight)),
-                      onPressed: updates.busy ? null : updates.install,
-                      child: Text(_installLabel(updates.update!)),
-                    ),
-                  if (updates.manualPackage != null)
-                    FilledButton(
-                      style: FilledButton.styleFrom(minimumSize: Size(0, buttonHeight)),
-                      onPressed: updates.openManualPackage,
-                      child: Text(l10n.openInstaller),
-                    ),
-                  TextButton(
-                    style: TextButton.styleFrom(minimumSize: Size(0, buttonHeight)),
-                    onPressed: updates.openReleasePage,
-                    child: Text(updates.update == null ? l10n.releases : l10n.releaseNotes),
+              if (!updates.busy && (manual || update != null)) ...[
+                const SizedBox(height: 10),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 32),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
-                ],
-              ),
+                  onPressed: manual ? updates.openManualPackage : updates.install,
+                  child: Text(manual
+                      ? l10n.openInstaller
+                      : update!.manualOnly
+                          ? l10n.manualDownload
+                          : l10n.updateAndRestart),
+                ),
+              ],
+              if (updates.canUpdate) ...[
+                Divider(height: 18, color: MacPalette.hairline),
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  children: [
+                    MergeSemantics(
+                      child: Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          AdaptiveSwitch(
+                            value: updates.autoCheck,
+                            onChanged: updates.setAutoCheck,
+                          ),
+                          Text(l10n.checkAutomatically, style: note),
+                        ],
+                      ),
+                    ),
+                    if (!updates.busy)
+                      TextButton(
+                        style: linkStyle,
+                        onPressed: () => updates.check(),
+                        child: Text(l10n.checkForUpdates),
+                      ),
+                  ],
+                ),
+              ],
             ],
           ),
         );
@@ -169,13 +197,12 @@ class UpdateSettings extends StatelessWidget {
     );
   }
 
-  String _installLabel(AppUpdate update) {
-    if (update.manualOnly) return l10n.manualDownload;
-    final mb = (update.package.size / 1048576).toStringAsFixed(1);
-    return updates.platform.isDesktop
-        ? l10n.updateToMbAndRestart(update.version, mb)
-        : l10n.updateToMb(update.version, mb);
-  }
+  String _megabytes(AppUpdate update) =>
+      (update.package.size / 1048576).toStringAsFixed(1);
+
+  String _installLabel(AppUpdate update) => update.manualOnly
+      ? l10n.manualDownload
+      : l10n.updateToMb(update.version, _megabytes(update));
 
   String _status() {
     final installed = updates.installed;

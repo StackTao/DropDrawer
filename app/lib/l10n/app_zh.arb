@@ -95,8 +95,11 @@
   "releaseNotes": "更新说明",
   "aboutUpdates": "关于与更新",
   "checkForUpdatesAutomatically": "自动检查更新",
-  "updateToMbAndRestart": "更新到 {version}（{mb} MB）并重启",
-  "@updateToMbAndRestart": {
+  "changeStorageLocationHint": "更换存储位置请使用「添加云盘」。",
+  "keepCurrentValue": "留空保留原值",
+  "updateAndRestart": "更新并重启",
+  "availableUpdateSize": "新版本 {version} · {mb} MB",
+  "@availableUpdateSize": {
     "placeholders": {
       "version": {
         "type": "Object"
@@ -119,7 +122,7 @@
   },
   "readingVersion": "正在读取版本…",
   "getNewVersionsForThisPlatform": "这个平台的新版本请从发布页获取。",
-  "developmentBuildNoReleaseTagAt": "开发版本（构建时未指定发布标签），不检查更新。",
+  "developmentBuildNoReleaseTagAt": "开发版本不检查更新。",
   "checksForANewVersionOnce": "每天自动检查一次新版本。",
   "automaticChecksAreOff": "已关闭自动检查。",
   "checkingForUpdates": "正在检查更新…",

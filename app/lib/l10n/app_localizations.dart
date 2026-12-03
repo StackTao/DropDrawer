@@ -476,11 +476,29 @@ abstract class AppLocalizations {
   /// **'自动检查更新'**
   String get checkForUpdatesAutomatically;
 
-  /// No description provided for @updateToMbAndRestart.
+  /// No description provided for @changeStorageLocationHint.
   ///
   /// In zh, this message translates to:
-  /// **'更新到 {version}（{mb} MB）并重启'**
-  String updateToMbAndRestart(Object version, Object mb);
+  /// **'更换存储位置请使用「添加云盘」。'**
+  String get changeStorageLocationHint;
+
+  /// No description provided for @keepCurrentValue.
+  ///
+  /// In zh, this message translates to:
+  /// **'留空保留原值'**
+  String get keepCurrentValue;
+
+  /// No description provided for @updateAndRestart.
+  ///
+  /// In zh, this message translates to:
+  /// **'更新并重启'**
+  String get updateAndRestart;
+
+  /// No description provided for @availableUpdateSize.
+  ///
+  /// In zh, this message translates to:
+  /// **'新版本 {version} · {mb} MB'**
+  String availableUpdateSize(Object version, Object mb);
 
   /// No description provided for @updateToMb.
   ///
@@ -503,7 +521,7 @@ abstract class AppLocalizations {
   /// No description provided for @developmentBuildNoReleaseTagAt.
   ///
   /// In zh, this message translates to:
-  /// **'开发版本（构建时未指定发布标签），不检查更新。'**
+  /// **'开发版本不检查更新。'**
   String get developmentBuildNoReleaseTagAt;
 
   /// No description provided for @checksForANewVersionOnce.

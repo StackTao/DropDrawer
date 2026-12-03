@@ -215,8 +215,17 @@ class AppLocalizationsZh extends AppLocalizations {
   String get checkForUpdatesAutomatically => '自动检查更新';
 
   @override
-  String updateToMbAndRestart(Object version, Object mb) {
-    return '更新到 $version（$mb MB）并重启';
+  String get changeStorageLocationHint => '更换存储位置请使用「添加云盘」。';
+
+  @override
+  String get keepCurrentValue => '留空保留原值';
+
+  @override
+  String get updateAndRestart => '更新并重启';
+
+  @override
+  String availableUpdateSize(Object version, Object mb) {
+    return '新版本 $version · $mb MB';
   }
 
   @override
@@ -231,7 +240,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get getNewVersionsForThisPlatform => '这个平台的新版本请从发布页获取。';
 
   @override
-  String get developmentBuildNoReleaseTagAt => '开发版本（构建时未指定发布标签），不检查更新。';
+  String get developmentBuildNoReleaseTagAt => '开发版本不检查更新。';
 
   @override
   String get checksForANewVersionOnce => '每天自动检查一次新版本。';
