@@ -1015,7 +1015,7 @@ class DropDrawerController extends ChangeNotifier {
     final api = _api;
     if (!p2p.loadLibrary()) {
       p2pReady = false;
-      statusBanner = 'P2P native lib not loaded — running in Cloud/Relay mode';
+      statusBanner = l10n.p2pNativeLibNotLoaded;
       return;
     }
     try {
@@ -1046,7 +1046,7 @@ class DropDrawerController extends ChangeNotifier {
       );
     } catch (e) {
       p2pReady = false;
-      statusBanner = 'P2P init warning: $e';
+      statusBanner = l10n.p2pInitWarning(e);
     }
   }
 
@@ -1138,11 +1138,11 @@ class DropDrawerController extends ChangeNotifier {
       } else if (finished && savedPath != null) {
         final transport = switch (channel) {
           'p2p_replica' => l10n.lanCopy,
-          'p2p_direct' => 'P2P Direct',
-          'p2p_relay' => 'P2P Relay',
+          'p2p_direct' => l10n.p2pDirect,
+          'p2p_relay' => l10n.p2pRelay,
           _ => 'P2P',
         };
-        statusBanner = 'Downloaded via $transport';
+        statusBanner = l10n.downloadedVia(transport);
       }
     }
     if (structural) {

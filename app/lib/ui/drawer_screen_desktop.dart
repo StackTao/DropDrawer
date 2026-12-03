@@ -156,7 +156,7 @@ extension _DesktopLayout on _DrawerScreenState {
                     ? (c.windowService.windowsBackdrop
                         ? const Color(0xB32B2B2B)
                         : const Color(0xFF2B2B2B))
-                    : const Color(0xEC1C1C20),
+                    : MacPalette.elevatedBg.withValues(alpha: 0.92),
                 borderRadius: BorderRadius.circular(pillRadius),
                 border: Border.all(
                   color: MacPalette.accent.withValues(alpha: 0.55),

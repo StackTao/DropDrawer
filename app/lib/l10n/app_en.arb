@@ -632,5 +632,9 @@
   "removeItemTitle": "Remove this item?",
   "removeItemMessage": "“{itemName}” will be removed from the drawer. Original files on this device are kept.",
   "removeSelectedTitle": "Remove selected items?",
-  "removeSelectedMessage": "{count, plural, =1{This removes 1 selected item from the drawer. Original files on this device are kept.} other{This removes {count} selected items from the drawer. Original files on this device are kept.}}"
+  "removeSelectedMessage": "{count, plural, =1{This removes 1 selected item from the drawer. Original files on this device are kept.} other{This removes {count} selected items from the drawer. Original files on this device are kept.}}",
+  "p2pRelay": "P2P relay",
+  "p2pNativeLibNotLoaded": "P2P library unavailable. Files can still transfer through cloud storage.",
+  "p2pInitWarning": "P2P init warning: {e}",
+  "downloadedVia": "Downloaded via {transport}"
 }

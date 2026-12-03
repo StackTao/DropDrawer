@@ -3909,6 +3909,30 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'将从抽屉中移出已选的 {count} 项内容。本机原文件会保留。'**
   String removeSelectedMessage(int count);
+
+  /// No description provided for @p2pRelay.
+  ///
+  /// In zh, this message translates to:
+  /// **'P2P 中继'**
+  String get p2pRelay;
+
+  /// No description provided for @p2pNativeLibNotLoaded.
+  ///
+  /// In zh, this message translates to:
+  /// **'P2P 原生库未加载，可通过云端传输文件'**
+  String get p2pNativeLibNotLoaded;
+
+  /// No description provided for @p2pInitWarning.
+  ///
+  /// In zh, this message translates to:
+  /// **'P2P 初始化警告：{e}'**
+  String p2pInitWarning(Object e);
+
+  /// No description provided for @downloadedVia.
+  ///
+  /// In zh, this message translates to:
+  /// **'已通过 {transport} 下载'**
+  String downloadedVia(String transport);
 }
 
 class _AppLocalizationsDelegate

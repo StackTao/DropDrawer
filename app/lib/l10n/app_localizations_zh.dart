@@ -2190,4 +2190,20 @@ class AppLocalizationsZh extends AppLocalizations {
   String removeSelectedMessage(int count) {
     return '将从抽屉中移出已选的 $count 项内容。本机原文件会保留。';
   }
+
+  @override
+  String get p2pRelay => 'P2P 中继';
+
+  @override
+  String get p2pNativeLibNotLoaded => 'P2P 原生库未加载，可通过云端传输文件';
+
+  @override
+  String p2pInitWarning(Object e) {
+    return 'P2P 初始化警告：$e';
+  }
+
+  @override
+  String downloadedVia(String transport) {
+    return '已通过 $transport 下载';
+  }
 }

@@ -575,7 +575,7 @@ class _DrawerScreenState extends State<DrawerScreen>
   Widget _buildCollapsedHandle(DropDrawerController c) {
     final isLeft = c.windowService.dockSide == 'left';
     final edgeBorderSide = BorderSide(
-      color: Colors.white.withValues(alpha: _handleHovered ? 0.48 : 0.18),
+      color: MacPalette.fill(_handleHovered ? 0.48 : 0.18),
       width: 0.7,
     );
 
@@ -594,7 +594,7 @@ class _DrawerScreenState extends State<DrawerScreen>
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 140),
           decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: _handleHovered ? 0.65 : 0.42),
+            color: MacPalette.shade(_handleHovered ? 0.65 : 0.42),
             borderRadius: isLeft
                 ? const BorderRadius.horizontal(right: Radius.circular(6))
                 : const BorderRadius.horizontal(left: Radius.circular(6)),
@@ -608,7 +608,7 @@ class _DrawerScreenState extends State<DrawerScreen>
               width: 3,
               height: _handleHovered ? 40 : 28,
               decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: _handleHovered ? 0.95 : 0.5),
+                color: MacPalette.fill(_handleHovered ? 0.95 : 0.5),
                 borderRadius: BorderRadius.circular(2),
               ),
             ),

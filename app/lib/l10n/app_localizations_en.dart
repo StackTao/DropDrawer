@@ -2516,4 +2516,21 @@ class AppLocalizationsEn extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get p2pRelay => 'P2P relay';
+
+  @override
+  String get p2pNativeLibNotLoaded =>
+      'P2P library unavailable. Files can still transfer through cloud storage.';
+
+  @override
+  String p2pInitWarning(Object e) {
+    return 'P2P init warning: $e';
+  }
+
+  @override
+  String downloadedVia(String transport) {
+    return 'Downloaded via $transport';
+  }
 }

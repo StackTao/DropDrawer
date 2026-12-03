@@ -552,7 +552,7 @@ class _FileIconBox extends StatelessWidget {
               width: 12,
               height: 12,
               decoration: BoxDecoration(
-                color: const Color(0xFF2C2C2E),
+                color: MacPalette.elevatedBg,
                 shape: BoxShape.circle,
                 border: Border.all(color: MacPalette.hairline, width: 0.8),
               ),

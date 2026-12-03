@@ -1531,5 +1531,23 @@
         "type": "int"
       }
     }
+  },
+  "p2pRelay": "P2P 中继",
+  "p2pNativeLibNotLoaded": "P2P 原生库未加载，可通过云端传输文件",
+  "p2pInitWarning": "P2P 初始化警告：{e}",
+  "@p2pInitWarning": {
+    "placeholders": {
+      "e": {
+        "type": "Object"
+      }
+    }
+  },
+  "downloadedVia": "已通过 {transport} 下载",
+  "@downloadedVia": {
+    "placeholders": {
+      "transport": {
+        "type": "String"
+      }
+    }
   }
 }
