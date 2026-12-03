@@ -9,19 +9,27 @@ trap 'rm -rf "$tmp"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 if [ "${1:-}" = --local ]; then
-    cp "$2/$asset" "$2/$asset.sha256" "$tmp/"
+    cp "$2/DropDrawer-CLI.zip" "$2/SHA256SUMS.txt" "$tmp/"
     shift 2
 else
     base=https://github.com/StackTao/DropDrawer/releases/latest/download
-    for file in "$asset" "$asset.sha256"; do
+    for file in DropDrawer-CLI.zip SHA256SUMS.txt; do
         curl --proto '=https' --proto-redir '=https' -fsSL "$base/$file" -o "$tmp/$file"
     done
 fi
 if command -v sha256sum >/dev/null; then
-    actual=$(sha256sum "$tmp/$asset")
+    actual=$(sha256sum "$tmp/DropDrawer-CLI.zip")
 else
-    actual=$(shasum -a 256 "$tmp/$asset")
+    actual=$(shasum -a 256 "$tmp/DropDrawer-CLI.zip")
 fi
-[ "${actual%% *}  $asset" = "$(cat "$tmp/$asset.sha256")" ] || { echo "CLI checksum mismatch" >&2; exit 1; }
+grep -Fxq "${actual%% *}  DropDrawer-CLI.zip" "$tmp/SHA256SUMS.txt" || { echo "CLI checksum mismatch" >&2; exit 1; }
+if command -v unzip >/dev/null; then
+    unzip -p "$tmp/DropDrawer-CLI.zip" "$asset" > "$tmp/$asset"
+elif command -v bsdtar >/dev/null; then
+    bsdtar -xOf "$tmp/DropDrawer-CLI.zip" "$asset" > "$tmp/$asset"
+else
+    echo "Install unzip or bsdtar to extract the CLI." >&2
+    exit 1
+fi
 chmod 700 "$tmp/$asset"
 "$tmp/$asset" install "$@"

@@ -26,6 +26,7 @@ ASSET_NAMES = frozenset({
     "DropDrawer-Linux-x64.tar.gz",
     "DropDrawer-iOS-native-arm64-unsigned.ipa",
     "SHA256SUMS.txt",
+    "DropDrawer-CLI.zip",
     "install-cli.sh",
     "install-cli.ps1",
     *(f"dropdrawer-{system}-{arch}{suffix}{checksum}"

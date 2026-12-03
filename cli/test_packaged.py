@@ -65,8 +65,8 @@ class PackageTest(unittest.TestCase):
 
             bad = home / "bad download"
             bad.mkdir()
-            shutil.copy2(download, bad / download.name)
-            (bad / (download.name + ".sha256")).write_text("0" * 64 + "  " + download.name)
+            shutil.copy2(out / "DropDrawer-CLI.zip", bad)
+            (bad / "SHA256SUMS.txt").write_text("0" * 64 + "  DropDrawer-CLI.zip")
             failed = subprocess.run([*bootstrap[:-1], str(bad)], env=system_env, capture_output=True)
             self.assertNotEqual(failed.returncode, 0)
             self.assertEqual(hashlib.sha256(exe.read_bytes()).hexdigest(), stamp)

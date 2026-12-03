@@ -6,6 +6,8 @@ import shutil
 import subprocess
 import sys
 
+from bundle_cli import bundle
+
 ROOT = Path(__file__).resolve().parents[1]
 out = ROOT / "dist/cli"
 work = ROOT / "target/cli-package"
@@ -23,4 +25,8 @@ exe.with_name(exe.name + ".sha256").write_text(
     hashlib.sha256(exe.read_bytes()).hexdigest() + "  " + exe.name + "\n", encoding="ascii")
 bootstrap = "install-cli.ps1" if system == "windows" else "install-cli.sh"
 shutil.copy2(ROOT / "scripts" / bootstrap, out / bootstrap)
+# Test the same archive and manifest format used by the combined public release.
+archive = bundle(out, [exe])
+(out / "SHA256SUMS.txt").write_text(
+    hashlib.sha256(archive.read_bytes()).hexdigest() + "  " + archive.name + "\n", encoding="ascii")
 print(exe)
