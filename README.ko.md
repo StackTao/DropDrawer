@@ -92,13 +92,31 @@ DropDrawer는 파일을 전송하고 임시로 보관하는 자체 호스팅 지
 
 | 플랫폼 | 설치 파일 또는 빌드 방법 |
 | --- | --- |
-| macOS (Apple silicon) | [macOS 패키징 스크립트](scripts/build_macos_release.sh)로 `dist/DropDrawer-macOS.dmg`를 만듭니다. DMG를 열고 DropDrawer를 응용 프로그램 폴더로 끌어다 놓으세요. |
-| Windows (x64) | 성공한 [Windows installer](https://github.com/StackTao/DropDrawer/actions/workflows/windows-installer.yml) 실행에서 `DropDrawer-Windows-x64` 빌드 결과물을 다운로드합니다. 압축을 풀고 설치 프로그램을 실행하세요. |
-| Linux (x64, 미리보기) | 성공한 [Linux desktop](https://github.com/StackTao/DropDrawer/actions/workflows/linux-desktop.yml) 실행에서 `DropDrawer-Linux-x64` 빌드 결과물을 다운로드합니다. `.AppImage`를 바로 실행하거나 `.tar.gz`의 압축을 풀고 `./install.sh`를 실행하세요. X11(XWayland 포함)에서는 Windows와 같은 가장자리 서랍, 전역 단축키, 트레이 아이콘을 쓸 수 있습니다. |
-| Android | 성공한 [Android APK](https://github.com/StackTao/DropDrawer/actions/workflows/android-apk.yml) 실행에서 `DropDrawer-Android-APK` 빌드 결과물을 다운로드합니다. 압축을 풀고 해당 APK를 설치하세요. |
-| iOS 16.2+ | macOS에서 네이티브 SwiftUI(`apple/`)와 Xcode로 [소스에서 빌드](#소스에서-빌드)합니다. 실제 기기에 설치하려면 코드 서명이 필요합니다. |
+| macOS (Apple silicon) | [DMG](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-macOS-arm64.dmg) |
+| Windows (x64) | [Setup.exe](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Windows-x64-Setup.exe) |
+| Linux (x64, 미리보기) | [AppImage](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Linux-x64.AppImage) · [tar.gz](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Linux-x64.tar.gz) (`./install.sh`) |
+| Android | [ARM64 APK](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Android-arm64.apk) · [Universal APK](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Android-universal.apk) |
+| iOS 16.2+ | [IPA](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-iOS-native-arm64-unsigned.ipa) (서명 후 설치) |
 
-Windows와 Android 빌드 결과물은 30일 동안 보관됩니다. 권한이 있는 저장소 구성원은 워크플로를 수동으로 실행해 새 설치 파일을 만들 수 있습니다.
+Windows와 Linux 데스크톱 앱은 [공식 다운로드 페이지](https://drop.stacktao.cn/#download)에서 수동으로 업데이트할 수 있습니다.
+
+### 명령 한 줄로 CLI와 Codex Skill 설치
+
+데스크톱 앱에 로그인했다면 환경설정에서 AI 파일 전송을 켜 현재 계정을 사용할 수 있습니다. 독립 실행형 CLI를 쓰려면 운영체제에 맞는 명령을 Codex에 실행해 달라고 하거나 터미널에서 실행하세요. x64와 ARM64를 지원하며 Python이나 Node.js를 따로 설치할 필요가 없습니다.
+
+macOS / Linux
+
+```sh
+bash -o pipefail -c 'curl -fsSL https://github.com/StackTao/DropDrawer/releases/latest/download/install-cli.sh | sh'
+```
+
+Windows PowerShell
+
+```powershell
+& ([scriptblock]::Create((Invoke-RestMethod https://github.com/StackTao/DropDrawer/releases/latest/download/install-cli.ps1)))
+```
+
+설치 프로그램이 표시한 명령으로 로그인하고 새 Codex 채팅에서 “build/report.pdf를 내 서랍으로 보내 줘”라고 요청하세요. 같은 계정으로 로그인한 휴대폰과 다른 컴퓨터에서 다운로드할 수 있습니다.
 
 ### 첫 번째 파일 전송
 

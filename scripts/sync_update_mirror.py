@@ -26,6 +26,12 @@ ASSET_NAMES = frozenset({
     "DropDrawer-Linux-x64.tar.gz",
     "DropDrawer-iOS-native-arm64-unsigned.ipa",
     "SHA256SUMS.txt",
+    "install-cli.sh",
+    "install-cli.ps1",
+    *(f"dropdrawer-{system}-{arch}{suffix}{checksum}"
+      for system, suffix in (("macos", ""), ("linux", ""), ("windows", ".exe"))
+      for arch in ("x64", "arm64")
+      for checksum in ("", ".sha256")),
 })
 TAG = re.compile(r"v\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?", re.ASCII)
 DIGEST = re.compile(r"sha256:([a-f0-9]{64})")

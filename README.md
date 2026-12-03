@@ -92,15 +92,13 @@ The iPhone drawer offers quick access to files, photos, and the clipboard. Synce
 
 | Platform | Installer or build option |
 | --- | --- |
-| macOS (Apple silicon) | Run the [macOS packaging script](scripts/build_macos_release.sh) to create `dist/DropDrawer-macOS.dmg`. Open the DMG and drag DropDrawer to Applications. |
-| Windows (x64) | Download the `DropDrawer-Windows-x64` artifact from a successful [Windows installer](https://github.com/StackTao/DropDrawer/actions/workflows/windows-installer.yml) run. Unzip it and run the installer. |
-| Linux (x64, preview) | Download the `DropDrawer-Linux-x64` artifact from a successful [Linux desktop](https://github.com/StackTao/DropDrawer/actions/workflows/linux-desktop.yml) run. Run the `.AppImage` directly, or unpack the `.tar.gz` and run `./install.sh`. On X11 (and XWayland) it has the same edge drawer, global shortcut, and tray icon as Windows. |
-| Android | Download the `DropDrawer-Android-APK` artifact from a successful [Android APK](https://github.com/StackTao/DropDrawer/actions/workflows/android-apk.yml) run. Unzip it and install the appropriate APK. |
-| iOS 16.2+ | [Build from source](#build-from-source) on macOS with native SwiftUI (`apple/`) and Xcode. Installing on a physical device requires code signing. |
+| macOS (Apple silicon) | [DMG](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-macOS-arm64.dmg) |
+| Windows (x64) | [Setup.exe](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Windows-x64-Setup.exe) |
+| Linux (x64, preview) | [AppImage](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Linux-x64.AppImage) · [tar.gz](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Linux-x64.tar.gz) (`./install.sh`) |
+| Android | [ARM64 APK](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Android-arm64.apk) · [Universal APK](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Android-universal.apk) |
+| iOS 16.2+ | [IPA](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-iOS-native-arm64-unsigned.ipa) (sign before installing) |
 
-Release builds of DropDrawer check for updates once a day and update with one click; on macOS, Windows, and Linux the app relaunches as the new version. See the [app update guide](docs/APP_UPDATES.md) for platform details and release packaging.
-
-Windows, Android, and Linux build artifacts are kept for 30 days. Repository members with the required permissions can run the workflows manually to generate fresh installers.
+Windows and Linux desktop users can update manually from the [official download page](https://drop.stacktao.cn/#download).
 
 ### Your first transfer
 
@@ -116,7 +114,7 @@ On a computer with DropDrawer, open **Preferences → AI file delivery**. This i
 
 ### Install the standalone CLI and Codex Skill
 
-The standalone package includes its runtime. After a release ships the CLI assets, use the command for your system.
+Install the CLI and Codex Skill together on macOS, Linux or Windows (x64 and ARM64). Run the command for your system, or paste it into Codex and ask it to run it. No separate Python or Node.js installation is required.
 
 macOS / Linux
 
@@ -130,7 +128,7 @@ Windows PowerShell
 & ([scriptblock]::Create((Invoke-RestMethod https://github.com/StackTao/DropDrawer/releases/latest/download/install-cli.ps1)))
 ```
 
-For an unpublished local build, run `sh scripts/install-cli.sh --local dist/cli` from this checkout, or `.\scripts\install-cli.ps1 -AssetDirectory .\dist\cli` in PowerShell. You can also run the downloaded platform executable with `install`. The installer prints the installed command and records its absolute path in the Skill. Start a new agent session after installation.
+The installer prints the executable path and saves it in the Skill. Open a new Codex chat after installation.
 
 On Linux the standalone CLI lives at `~/.local/share/dropdrawer-cli/bin/dropdrawer`. Use that path for the examples below if the desktop launcher is on your PATH.
 

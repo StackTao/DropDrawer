@@ -92,13 +92,31 @@ DropDrawer 是一款可自行架設的跨平台檔案傳輸與暫存工具。桌
 
 | 平台 | 安裝套件或建置方式 |
 | --- | --- |
-| macOS（Apple silicon） | 執行 [macOS 打包指令碼](scripts/build_macos_release.sh) 產生 `dist/DropDrawer-macOS.dmg`，開啟後將 DropDrawer 拖進「應用程式」。 |
-| Windows（x64） | 從成功執行的 [Windows installer](https://github.com/StackTao/DropDrawer/actions/workflows/windows-installer.yml) 工作流程下載 `DropDrawer-Windows-x64` 建置產物，解壓縮後執行安裝程式。 |
-| Linux（x64，預覽） | 從成功執行的 [Linux desktop](https://github.com/StackTao/DropDrawer/actions/workflows/linux-desktop.yml) 工作流程下載 `DropDrawer-Linux-x64` 建置產物，直接執行 `.AppImage`，或解壓縮 `.tar.gz` 後執行 `./install.sh`。在 X11（含 XWayland）下與 Windows 一樣有貼邊抽屜、全域快捷鍵與系統匣圖示。 |
-| Android | 從成功執行的 [Android APK](https://github.com/StackTao/DropDrawer/actions/workflows/android-apk.yml) 工作流程下載 `DropDrawer-Android-APK` 建置產物，解壓縮後安裝對應的 APK。 |
-| iOS 16.2+ | 在 macOS 上使用原生 SwiftUI（`apple/`）和 Xcode [從原始碼建置](#從原始碼建置)。安裝到實體裝置需要設定簽署。 |
+| macOS（Apple silicon） | [DMG](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-macOS-arm64.dmg) |
+| Windows（x64） | [Setup.exe](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Windows-x64-Setup.exe) |
+| Linux（x64，預覽） | [AppImage](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Linux-x64.AppImage) · [tar.gz](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Linux-x64.tar.gz) (`./install.sh`) |
+| Android | [ARM64 APK](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Android-arm64.apk) · [Universal APK](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Android-universal.apk) |
+| iOS 16.2+ | [IPA](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-iOS-native-arm64-unsigned.ipa) (請自行簽署後安裝) |
 
-Windows 和 Android 的建置產物保留 30 天。具有權限的儲存庫成員可手動執行工作流程，以取得新的安裝套件。
+Windows 與 Linux 桌面版請從[官網下載頁](https://drop.stacktao.cn/#download)手動更新。
+
+### 一行安裝 CLI 和 Codex Skill
+
+已登入桌面版時，可在偏好設定啟用 AI 檔案傳送並使用目前帳號。獨立使用時，請將下方指令交給 Codex 執行，或自行在終端機執行。支援 x64 與 ARM64，無需另外安裝 Python 或 Node.js。
+
+macOS / Linux
+
+```sh
+bash -o pipefail -c 'curl -fsSL https://github.com/StackTao/DropDrawer/releases/latest/download/install-cli.sh | sh'
+```
+
+Windows PowerShell
+
+```powershell
+& ([scriptblock]::Create((Invoke-RestMethod https://github.com/StackTao/DropDrawer/releases/latest/download/install-cli.ps1)))
+```
+
+依安裝程式顯示的路徑執行登入指令，再開啟新的 Codex 對話，例如「把 build/report.pdf 傳到我的抽屜」。手機與其他電腦可用同一帳號下載。
 
 ### 第一次傳輸
 

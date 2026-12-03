@@ -92,15 +92,13 @@ DropDrawer 是一款可自托管的跨平台文件传输与暂存工具。桌面
 
 | 平台 | 安装包或构建入口 |
 | --- | --- |
-| macOS（Apple silicon） | 运行 [macOS 打包脚本](scripts/build_macos_release.sh) 生成 `dist/DropDrawer-macOS.dmg`，打开后拖入「应用程序」 |
-| Windows（x64） | 在 [Windows installer](https://github.com/StackTao/DropDrawer/actions/workflows/windows-installer.yml) 的成功运行中下载 `DropDrawer-Windows-x64` 构建产物，解压后运行安装程序 |
-| Linux（x64，预览） | 在 [Linux desktop](https://github.com/StackTao/DropDrawer/actions/workflows/linux-desktop.yml) 的成功运行中下载 `DropDrawer-Linux-x64` 构建产物，直接运行 `.AppImage`，或解压 `.tar.gz` 后运行 `./install.sh`。在 X11（含 XWayland）下与 Windows 一样有贴边抽屉、全局快捷键和托盘图标 |
-| Android | 在 [Android APK](https://github.com/StackTao/DropDrawer/actions/workflows/android-apk.yml) 的成功运行中下载 `DropDrawer-Android-APK` 构建产物，解压后安装对应 APK |
-| iOS 16.2+ | 在 macOS 上通过原生 SwiftUI（`apple/`）和 Xcode [从源码构建](#从源码构建)，真机安装需要配置签名 |
+| macOS（Apple silicon） | [DMG](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-macOS-arm64.dmg) |
+| Windows（x64） | [Setup.exe](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Windows-x64-Setup.exe) |
+| Linux（x64，预览） | [AppImage](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Linux-x64.AppImage) · [tar.gz](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Linux-x64.tar.gz) (`./install.sh`) |
+| Android | [ARM64 APK](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Android-arm64.apk) · [Universal APK](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Android-universal.apk) |
+| iOS 16.2+ | [IPA](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-iOS-native-arm64-unsigned.ipa) (请自行签名后安装) |
 
-Windows 和 Android 的构建产物保留 30 天。需要新的安装包时，有权限的仓库成员可以手动触发工作流。
-
-DropDrawer 的发布版本每天自动检查一次更新，有新版时在抽屉里提示，点一下即可更新；macOS 和 Windows 会自动重启到新版本。[各端更新及发版说明](docs/APP_UPDATES.md)
+Windows 和 Linux 桌面端请从[官网下载页](https://drop.stacktao.cn/#download)手动升级。
 
 ### 第一次传输
 
@@ -116,7 +114,7 @@ DropDrawer 的发布版本每天自动检查一次更新，有新版时在抽屉
 
 ### 一行安装独立 CLI 和 Codex Skill
 
-独立安装包自带运行环境。含 CLI 安装包的正式版本发布后，把对应系统的一行命令交给 AI 执行即可。
+macOS、Linux 和 Windows 均支持 x64 与 ARM64。把对应系统的一行命令发给 Codex 让它执行，或自行在终端运行，就能一次装好 CLI 和 Skill，无需另装 Python 或 Node.js。
 
 macOS / Linux
 
@@ -130,7 +128,7 @@ Windows PowerShell
 & ([scriptblock]::Create((Invoke-RestMethod https://github.com/StackTao/DropDrawer/releases/latest/download/install-cli.ps1)))
 ```
 
-本地未发布版本可在仓库根目录运行 `sh scripts/install-cli.sh --local dist/cli`，Windows PowerShell 使用 `.\scripts\install-cli.ps1 -AssetDirectory .\dist\cli`。也可直接运行对应平台的可执行文件并传入 `install`。安装器会显示 CLI 路径，并把绝对路径写入 Skill。安装后新开 AI 会话即可使用。
+安装器会显示 CLI 路径，并把它写入 Skill。安装后新开一个 Codex 会话即可使用。
 
 Linux 独立 CLI 安装在 `~/.local/share/dropdrawer-cli/bin/dropdrawer`。如果终端里的 `dropdrawer` 会启动桌面应用，请在下面的示例中使用 CLI 的完整路径。
 
