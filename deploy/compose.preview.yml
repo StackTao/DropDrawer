@@ -1,0 +1,7 @@
+# Optional overlay for compose.baota.yml. Keep both -f arguments on upgrades.
+services:
+  dropdrawer-server:
+    environment:
+      DROPDRAWER_PREVIEW_BIND: "0.0.0.0:8081"
+    ports:
+      - "127.0.0.1:18089:8081"
