@@ -32,9 +32,11 @@
   const status = document.getElementById("status");
   const nonce = location.hash.slice(1);
   history.replaceState(null, "", location.pathname);
-  const opener = window.opener;
-  if (!opener || !/^[0-9a-f]{32}$/.test(nonce)) {
-    status.textContent = config.direct;
+  const inline = window.parent !== window;
+  const sender = inline ? window.parent : window.opener;
+  if (!sender || (inline && !config.share_origin) || !/^[0-9a-f]{32}$/.test(nonce)) {
+    status.textContent = nonce ? t("浏览器未保留分享页连接。请返回原分享页，选择本页查看或静态预览。",
+      "The browser lost the connection. Return to the share and use the inline or static preview.") : config.direct;
     return;
   }
   const errors = {
@@ -42,7 +44,7 @@
     runtime: t("网页运行出错，可能缺少资源。请重试或下载原件。", "The page reported an error or missing resource. Retry or download the original."),
     graphics: t("当前浏览器无法启动 WebGL，请换用系统浏览器。", "WebGL is unavailable. Try your system browser."),
   };
-  let timer = setTimeout(() => status.textContent = errors.timeout, 20000);
+  let timer = setTimeout(() => status.textContent = t("仍在等待分享页发送文件…", "Still waiting for the file from the share page…"), 20000);
   let frame;
   window.addEventListener("message", event => {
     if (!frame || event.source !== frame.contentWindow || event.origin !== "null") return;
@@ -92,10 +94,10 @@
   }
   addEventListener("message", function receive(event) {
     const data = event.data;
-    if (event.source !== opener || (config.share_origin && event.origin !== config.share_origin) || !data
+    if (event.source !== sender || (config.share_origin && event.origin !== config.share_origin) || !data
       || data.type !== "dropdrawer-preview-content" || data.nonce !== nonce || typeof data.html !== "string") return;
     removeEventListener("message", receive);
-    window.opener = null;
+    if (!inline) window.opener = null;
     const name = data.name || "preview.html";
     document.querySelector("strong").textContent = name;
     document.querySelector("small").textContent = t("分享者提供的网页，请勿输入密码、提取码或其他隐私信息。", "Shared page. Never enter passwords, passcodes or private information.");
@@ -106,8 +108,12 @@
     };
     button("back", t("返回", "Back"), () => window.close());
     button("retry", t("重载", "Reload"), () => run(data.html, name));
+    if (inline) {
+      document.getElementById("back").hidden = true;
+      document.querySelector("strong").hidden = true;
+    }
     const original = data.original;
-    document.getElementById("save").hidden = !(original instanceof Blob);
+    document.getElementById("save").hidden = inline || !(original instanceof Blob);
     button("save", t("下载原件", "Download"), () => {
       const link = document.createElement("a");
       const url = URL.createObjectURL(original.slice(0, undefined, "application/octet-stream"));
@@ -121,7 +127,7 @@
     document.querySelector("header").hidden = false;
     run(data.html, name);
   });
-  opener.postMessage({ type: "dropdrawer-preview-ready", nonce }, config.share_origin || "*");
+  sender.postMessage({ type: "dropdrawer-preview-ready", nonce }, config.share_origin || "*");
 })();
 </script>
 </body>

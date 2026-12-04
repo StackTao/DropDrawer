@@ -86,11 +86,6 @@
   }
   .bundle-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
   .err { color: var(--error); font-size: 12.5px; margin-top: 8px; }
-  .browser-help { font-size: 13px; line-height: 1.55; padding: 12px; margin-bottom: 16px;
-    border: 1px solid var(--line); border-radius: 10px; background: var(--row); }
-  .manual-link { width: 100%; margin: 8px 0; }
-  .browser-help button { margin-top: 8px; }
-  #preview-copy { font-size: 12px; padding-inline: 6px; }
   .preview-single { margin-bottom: 10px; background: var(--button); color: var(--ink); }
   .preview-note { font-size: 12px; line-height: 1.5; color: var(--muted); margin: 0 0 12px; }
   body:has(dialog[open]) { overflow: hidden; }
@@ -227,7 +222,6 @@
 <body>
 <div class="card">
   <div class="brand"><img class="logo" src="/admin/assets/logo.svg" alt="" /><span>__BRAND__</span></div>
-  <div id="browser-help" class="browser-help" hidden></div>
   <div id="app">__LOADING__<p class="preview-note">__BROWSER_HINT__</p></div>
 </div>
 <dialog id="preview" aria-labelledby="preview-name">
@@ -237,11 +231,9 @@
     <button id="preview-prev" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></button>
     <span id="preview-position" hidden></span>
     <button id="preview-next" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>
-    <button id="preview-copy" hidden></button>
     <button id="preview-mode" hidden></button>
     <button id="preview-save" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span></span></button>
   </div>
-  <input class="manual-link" id="preview-url" readonly hidden>
   <div id="preview-expiry" class="preview-note"></div>
   <div id="preview-message" class="preview-note" role="status"></div>
   <div id="preview-body"></div>
@@ -274,13 +266,11 @@ const T = EN ? {
   checkConfig: "Save and enable a separate HTTPS preview site first.",
   checkSite: "Test preview site", checkOk: "Preview, messaging and module loading succeeded. Three.js r",
   cacheFull: "Preview storage is full. Your previous previews are still available. Save them before refreshing, or download this file directly. A new retrieval uses one download.",
-  webTitle: "Interactive page", needsScript: "Only run files you trust. The page opens in a new tab on a separate preview site and runs the sender’s scripts there. Never enter passwords, passcodes or other private information.",
+  webTitle: "Interactive page", needsScript: "Only run files you trust. The separate preview site runs the sender’s scripts there. Never enter passwords, passcodes or other private information.",
   pageNumber: "Page number", previous: "Prev", next: "Next", zoomIn: "Zoom in", zoomOut: "Zoom out", document: "Document preview",
   flow: "Reading view · Layout may differ from the original",
   passwordDoc: "This document requires a password. Download it to open locally.",
-  embedded: "If the preview is blank in WeChat or QQ, use the top-right menu to open in a browser, or copy the link.",
-  switchFirst: "This link has a download limit. Switch browsers before previewing. A new browser cannot reuse this page’s copy.",
-  copyLink: "Copy link", manualCopy: "Copy this link into your browser",
+  interactivePreview: "Interactive preview", staticPreview: "Static preview", inlinePreview: "View here",
   runInTab: "Run in new tab", back: "Back",
   popupBlocked: "The browser blocked the new tab. Allow pop-ups for this page and try again.",
   tabOpened: "Page sent. Check the new tab for the result.",
@@ -347,13 +337,11 @@ const T = EN ? {
   checkConfig: "请先保存并启用独立的 HTTPS 预览站点。",
   checkSite: "测试预览站点", checkOk: "预览站点通信、隔离渲染及模块加载成功。Three.js r",
   cacheFull: "预览缓存已满，已预览的文件仍可保存。请先保存再刷新，或直接下载新文件。重新读取会占用下载额度。",
-  webTitle: "交互式网页", needsScript: "仅运行可信文件。页面会在独立预览站点的新标签页中打开，并在那里执行发送者提供的脚本。请勿输入密码、提取码或其他隐私信息。",
+  webTitle: "交互式网页", needsScript: "仅运行可信文件。独立预览站点会执行发送者提供的脚本。请勿输入密码、提取码或其他隐私信息。",
   pageNumber: "页码", previous: "上一页", next: "下一页", zoomIn: "放大", zoomOut: "缩小", document: "文档预览",
   flow: "阅读模式 · 排版可能与原文件不同",
   passwordDoc: "此文档需要密码，请下载后在本地打开。",
-  embedded: "微信或 QQ 中预览空白？点右上角菜单，选择「在浏览器打开」，也可以复制链接。",
-  switchFirst: "此链接限制下载次数，建议先切换浏览器再预览。换浏览器后不能复用本页缓存。",
-  copyLink: "复制链接", manualCopy: "请复制此链接到系统浏览器",
+  interactivePreview: "交互预览", staticPreview: "静态预览", inlinePreview: "本页查看",
   runInTab: "在新标签页运行", back: "返回",
   popupBlocked: "浏览器拦截了新标签页，请允许本页弹出窗口后重试。",
   tabOpened: "网页已发送，请在新标签页查看运行结果。",
@@ -404,33 +392,7 @@ let currentPasscode = new URLSearchParams(location.search).get("p") || "";
 
 // A sandboxed srcdoc inherits its base URL. Keep legacy passcodes out of it.
 if (currentPasscode) history.replaceState(null, "", location.pathname);
-const embedded = /MicroMessenger|\bQQ\/|QQTheme|Qzone/i.test(window.navigator && window.navigator.userAgent || "");
-
-async function copyShareLink(button) {
-  const url = location.origin + "/s/" + encodeURIComponent(code);
-  try {
-    await navigator.clipboard.writeText(url);
-    button.textContent = T.copied;
-  } catch {
-    // Some in-app browsers do not expose the clipboard API.
-    let input = document.getElementById("preview-url");
-    if (button !== copyLink) {
-      input = button.parentElement.querySelector("input");
-      if (!input) {
-        input = document.createElement("input");
-        input.className = "manual-link";
-        input.readOnly = true;
-        button.after(input);
-      }
-    }
-    input.hidden = false;
-    input.value = url;
-    input.setAttribute("aria-label", T.manualCopy);
-    if (button !== copyLink) button.textContent = T.manualCopy;
-    input.focus();
-    input.select();
-  }
-}
+const embedded = /MicroMessenger|MQQBrowser|\bQQ\/|QQTheme|Qzone/i.test(window.navigator && window.navigator.userAgent || "");
 
 function fmtBytes(b) {
   if (b < 1024) return b + " B";
@@ -546,15 +508,6 @@ async function load(errMsg, preloaded) {
   const countInfo = d.item_count > 1 ? T.count(d.item_count) : "";
   const limitInfo = `<span id="usage">${T.downloads(d.download_count, d.max_downloads)}</span>`;
   usage = { count: d.download_count, max: d.max_downloads };
-  if (embedded) {
-    const help = document.getElementById("browser-help");
-    help.hidden = false;
-    help.textContent = T.embedded + (d.max_downloads ? " " + T.switchFirst : "");
-    const copy = document.createElement("button");
-    copy.textContent = T.copyLink;
-    copy.onclick = () => copyShareLink(copy);
-    help.append(copy);
-  }
   const expInfo = d.expires_at ? T.expires(new Date(d.expires_at).toLocaleString(LOCALE, { dateStyle: "medium", timeStyle: "short" })) : "";
 
   if (d.locked) {
@@ -668,8 +621,6 @@ function copyBundleText(idx, btn) {
 const dialog = document.getElementById("preview");
 const body = document.getElementById("preview-body");
 const message = document.getElementById("preview-message");
-const copyLink = document.getElementById("preview-copy");
-copyLink.onclick = () => copyShareLink(copyLink);
 const mode = document.getElementById("preview-mode");
 const save = document.getElementById("preview-save");
 const closeButton = document.getElementById("preview-close");
@@ -701,8 +652,6 @@ function clearPreview() {
   if (item && liveGrant(item)) refreshUsage(liveGrant(item));
   currentIndex = null;
   document.getElementById("preview-expiry").textContent = "";
-  copyLink.hidden = true;
-  document.getElementById("preview-url").hidden = true;
   if (active) active.abort();
   active = null;
   body.className = "";
@@ -903,7 +852,7 @@ async function receivePreview(idx, item, viewerSignal) {
   }
 }
 
-async function openPreview(idx, external = false) {
+async function openPreview(idx, external = false, interactive = false) {
   const item = window._bundleItems[idx];
   const provider = previewProvider(item);
   const type = external && provider ? "external" : previewType(item);
@@ -911,18 +860,22 @@ async function openPreview(idx, external = false) {
   const all = document.querySelector("[data-download-all]");
   if (!type || download.disabled || (all && all.disabled)) return;
   if (type === "external" && !window.confirm(T.consent(provider.name))) return;
-  if (type === "html" && embedded && usage.max && PREVIEW_CONFIG.interactive_html &&
+  if (interactive && embedded && !canEmbedPreview() && usage.max && PREVIEW_CONFIG.interactive_html &&
       !previews.has(item.id) && !window.confirm(T.limitedBrowser)) return;
   if (currentIndex !== null) clearPreview();
   document.getElementById("preview-name").textContent = item.name;
   message.textContent = T.loading;
-  copyLink.textContent = T.copyLink;
-  copyLink.hidden = !embedded;
   save.disabled = true;
   const session = new AbortController();
   active = session;
   currentIndex = idx;
   const { signal } = session;
+  // Reserve the tab during the click, before awaiting the grant or file.
+  // Only an explicit interactive action runs scripts, never next/previous.
+  const runHtml = interactive && type === "html" && PREVIEW_CONFIG.interactive_html;
+  let reserved = runHtml && !(embedded && canEmbedPreview()) ? openViewerTab() : null;
+  const closeReserved = () => { if (reserved) reserved.close(); reserved = null; };
+  signal.addEventListener("abort", closeReserved, { once: true });
   if (!isOpen()) {
     if (typeof dialog.showModal === "function") dialog.showModal();
     else dialog.setAttribute("open", "");
@@ -1063,7 +1016,11 @@ async function openPreview(idx, external = false) {
     } else {
       const text = await decodeText(blob);
       if (signal.aborted || !isOpen()) return;
-      if (type === "html") showHtml(text, item.name, blob);
+      if (runHtml) {
+        const tab = reserved;
+        reserved = null;
+        openInteractive(text, item.name, blob, tab);
+      } else if (type === "html") showHtml(text, item.name, blob);
       else if (PLAIN_TEXT.has(ext)) {
         const pre = document.createElement("pre");
         pre.textContent = text;
@@ -1081,7 +1038,7 @@ async function openPreview(idx, external = false) {
       const retry = document.createElement("button");
       retry.className = "mini-btn";
       retry.textContent = T.retryRead;
-      retry.onclick = () => openPreview(idx);
+      retry.onclick = () => openPreview(idx, external, interactive);
       status.append(retry);
       if (!signal.aborted) {
         mode.hidden = false;
@@ -1098,6 +1055,8 @@ async function openPreview(idx, external = false) {
     if (liveGrant(item) && !previews.has(item.id)) showExpiry(item);
     if (!receiving) document.getElementById("status-" + idx).textContent = message.textContent;
   } finally {
+    signal.removeEventListener("abort", closeReserved);
+    closeReserved();
     signal.removeEventListener("abort", releaseButtons);
     releaseButtons();
   }

@@ -362,9 +362,8 @@ for (const engine of [chromium, webkit]) {
     assert.equal(await loaded(), false);
     // Interactive pages run in a new tab on the preview origin, with the
     // local Three.js module and no way back to this page.
-    await open("scene.html");
     const popup = page.waitForEvent("popup");
-    await page.getByRole("button", { name: "在新标签页运行" }).click();
+    await page.getByLabel("交互预览 scene.html").click();
     const tab = await popup;
     const scene = tab.frameLocator("iframe").getByText("160|null|true");
     await scene.waitFor();
@@ -375,7 +374,7 @@ for (const engine of [chromium, webkit]) {
     await tab.getByRole("button", { name: "下载原件" }).click();
     assert.deepEqual(readFileSync(await (await original).path()), files.get("scene.html"));
     assert.equal(new URL(tab.url()).hash, "", "the nonce leaves the address bar");
-    await page.locator("#preview-message", { hasText: "网页已发送" }).waitFor();
+    await page.locator("#preview-close").waitFor({ state: "hidden" });
     await shot(tab, "interactive-tab");
     await tab.frameLocator("iframe").locator("body").evaluate(() => window.dispatchEvent(new Event("webglcontextcreationerror")));
     await tab.locator("#status", { hasText: "WebGL" }).waitFor();
@@ -384,7 +383,6 @@ for (const engine of [chromium, webkit]) {
     await tab.frameLocator("iframe").locator("body").evaluate(() => window.dispatchEvent(new ErrorEvent("error")));
     await tab.locator("#status", { hasText: "运行出错" }).waitFor();
     await tab.getByRole("button", { name: "返回" }).click();
-    await close();
     await page.goto(origin + "/s/preview-check");
     const check = page.waitForEvent("popup");
     await page.getByRole("button", { name: /测试预览站点/ }).click();
@@ -395,24 +393,35 @@ for (const engine of [chromium, webkit]) {
     const direct = await context.newPage();
     assert.equal((await direct.goto(previewOrigin + "/s/abcdefgh")).status(), 404);
     await direct.close();
-    // Exercise the embedded-browser prompt before any limited file is read.
-    // These UA checks do not emulate the native apps' popup policies.
-    for (const ua of ["MicroMessenger/8.0", "Mobile QQ/9.1"]) {
+    // WebViews can open a separate browser without retaining window.opener.
+    // Simulate that constraint and a desktop popup blocker in both engines.
+    for (const ua of ["Mobile MicroMessenger/8.0", "Mobile QQ/9.1", "Desktop"]) {
       const mobile = await context.newPage();
-      await mobile.addInitScript(value => Object.defineProperty(navigator, "userAgent", { value }), ua);
+      mobile.setDefaultTimeout(10000);
+      await mobile.addInitScript(value => {
+        Object.defineProperty(navigator, "userAgent", { value });
+        window.open = () => { window.attemptedPopup = true; return null; };
+      }, ua);
       let reads = 0;
       mobile.on("request", request => {
-        if (/\/(download|preview-grant)(\?|$)/.test(request.url())) reads++;
+        if (request.url().endsWith("/preview-grant")) reads++;
       });
       await mobile.goto(origin + "/s/abcdefgh");
-      await mobile.locator("#browser-help").waitFor();
-      const prompt = mobile.waitForEvent("dialog").then(async dialog => {
-        assert.match(dialog.message(), /系统浏览器/);
-        await dialog.dismiss();
-      });
-      await mobile.getByLabel("预览 scene.html").click();
-      await prompt;
-      assert.equal(reads, 0);
+      assert.equal(await mobile.locator("#browser-help, #preview-copy, #preview-url").count(), 0);
+      await mobile.getByLabel("交互预览 scene.html").click();
+      const shell = mobile.frameLocator("#preview-body iframe");
+      await shell.frameLocator("iframe").getByText("160|null|true").waitFor();
+      assert.equal(await mobile.evaluate(() => !!window.attemptedPopup), ua === "Desktop");
+      await shell.getByRole("button", { name: "重载" }).click();
+      await shell.frameLocator("iframe").getByText("160|null|true").waitFor();
+      const savedOriginal = mobile.waitForEvent("download");
+      await mobile.locator("#preview-save").click();
+      assert.deepEqual(readFileSync(await (await savedOriginal).path()), files.get("scene.html"));
+      await mobile.locator("#preview-close").click();
+      await mobile.getByLabel("静态预览 scene.html").click();
+      await mobile.locator("#preview-body .launch").waitFor();
+      assert.equal(await mobile.locator("#preview-body iframe").count(), 0);
+      assert.equal(reads, 1);
       await mobile.close();
     }
     for (const markup of ["<div id=app></div>", "<main><div><canvas></canvas></div></main>", "<div>加载中…</div>"]) {

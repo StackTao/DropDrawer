@@ -242,6 +242,21 @@ test("interactive pages go only to the preview tab that answers with its nonce",
   assert.match(get("preview-message").textContent, /Check the new tab/);
 });
 
+test("a fast preview tab can connect before the file arrives", () => {
+  const { context: p } = page([], "", scriptsOn);
+  const tab = previewTab(p);
+  const pending = p.openViewerTab();
+  const nonce = tab.url.split("#")[1];
+  p.window.message({ source: tab, origin: PREVIEW_ORIGIN,
+    data: { type: "dropdrawer-preview-ready", nonce } });
+  assert.equal(tab.posted.length, 0);
+  let sent = false;
+  pending.send("<p>late</p>", "late.html", null, () => { sent = true; }, assert.fail);
+  assert.equal(sent, true);
+  assert.equal(tab.posted[0].data.html, "<p>late</p>");
+  assert.equal(p.window.message, undefined);
+});
+
 test("a blocked or silent preview tab says what went wrong", () => {
   const { context: p, get } = page([], "", scriptsOn);
   p.window.open = () => null;
@@ -345,15 +360,6 @@ test("WeChat and QQ read cloud previews directly but still support LAN-only file
     assert.equal(await (await read(p, { ...file("x.txt"), cloud_ready: false })).text(), "lan");
     assert.equal(peers, 1);
   }
-});
-
-test("copying a share link never includes the legacy passcode or a download ticket", async () => {
-  const { context: p } = page();
-  p.location.search = "?p=example&ticket=temporary";
-  let copied;
-  p.navigator = { clipboard: { writeText: async url => { copied = url; } } };
-  await p.copyShareLink({});
-  assert.equal(copied, "https://drawer.example/s/__SHARE_CODE__");
 });
 
 for (const [count, size] of [[16, 3], [3, 20 * 1024 ** 2]]) {
@@ -702,7 +708,7 @@ test("declining mobile handoff or external delivery does not start a transfer", 
     await p.load(null, { items, item_count: 1, download_count: 0, max_downloads: 1, size: 3 });
     let prompts = 0;
     p.window.confirm = () => { prompts++; return false; };
-    await p.openPreview(0);
+    await p.openPreview(0, false, name === "page.html");
     assert.equal(prompts, 1);
     assert.ok(!get("preview").open);
   }

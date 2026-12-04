@@ -76,7 +76,11 @@ function previewButton(item, idx, style) {
       ["archive", "video", "audio"].includes(format.category)) {
     return `<span class="preview-note">${T.wholeTooLarge}</span>`;
   }
-  const button = (label, external) => `<button class="${style}" data-preview aria-label="${esc(label)} ${esc(item.name)}" onclick="openPreview(${idx}, ${external})">${esc(label)}</button>`;
+  const button = (label, external, interactive = false) => `<button class="${style}" data-preview aria-label="${esc(label)} ${esc(item.name)}" onclick="openPreview(${idx}, ${external}, ${interactive})">${esc(label)}</button>`;
+  if (builtin === "html" && PREVIEW_CONFIG.interactive_html && PREVIEW_CONFIG.preview_origin) {
+    return button(T.interactivePreview, false, true) + button(T.staticPreview, false) +
+      (provider ? button(T.external, true) : "");
+  }
   const limit = PREVIEW_CONFIG.enabled && !builtin && usage && usage.max && format && item.size <= format.max_bytes && item.size > 64 * 1024 * 1024;
   return (builtin ? button(T.preview, false) : limit ? `<span class="preview-note">${T.tooLarge}</span>` : "") + (provider ? button(T.external, true) : "");
 }
@@ -168,38 +172,93 @@ function stopHandoff() {
   handoff = null;
 }
 
-/**
- * Opens the preview origin in a new tab and hands it the page once it says it
- * is ready. Only that tab, on that origin, gets the page, and the tab drops
- * its link back to this page before the shared scripts run.
- */
-function runInNewTab(text, name, original, output = message) {
+function canEmbedPreview() {
+  return PREVIEW_CONFIG.public_origin === location.origin &&
+    !!PREVIEW_CONFIG.preview_origin && PREVIEW_CONFIG.preview_origin !== location.origin;
+}
+
+// Both transports use the same origin, source and nonce checks. File bytes
+// stay in browser memory. No passcode or grant is placed in the preview URL.
+// The shell and file can finish loading in either order. Start the timeout
+// only when there is content to send, so slow downloads don't lose the tab.
+function connectViewer(target, nonce) {
   stopHandoff();
   const origin = PREVIEW_CONFIG.preview_origin;
-  const nonce = randomHex(16);
-  const tab = window.open(origin + "/#" + nonce, "_blank");
-  if (!tab) {
-    copyLink.hidden = false;
-    output.textContent = T.popupBlocked + (embedded ? " " + T.embedded : "");
-    return;
-  }
-  const html = interactiveCopy(text, origin);
+  let connected = false, deliver;
   const listener = event => {
     const data = event.data;
-    if (event.source !== tab || event.origin !== origin || !data
+    if (event.source !== target || event.origin !== origin || !data
       || data.type !== "dropdrawer-preview-ready" || data.nonce !== nonce) return;
-    stopHandoff();
-    tab.postMessage({ type: "dropdrawer-preview-content", nonce, html, name, original }, origin);
-    output.textContent = T.tabOpened;
+    connected = true;
+    if (deliver) deliver();
   };
   window.addEventListener("message", listener);
-  const timer = setTimeout(() => {
-    stopHandoff();
-    copyLink.hidden = false;
-    output.textContent = T.tabFailed;
-  }, HANDOFF_TIMEOUT);
-  handoff = { listener, timer };
+  handoff = { listener, timer: null };
+  return (text, name, original, ready, failed) => {
+    deliver = () => {
+      stopHandoff();
+      try {
+        if (target.closed) return failed();
+        target.postMessage({ type: "dropdrawer-preview-content", nonce,
+          html: interactiveCopy(text, origin), name, original }, origin);
+      } catch { failed(); return; }
+      ready();
+    };
+    if (connected) deliver();
+    else handoff.timer = setTimeout(() => { stopHandoff(); failed(); }, HANDOFF_TIMEOUT);
+  };
+}
+
+function openViewerTab() {
+  const nonce = randomHex(16);
+  let tab;
+  try { tab = window.open(PREVIEW_CONFIG.preview_origin + "/#" + nonce, "_blank"); }
+  catch { return null; }
+  return tab && { send: connectViewer(tab, nonce), close: () => { stopHandoff(); tab.close(); } };
+}
+
+function runInNewTab(text, name, original, output = message) {
+  if (output === message && embedded && canEmbedPreview()) {
+    return openInteractive(text, name, original, null);
+  }
+  const tab = openViewerTab();
+  if (!tab) {
+    if (output === message && canEmbedPreview()) return openInteractive(text, name, original, null);
+    output.textContent = T.popupBlocked;
+    return;
+  }
   output.textContent = "";
+  tab.send(text, name, original, () => { output.textContent = T.tabOpened; }, () => {
+    output.textContent = T.tabFailed;
+  });
+}
+
+function openInteractive(text, name, original, tab) {
+  const origin = PREVIEW_CONFIG.preview_origin;
+  const fallback = () => {
+    stopHandoff();
+    showHtml(text, name, original);
+    message.textContent = T.tabFailed;
+  };
+  const inline = () => {
+    if (!canEmbedPreview()) return fallback();
+    const nonce = randomHex(16);
+    const frame = document.createElement("iframe");
+    frame.title = name;
+    frame.referrerPolicy = "no-referrer";
+    frame.src = origin + "/#" + nonce;
+    mode.hidden = true;
+    message.textContent = T.loading;
+    body.replaceChildren(frame);
+    connectViewer(frame.contentWindow, nonce)(text, name, undefined,
+      () => { message.textContent = ""; }, fallback);
+  };
+  if (!tab) return inline();
+  mode.hidden = !canEmbedPreview();
+  mode.textContent = T.inlinePreview;
+  mode.onclick = () => { tab.close(); inline(); };
+  message.textContent = T.loading;
+  tab.send(text, name, original, closePreview, () => { tab.close(); inline(); });
 }
 
 /**
@@ -253,14 +312,13 @@ function runCard(text, name, original) {
   launch.className = "launch";
   launch.innerHTML = `<svg aria-hidden="true" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
     <rect x="2" y="4" width="28" height="24" rx="4"/><path d="M2 10h28M14 15l7 4-7 4z"/></svg>
-    <h2>${T.webTitle}</h2><p>${T.needsScript}</p><button>${T.runInTab}</button>`;
+    <h2>${T.webTitle}</h2><p>${T.needsScript}</p><button>${embedded && canEmbedPreview() ? T.inlinePreview : T.runInTab}</button>`;
   launch.querySelector("button").onclick = () => runInNewTab(text, name, original);
   return launch;
 }
 
 /** Shows the static copy, plus a way to run the page when the admin allows it. */
 function showHtml(text, name, original) {
-  copyLink.hidden = !embedded;
   message.textContent = "";
   const runs = Boolean(PREVIEW_CONFIG.interactive_html && PREVIEW_CONFIG.preview_origin);
   const frame = htmlFrame(text, name);
@@ -269,7 +327,7 @@ function showHtml(text, name, original) {
     return body.replaceChildren(runs ? runCard(text, name, original) : scriptOnlyNotice());
   }
   mode.hidden = !runs;
-  mode.textContent = T.runInTab;
+  mode.textContent = embedded && canEmbedPreview() ? T.inlinePreview : T.runInTab;
   mode.onclick = () => runInNewTab(text, name, original);
   body.replaceChildren(frame);
 }

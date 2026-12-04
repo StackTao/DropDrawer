@@ -579,11 +579,16 @@ pub(super) const PUBLIC_SHARE_HTML: &str = include_str!("public_share.html");
 /// preview services add their origins: frames for all of them, OnlyOffice's
 /// `api.js`, and the form a WOPI client is opened with.
 fn share_page_csp(preview: &crate::preview_settings::PreviewSettings) -> String {
-    let origins = if preview.enabled {
+    let mut origins = if preview.enabled {
         crate::preview_providers::provider_origins(&preview.providers)
     } else {
         Default::default()
     };
+    // Embedded browsers often discard window.opener. Allow only the configured
+    // preview shell as an alternative when it can pin this share origin.
+    if preview.runs_scripts() && !preview.public_origin.is_empty() {
+        origins.frame.push(preview.interactive_html.preview_origin.clone());
+    }
     let list = |origins: &[String]| if origins.is_empty() { "'none'".to_owned() } else { origins.join(" ") };
     let scripts: String = origins.script.iter().map(|o| format!(" {o}")).collect();
     format!(

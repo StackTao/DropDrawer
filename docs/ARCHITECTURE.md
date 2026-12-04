@@ -109,7 +109,7 @@ DropDrawer 将**控制面**与**数据面**解耦：
   - **OnlyOffice Docs**：填服务地址和 JWT 密钥（未开启 JWT 时留空）。服务端经 `POST /api/s/{code}/preview-session/onlyoffice` 签发只读配置（`mode: view`、`edit: false`），访客改不了；分享页加载 `{地址}/web-apps/apps/api/documents/api.js`。
   - **WOPI（Collabora Online、Office Online Server）**：填 discovery 地址（如 `https://collabora.example.com/hosting/discovery`）。服务端缓存 discovery 1 小时，`POST /api/s/{code}/preview-session/wopi` 返回 `view` 动作地址，分享页用表单 POST `access_token` 打开。DropDrawer 只实现只读宿主：`GET /wopi/files/{code}_{item}`（CheckFileInfo，`ReadOnly`、不支持锁）和 `GET /wopi/files/{id}/contents`，不校验 proof key，靠授权码限制访问。动作地址必须与 discovery 地址同源。Collabora 需要在 `coolwsd.xml` 的 `storage.wopi.host` 里允许 DropDrawer 的域名。
   - **网址模板**：占位符 `{url}`、`{url_base64}`、`{name}`、`{ext}`、`{size}` 都会编码后填入，模板里的协议和域名必须是固定文字。例如微软在线查看器 `https://view.officeapps.live.com/op/embed.aspx?src={url}`（文件会发给微软，DropDrawer 必须能从公网访问）。kkFileView 和网址模板也可以设成在新标签页打开。
-- **交互网页**　HTML 默认静态展示。用户主动运行后，分享页校验新窗口来源和随机标识，再传递内容及原始 Blob。独立站点断开 opener，保留工具栏，在仅允许脚本的沙箱内渲染。重载和保存复用原件。启动超时、脚本报错和 WebGL 初始化失败会提示，无法自动判断任意网页是否正确绘制。详见[配置与迁移](CONFIGURATION.md#交互网页预览)。
+- **交互网页**　开启交互预览后仍可选择静态展示。用户点击交互预览后，分享页校验窗口、来源和随机标识，再传递内容。新窗口同时接收原始 Blob 并断开 opener。微信、QQ 或弹窗被拦截时，已配置的分享来源可嵌入独立站点，原件留在分享页。两种方式均在仅允许脚本的沙箱内渲染。重载和保存复用原件。启动超时、脚本报错和 WebGL 初始化失败会提示，无法自动判断任意网页是否正确绘制。详见[配置与迁移](CONFIGURATION.md#交互网页预览)。
 
 ### 管理控制台 (`/admin`)
 - **启用与登录**：设置 `DROPDRAWER_ADMIN_ENABLED=true` 并通过本机命令创建管理员。账号可使用密码或已启用的 Google 登录，可配置 RFC 6238 TOTP；验证码一次性使用。会话为 12 小时 JWT，浏览器使用 `HttpOnly` 和 `SameSite=Strict` cookie。账号会话在退出、改密、停用或改角色后失效。同一 IP 的失败阈值为 15 分钟内 8 次，全站阈值为 60 次。开启 Turnstile 后，密码登录和 Google 授权启动都需要服务端验证挑战。配置与恢复方式见[服务端环境变量](CONFIGURATION.md#登录与管理控制台)。

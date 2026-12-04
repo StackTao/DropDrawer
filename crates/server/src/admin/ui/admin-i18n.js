@@ -525,7 +525,7 @@
     "文本与代码": "Text and code",
     "Markdown 渲染显示（不加载网络图片），CSV/TSV 显示为表格，JSON 显示为可折叠的树，常见源代码语法高亮，都可以切换到源码。": "Markdown is rendered (web images are not loaded), CSV/TSV shows as a table, JSON as a collapsible tree and common source code is highlighted. Each can switch to the source.",
     "网页（HTML）": "Web pages (HTML)",
-    "默认去掉脚本后静态显示。": "Shown without scripts by default.",
+    "开启交互预览后可运行网页，仍可选择静态预览。": "Interactive preview can run pages when enabled. Static preview remains available.",
     "视频": "Video",
     "用浏览器自带的播放器播放，可以拖动进度。只在本机设备上的文件最多预览 300 MB。": "Plays in the browser's own player with seeking. Files that exist only on the sender's device preview up to 300 MB.",
     "音频": "Audio",

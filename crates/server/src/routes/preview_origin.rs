@@ -15,7 +15,7 @@ pub(super) const THREE_MODULE: &str = "/api/preview/three-0.160.0.js";
 /// restricts script loading to inline code and the pinned module.
 const SHELL_CSP: &str = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; \
 img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; \
-worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
 
 pub(super) async fn three_module() -> Response {
     ([
@@ -54,6 +54,8 @@ pub(crate) async fn guard(State(state): State<Arc<AppState>>, request: Request, 
 }
 
 fn shell(share_origin: &str) -> Response {
+    let ancestors = if share_origin.is_empty() { "'none'" } else { share_origin };
+    let policy = format!("{SHELL_CSP}; frame-ancestors {ancestors}");
     let config = serde_json::json!({
         // With a public address set, only share pages there may hand over pages.
         "share_origin": share_origin,
@@ -69,7 +71,7 @@ fn shell(share_origin: &str) -> Response {
         .replace("__SHELL_CONFIG__", &config);
     (
         [
-            (header::CONTENT_SECURITY_POLICY, SHELL_CSP),
+            (header::CONTENT_SECURITY_POLICY, policy.as_str()),
             (header::CACHE_CONTROL, "no-store"),
             (header::REFERRER_POLICY, "no-referrer"),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),

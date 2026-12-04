@@ -4998,6 +4998,18 @@ async fn interactive_previews_run_only_on_the_separate_preview_origin() {
     let body = axum::body::to_bytes(main.into_body(), 1024 * 1024).await.unwrap();
     assert!(!String::from_utf8_lossy(&body).contains("dropdrawer-preview-content"));
 
+    // Embedded viewers require an explicit, matching share origin on both sides.
+    preview["public_origin"] = json!("https://drawer.example");
+    assert_eq!(put_settings(&app, &admin, json!({ "preview": preview })).await, StatusCode::OK);
+    for (host, path, directive) in [
+        ("drawer.example", "/s/abcdefgh", "frame-src https://preview.example.net"),
+        ("preview.example.net", "/", "frame-ancestors https://drawer.example"),
+    ] {
+        let response = get(app.clone(), host, "GET", path).await;
+        let policy = response.headers()["content-security-policy"].to_str().unwrap();
+        assert!(policy.split("; ").any(|part| part == directive), "{policy}");
+    }
+
     // Turning page scripts off closes the preview origin too.
     preview["interactive_html"]["enabled"] = json!(false);
     assert_eq!(put_settings(&app, &admin, json!({ "preview": preview })).await, StatusCode::OK);
