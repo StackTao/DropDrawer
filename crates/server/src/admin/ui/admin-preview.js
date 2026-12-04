@@ -14,7 +14,7 @@
       pdf: { title: "PDF", desc: t("在浏览器里用 pdf.js 渲染，文件不会发给第三方。") },
       office: { title: t("Office 文档"), desc: t("DOCX 按页面版式显示，其他 Word、Excel、PowerPoint 转为阅读视图，多个工作表可以切换。排版可能与原文件不同。") },
       text: { title: t("文本与代码"), desc: t("Markdown 渲染显示（不加载网络图片），CSV/TSV 显示为表格，JSON 显示为可折叠的树，常见源代码语法高亮，都可以切换到源码。") },
-      html: { title: t("网页（HTML）"), desc: t("开启交互预览后可运行网页，仍可选择静态预览。") },
+      html: { title: t("网页（HTML）"), desc: t("开启交互预览后，点击预览即可运行网页。关闭时仅显示静态内容。") },
       video: { title: t("视频"), desc: t("用浏览器自带的播放器播放，可以拖动进度。只在本机设备上的文件最多预览 300 MB。") },
       audio: { title: t("音频"), desc: t("用浏览器自带的播放器播放。浏览器不支持的编码会提示下载。") },
       archive: { title: t("压缩包"), desc: t("支持分段读取时只读取 ZIP 目录和选中的条目。无法分段时最多读取 200 MiB。") },

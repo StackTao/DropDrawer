@@ -77,12 +77,9 @@ function previewButton(item, idx, style) {
     return `<span class="preview-note">${T.wholeTooLarge}</span>`;
   }
   const button = (label, external, interactive = false) => `<button class="${style}" data-preview aria-label="${esc(label)} ${esc(item.name)}" onclick="openPreview(${idx}, ${external}, ${interactive})">${esc(label)}</button>`;
-  if (builtin === "html" && PREVIEW_CONFIG.interactive_html && PREVIEW_CONFIG.preview_origin) {
-    return button(T.interactivePreview, false, true) + button(T.staticPreview, false) +
-      (provider ? button(T.external, true) : "");
-  }
+  const interactive = builtin === "html" && Boolean(PREVIEW_CONFIG.interactive_html && PREVIEW_CONFIG.preview_origin);
   const limit = PREVIEW_CONFIG.enabled && !builtin && usage && usage.max && format && item.size <= format.max_bytes && item.size > 64 * 1024 * 1024;
-  return (builtin ? button(T.preview, false) : limit ? `<span class="preview-note">${T.tooLarge}</span>` : "") + (provider ? button(T.external, true) : "");
+  return (builtin ? button(T.preview, false, interactive) : limit ? `<span class="preview-note">${T.tooLarge}</span>` : "") + (provider ? button(T.external, true) : "");
 }
 
 /** Whether this browser can probably play the file. "" from canPlayType means no. */

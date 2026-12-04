@@ -35,8 +35,8 @@
   const inline = window.parent !== window;
   const sender = inline ? window.parent : window.opener;
   if (!sender || (inline && !config.share_origin) || !/^[0-9a-f]{32}$/.test(nonce)) {
-    status.textContent = nonce ? t("浏览器未保留分享页连接。请返回原分享页，选择本页查看或静态预览。",
-      "The browser lost the connection. Return to the share and use the inline or static preview.") : config.direct;
+    status.textContent = nonce ? t("浏览器未保留分享页连接。请返回原分享页重试。",
+      "The browser lost the connection. Return to the share page and try again.") : config.direct;
     return;
   }
   const errors = {

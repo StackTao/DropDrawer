@@ -363,7 +363,7 @@ for (const engine of [chromium, webkit]) {
     // Interactive pages run in a new tab on the preview origin, with the
     // local Three.js module and no way back to this page.
     const popup = page.waitForEvent("popup");
-    await page.getByLabel("交互预览 scene.html").click();
+    await page.getByLabel("预览 scene.html", { exact: true }).click();
     const tab = await popup;
     const scene = tab.frameLocator("iframe").getByText("160|null|true");
     await scene.waitFor();
@@ -408,7 +408,7 @@ for (const engine of [chromium, webkit]) {
       });
       await mobile.goto(origin + "/s/abcdefgh");
       assert.equal(await mobile.locator("#browser-help, #preview-copy, #preview-url").count(), 0);
-      await mobile.getByLabel("交互预览 scene.html").click();
+      await mobile.getByLabel("预览 scene.html", { exact: true }).click();
       const shell = mobile.frameLocator("#preview-body iframe");
       await shell.frameLocator("iframe").getByText("160|null|true").waitFor();
       assert.equal(await mobile.evaluate(() => !!window.attemptedPopup), ua === "Desktop");
@@ -418,9 +418,9 @@ for (const engine of [chromium, webkit]) {
       await mobile.locator("#preview-save").click();
       assert.deepEqual(readFileSync(await (await savedOriginal).path()), files.get("scene.html"));
       await mobile.locator("#preview-close").click();
-      await mobile.getByLabel("静态预览 scene.html").click();
-      await mobile.locator("#preview-body .launch").waitFor();
-      assert.equal(await mobile.locator("#preview-body iframe").count(), 0);
+      assert.equal(await mobile.locator('[data-preview][aria-label$=" scene.html"]').count(), 1);
+      await mobile.getByLabel("预览 scene.html", { exact: true }).click();
+      await shell.frameLocator("iframe").getByText("160|null|true").waitFor();
       assert.equal(reads, 1);
       await mobile.close();
     }
