@@ -86,7 +86,7 @@ DropDrawer 是一款可自行架設的跨平台檔案傳輸與暫存工具。桌
 - **行動裝置收發**：Android 和 iOS 支援選取檔案或相片、貼上內容、透過系統分享功能傳送，以及將圖片儲存到相簿。Android 可從系統分享選單匯入，iOS 可透過「用 DropDrawer 開啟」匯入檔案。
 - **P2P 優先**：採用 iroh QUIC，優先嘗試區域網路或網際網路直連，必要時使用加密中繼。支援斷點續傳、BLAKE3 完整性驗證、送達回執與雙向取消。
 - **自行架設與離線存取**：Rust 伺服器負責帳號、裝置上線狀態和抽屜同步。可搭配 Google Drive、夸克網盤、百度網盤、S3 相容儲存空間（含 Cloudflare R2）、WebDAV 或伺服器本機磁碟。
-- **連結分享**：可分享單一檔案，或將多個檔案打包。收件人可在瀏覽器下載。你可以設定提取碼、有效期限與下載次數上限，也能隨時撤銷連結。
+- **連結分享**：可分享單一檔案，或將多個檔案打包。收件人可在瀏覽器下載。你可以設定提取碼、有效期限與下載次數上限，也能隨時撤銷連結。管理員可在管理主控台的「檔案預覽」選擇可預覽的格式與大小上限；預設可在瀏覽器中預覽 PDF、圖片（含 SVG、TIFF、HEIC）、Office 文件、文字與程式碼、Markdown、CSV、JSON、HTML、影音、ZIP 壓縮檔、EPUB、3D 模型與字型。
 
 ## 安裝用戶端
 
@@ -149,7 +149,7 @@ curl -fsS http://localhost:8080/health
 
 ### 管理控制台
 
-設定 `DROPDRAWER_ADMIN_ENABLED=true` 並建立管理員帳號後，開啟伺服器的 `/admin`，即可管理使用者、儲存空間、登入、檔案保留及分享政策。管理員帳號、Google 登入、Turnstile、SMTP、儲存配額和反向代理設定請見[伺服器環境變數（簡體中文）](docs/CONFIGURATION.md)。
+設定 `DROPDRAWER_ADMIN_ENABLED=true` 並建立管理員帳號後，開啟伺服器的 `/admin`，即可管理使用者、儲存空間、登入、檔案保留及分享政策。管理員帳號、Google 登入、Turnstile、SMTP、儲存配額和反向代理設定請見[伺服器環境變數（簡體中文）](docs/CONFIGURATION.md)。在「檔案預覽」中也能接入 kkFileView、OnlyOffice Docs、Collabora Online 等 WOPI 服務或網址範本，詳見[分享頁預覽（簡體中文）](docs/ARCHITECTURE.md#分享页预览)。
 
 ## 從原始碼建置
 
