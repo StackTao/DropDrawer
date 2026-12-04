@@ -178,7 +178,7 @@ function canEmbedPreview() {
 // stay in browser memory. No passcode or grant is placed in the preview URL.
 // The shell and file can finish loading in either order. Start the timeout
 // only when there is content to send, so slow downloads don't lose the tab.
-function connectViewer(target, nonce) {
+function connectViewer(target, nonce, parentToolbar = false) {
   stopHandoff();
   const origin = PREVIEW_CONFIG.preview_origin;
   let connected = false, deliver;
@@ -197,7 +197,7 @@ function connectViewer(target, nonce) {
       try {
         if (target.closed) return failed();
         target.postMessage({ type: "dropdrawer-preview-content", nonce,
-          html: interactiveCopy(text, origin), name, original }, origin);
+          html: interactiveCopy(text, origin), name, original, parentToolbar }, origin);
       } catch { failed(); return; }
       ready();
     };
@@ -234,6 +234,8 @@ function openInteractive(text, name, original, tab) {
   const origin = PREVIEW_CONFIG.preview_origin;
   const fallback = () => {
     stopHandoff();
+    reloadPage.hidden = sharedWarning.hidden = true;
+    reloadPage.onclick = null;
     showHtml(text, name, original);
     message.textContent = T.tabFailed;
   };
@@ -246,9 +248,12 @@ function openInteractive(text, name, original, tab) {
     frame.src = origin + "/#" + nonce;
     mode.hidden = true;
     message.textContent = T.loading;
+    sharedWarning.hidden = false;
+    reloadPage.hidden = true;
+    reloadPage.onclick = inline;
     body.replaceChildren(frame);
-    connectViewer(frame.contentWindow, nonce)(text, name, undefined,
-      () => { message.textContent = ""; }, fallback);
+    connectViewer(frame.contentWindow, nonce, true)(text, name, undefined,
+      () => { message.textContent = ""; reloadPage.hidden = false; }, fallback);
   };
   if (!tab) return inline();
   mode.hidden = !canEmbedPreview();
@@ -391,7 +396,7 @@ function showNavigation(idx) {
   const next = document.getElementById("preview-next");
   const position = document.getElementById("preview-position");
   const many = list.length > 1;
-  prev.hidden = next.hidden = position.hidden = !many;
+  document.getElementById("preview-pages").hidden = !many;
   if (!many) return;
   prev.disabled = neighbour(idx, -1) === null;
   next.disabled = neighbour(idx, 1) === null;

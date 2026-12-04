@@ -6,21 +6,21 @@
 <meta name="referrer" content="no-referrer">
 <title>__TITLE__</title>
 <style>
-  :root { color-scheme: light dark; font: 14px/1.45 system-ui,sans-serif; }
+  :root { color-scheme: light dark; font: 14px/1.4 system-ui,sans-serif; }
   body { margin: 0; height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
-  header { padding: max(8px,env(safe-area-inset-top)) 12px 8px; border-bottom: 1px solid GrayText; }
-  nav { display: flex; align-items: center; gap: 6px; }
-  strong { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  button { min-height: 44px; padding: 0 10px; font: inherit; border-radius: 9px; border: 1px solid GrayText; background: Canvas; color: CanvasText; cursor: pointer; }
-  small { display: block; margin-top: 6px; }
+  __TOOLBAR_CSS__
   #status:not(:empty) { padding: 12px; text-align: center; }
   iframe { flex: 1; min-height: 0; width: 100%; border: 0; background: white; color-scheme: light; }
 </style>
 </head>
 <body>
 <header hidden>
-  <nav><button id="back"></button><strong></strong><button id="retry"></button><button id="save"></button></nav>
-  <small></small>
+  <nav class="preview-bar">
+    <button id="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m14 5-7 7 7 7"/></svg></button>
+    <div class="preview-title"><strong></strong><small><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m12 2 8 3v6c0 5-4 9-8 11-4-2-8-6-8-11V5zM12 8v4m0 4h.01"/></svg><span></span></small></div>
+    <button id="retry"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg><span class="label"></span></button>
+    <button id="save" class="save-action"><span class="face"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span class="label"></span></span></button>
+  </nav>
 </header>
 <div id="status" role="status">__WAITING__</div>
 <script type="application/json" id="shell-config">__SHELL_CONFIG__</script>
@@ -100,18 +100,21 @@
     if (!inline) window.opener = null;
     const name = data.name || "preview.html";
     document.querySelector("strong").textContent = name;
-    document.querySelector("small").textContent = t("分享者提供的网页，请勿输入密码、提取码或其他隐私信息。", "Shared page. Never enter passwords, passcodes or private information.");
+    document.querySelector("small span").textContent = t("请勿输入密码等敏感信息", "Never enter sensitive information");
     const button = (id, label, action) => {
       const el = document.getElementById(id);
-      el.textContent = label;
+      el.title = label;
+      el.setAttribute("aria-label", label);
       el.onclick = action;
     };
     button("back", t("返回", "Back"), () => window.close());
+    document.querySelector("#retry .label").textContent = t("重载", "Reload");
     button("retry", t("重载", "Reload"), () => run(data.html, name));
     if (inline) {
       document.getElementById("back").hidden = true;
       document.querySelector("strong").hidden = true;
     }
+    document.querySelector("#save .label").textContent = t("下载原件", "Download");
     const original = data.original;
     document.getElementById("save").hidden = inline || !(original instanceof Blob);
     button("save", t("下载原件", "Download"), () => {
@@ -124,7 +127,8 @@
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 60000);
     });
-    document.querySelector("header").hidden = false;
+    // Older share pages still rely on this toolbar for reload and the warning.
+    document.querySelector("header").hidden = inline && data.parentToolbar === true;
     run(data.html, name);
   });
   sender.postMessage({ type: "dropdrawer-preview-ready", nonce }, config.share_origin || "*");

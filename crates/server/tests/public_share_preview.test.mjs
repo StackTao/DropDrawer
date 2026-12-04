@@ -236,7 +236,7 @@ test("interactive pages go only to the preview tab that answers with its nonce",
   assert.equal(tab.posted.length, 0);
   p.window.message({ source: tab, origin: PREVIEW_ORIGIN, data: ready });
   assert.deepEqual(JSON.parse(JSON.stringify(tab.posted)), [{
-    data: { type: "dropdrawer-preview-content", nonce, html: "<p>scene</p>" }, origin: PREVIEW_ORIGIN,
+    data: { type: "dropdrawer-preview-content", nonce, html: "<p>scene</p>", parentToolbar: false }, origin: PREVIEW_ORIGIN,
   }]);
   assert.equal(p.window.message, undefined);
   assert.match(get("preview-message").textContent, /Check the new tab/);

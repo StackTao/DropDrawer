@@ -65,6 +65,7 @@ fn shell(share_origin: &str) -> Response {
     .to_string()
     .replace('<', "\\u003c");
     let html = SHELL_HTML
+        .replace("__TOOLBAR_CSS__", include_str!("preview/toolbar.css"))
         .replace("__LANG__", crate::i18n::current().html_tag())
         .replace("__TITLE__", t!("DropDrawer 交互预览", "DropDrawer interactive preview"))
         .replace("__WAITING__", t!("正在接收网页…", "Receiving the page…"))

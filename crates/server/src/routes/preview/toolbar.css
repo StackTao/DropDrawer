@@ -1,0 +1,54 @@
+/* The share dialog and the standalone viewer render the same controls. */
+.preview-bar {
+  --surface: #fff; --text: #182132; --secondary: #596478; --edge: #dfe4ec;
+  --hover: #edf1f7; --primary: #2563d9; --ring: #215cc9;
+  display: flex; align-items: center; gap: 8px; flex: none;
+  padding: max(5px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) 5px max(10px, env(safe-area-inset-left));
+  background: var(--surface); color: var(--text); border-bottom: 1px solid var(--edge);
+  font: 14px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  .preview-bar {
+    --surface: #15181f; --text: #f3f5fa; --secondary: #adb7c9; --edge: #303540;
+    --hover: #272d38; --primary: #2764da; --ring: #84b6ff;
+  }
+}
+.preview-bar [hidden] { display: none; }
+.preview-bar svg {
+  width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor;
+  stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+}
+.preview-bar button {
+  appearance: none; display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  width: auto; min-width: 44px; height: 44px; padding: 0 10px; border: 0; border-radius: 10px;
+  background: transparent; color: inherit; font: inherit; font-size: 13px; font-weight: 550; cursor: pointer;
+}
+.preview-bar button:disabled { opacity: .4; cursor: wait; }
+.preview-bar button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.preview-title { flex: 1; min-width: 0; padding-left: 18px; border-left: 1px solid var(--edge); }
+.preview-title strong { display: block; font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.preview-title small { display: flex; align-items: center; gap: 4px; margin-top: 1px; color: var(--secondary); font-size: 12px; }
+.preview-title small svg { width: 13px; height: 13px; }
+.preview-title:has(small:not([hidden]))::before {
+  content: ""; float: left; width: 36px; height: 36px; margin: 1px 11px 0 0; border-radius: 10px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 8-4 4 4 4m10-8 4 4-4 4M14 5l-4 14'/%3E%3C/svg%3E") center / 23px no-repeat,
+    linear-gradient(145deg, #609eff, #315ed7);
+  box-shadow: inset 0 1px 0 #ffffff40, 0 1px 3px #00133924;
+}
+.preview-bar .save-action { padding: 0 4px; }
+.save-action .face {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  min-width: 36px; height: 36px; padding: 0 14px; border-radius: 10px;
+  background: var(--primary); color: white; box-shadow: inset 0 1px 0 #ffffff24, 0 1px 2px #00133924;
+}
+.save-action svg { width: 18px; height: 18px; }
+@media (hover: hover) {
+  .preview-bar button:not(.save-action):enabled:hover { background: var(--hover); opacity: 1; }
+  .save-action:enabled:hover .face { filter: brightness(1.09); }
+}
+@media (max-width: 680px) {
+  .preview-bar { gap: 2px; padding-inline: max(4px, env(safe-area-inset-left)) max(8px, env(safe-area-inset-right)); }
+  .preview-title { padding-left: 2px; border: 0; }
+  .preview-title:has(small:not([hidden]))::before, .preview-bar .label { display: none; }
+  .save-action .face { padding: 0; }
+}

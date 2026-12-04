@@ -375,6 +375,8 @@ for (const engine of [chromium, webkit]) {
     assert.deepEqual(readFileSync(await (await original).path()), files.get("scene.html"));
     assert.equal(new URL(tab.url()).hash, "", "the nonce leaves the address bar");
     await page.locator("#preview-close").waitFor({ state: "hidden" });
+    await tab.setViewportSize({ width: 1280, height: 720 });
+    assert.ok((await tab.locator("header").boundingBox()).height <= 56);
     await shot(tab, "interactive-tab");
     await tab.frameLocator("iframe").locator("body").evaluate(() => window.dispatchEvent(new Event("webglcontextcreationerror")));
     await tab.locator("#status", { hasText: "WebGL" }).waitFor();
@@ -406,13 +408,26 @@ for (const engine of [chromium, webkit]) {
       mobile.on("request", request => {
         if (request.url().endsWith("/preview-grant")) reads++;
       });
+      if (ua !== "Desktop") {
+        const item = items.find(file => file.name === "scene.html");
+        await mobile.route("**/meta", route => route.fulfill({ json: {
+          ...item, items: [item], item_count: 1, download_count: 0, max_downloads: 1,
+        } }));
+        await mobile.emulateMedia({ colorScheme: "dark" });
+      }
       await mobile.goto(origin + "/s/abcdefgh");
       assert.equal(await mobile.locator("#browser-help, #preview-copy, #preview-url").count(), 0);
       await mobile.getByLabel("预览 scene.html", { exact: true }).click();
       const shell = mobile.frameLocator("#preview-body iframe");
       await shell.frameLocator("iframe").getByText("160|null|true").waitFor();
       assert.equal(await mobile.evaluate(() => !!window.attemptedPopup), ua === "Desktop");
-      await shell.getByRole("button", { name: "重载" }).click();
+      assert.equal(await shell.locator("header").isVisible(), false);
+      await mobile.locator("#preview-warning").waitFor();
+      if (ua !== "Desktop") {
+        assert.ok((await mobile.locator(".preview-bar").boundingBox()).height <= 56);
+        await shot(mobile, "interactive-inline");
+      }
+      await mobile.getByRole("button", { name: "重载" }).click();
       await shell.frameLocator("iframe").getByText("160|null|true").waitFor();
       const savedOriginal = mobile.waitForEvent("download");
       await mobile.locator("#preview-save").click();

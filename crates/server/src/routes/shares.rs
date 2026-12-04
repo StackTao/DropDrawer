@@ -531,6 +531,7 @@ pub(super) async fn public_share_page(
         .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
         .collect();
     let html = PUBLIC_SHARE_HTML
+        .replace("__TOOLBAR_CSS__", include_str!("preview/toolbar.css"))
         .replace("__DOC_VERSION__", DOCUMENT_VERSION.as_str())
         .replace("__LANG__", crate::i18n::current().html_tag())
         .replace("__TITLE__", t!("DropDrawer 外链提取", "DropDrawer shared files"))

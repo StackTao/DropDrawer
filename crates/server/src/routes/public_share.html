@@ -91,20 +91,13 @@
   body:has(dialog[open]) { overflow: hidden; }
   #preview { top: 0; left: 0; inset: 0; width: 100%; height: 100%; height: 100dvh; max-width: none; max-height: none;
     margin: 0; padding: 0; border: 0; background: var(--base); color: var(--ink); }
+  #preview:focus { outline: none; }
   #preview:not([open]) { display: none; }
   #preview[open] { position: fixed; z-index: 10; display: flex; flex-direction: column; }
   #preview [hidden] { display: none; }
-  .preview-bar { display: flex; align-items: center; gap: 8px; padding: 6px 14px;
-    padding-top: max(6px, env(safe-area-inset-top)); border-bottom: 1px solid var(--line);
-    background: var(--base); color: var(--ink); }
-  .preview-bar button { width: auto; min-width: 44px; height: 44px; padding: 0 12px; gap: 7px;
-    color: inherit; background: transparent; font-weight: 500; }
-  .preview-bar button:hover { background: var(--button); }
-  .preview-bar svg { width: 20px; height: 20px; fill: none; stroke: currentColor;
-    stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-  #preview-position { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
-  .preview-bar button:disabled { opacity: .4; }
-  #preview-name { flex: 1; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  __TOOLBAR_CSS__
+  #preview-position { font-size: 13px; color: var(--secondary); font-variant-numeric: tabular-nums; }
+  #preview-pages { display: flex; align-items: center; gap: 4px; }
   #preview-mode { color: var(--focus); }
   #preview-expiry { margin: 0; padding: 5px 12px; text-align: center; }
   #preview-expiry a, #preview-message a { color: var(--focus); }
@@ -214,8 +207,8 @@
     .bundle-row { flex-wrap: wrap; gap: 6px; }
     .bundle-info { flex-basis: 100%; }
     button.mini-btn { min-height: 40px; }
-    .preview-bar { gap: 2px; padding-inline: 4px; }
-    #preview-save span { display: none; }
+    .preview-bar { flex-wrap: wrap; }
+    .preview-bar:has(#preview-warning:not([hidden])) #preview-pages { order: 1; flex-basis: 100%; justify-content: center; }
   }
 </style>
 </head>
@@ -224,15 +217,18 @@
   <div class="brand"><img class="logo" src="/admin/assets/logo.svg" alt="" /><span>__BRAND__</span></div>
   <div id="app">__LOADING__<p class="preview-note">__BROWSER_HINT__</p></div>
 </div>
-<dialog id="preview" aria-labelledby="preview-name">
+<dialog id="preview" aria-labelledby="preview-name" autofocus>
   <div class="preview-bar">
-    <button id="preview-close" autofocus><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m14 5-7 7 7 7"/></svg></button>
-    <strong id="preview-name"></strong>
-    <button id="preview-prev" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></button>
-    <span id="preview-position" hidden></span>
-    <button id="preview-next" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>
+    <button id="preview-close"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m14 5-7 7 7 7"/></svg></button>
+    <div class="preview-title"><strong id="preview-name"></strong><small id="preview-warning" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m12 2 8 3v6c0 5-4 9-8 11-4-2-8-6-8-11V5zM12 8v4m0 4h.01"/></svg><span></span></small></div>
+    <div id="preview-pages" hidden>
+      <button id="preview-prev"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></button>
+      <span id="preview-position"></span>
+      <button id="preview-next"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>
+    </div>
+    <button id="preview-reload" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg><span class="label"></span></button>
     <button id="preview-mode" hidden></button>
-    <button id="preview-save" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span></span></button>
+    <button id="preview-save" class="save-action" disabled><span class="face"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span class="label"></span></span></button>
   </div>
   <div id="preview-expiry" class="preview-note"></div>
   <div id="preview-message" class="preview-note" role="status"></div>
@@ -270,6 +266,7 @@ const T = EN ? {
   pageNumber: "Page number", previous: "Prev", next: "Next", zoomIn: "Zoom in", zoomOut: "Zoom out", document: "Document preview",
   flow: "Reading view · Layout may differ from the original",
   passwordDoc: "This document requires a password. Download it to open locally.",
+  reloadPage: "Reload", sharedWarning: "Never enter sensitive information",
   inlinePreview: "View here",
   runInTab: "Run in new tab", back: "Back",
   popupBlocked: "The browser blocked the new tab. Allow pop-ups for this page and try again.",
@@ -341,6 +338,7 @@ const T = EN ? {
   pageNumber: "页码", previous: "上一页", next: "下一页", zoomIn: "放大", zoomOut: "缩小", document: "文档预览",
   flow: "阅读模式 · 排版可能与原文件不同",
   passwordDoc: "此文档需要密码，请下载后在本地打开。",
+  reloadPage: "重载", sharedWarning: "请勿输入密码等敏感信息",
   inlinePreview: "本页查看",
   runInTab: "在新标签页运行", back: "返回",
   popupBlocked: "浏览器拦截了新标签页，请允许本页弹出窗口后重试。",
@@ -623,6 +621,12 @@ const body = document.getElementById("preview-body");
 const message = document.getElementById("preview-message");
 const mode = document.getElementById("preview-mode");
 const save = document.getElementById("preview-save");
+const reloadPage = document.getElementById("preview-reload");
+const sharedWarning = document.getElementById("preview-warning");
+reloadPage.querySelector(".label").textContent = T.reloadPage;
+reloadPage.title = T.reloadPage;
+reloadPage.setAttribute("aria-label", T.reloadPage);
+sharedWarning.querySelector("span").textContent = T.sharedWarning;
 const closeButton = document.getElementById("preview-close");
 // Quotas count delivery. Keep bounded copies in this page so the last recipient
 // can still save or reopen an already delivered file without another claim.
@@ -643,7 +647,7 @@ closeButton.setAttribute("aria-label", T.back);
 closeButton.onclick = closePreview;
 save.title = T.download;
 save.setAttribute("aria-label", T.download);
-save.querySelector("span").textContent = T.download;
+save.querySelector(".label").textContent = T.download;
 
 function clearPreview() {
   if (viewerAvailable) stopHandoff();
@@ -656,6 +660,8 @@ function clearPreview() {
   active = null;
   body.className = "";
   body.replaceChildren();
+  reloadPage.hidden = sharedWarning.hidden = true;
+  reloadPage.onclick = null;
   mode.hidden = true;
   mode.onclick = null;
   save.onclick = null;
