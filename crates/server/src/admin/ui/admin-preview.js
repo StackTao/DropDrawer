@@ -10,10 +10,10 @@
 
   function categoryInfo(t) {
     return {
-      image: { title: t("图片"), desc: t("在页面内查看，支持常见位图格式。") },
+      image: { title: t("图片"), desc: t("可以缩放和拖动。支持常见位图、SVG（只显示图像，不运行脚本）、TIFF（第一页）和 HEIC/HEIF（Safari 原生显示，其他浏览器在本地解码）。") },
       pdf: { title: "PDF", desc: t("在浏览器里用 pdf.js 渲染，文件不会发给第三方。") },
-      office: { title: t("Office 文档"), desc: t("Word、Excel、PowerPoint 转为阅读视图，排版可能与原文件不同。") },
-      text: { title: t("文本与代码"), desc: t("纯文本、Markdown、JSON、CSV 与常见源代码。") },
+      office: { title: t("Office 文档"), desc: t("DOCX 按页面版式显示，其他 Word、Excel、PowerPoint 转为阅读视图，多个工作表可以切换。排版可能与原文件不同。") },
+      text: { title: t("文本与代码"), desc: t("Markdown 渲染显示（不加载网络图片），CSV/TSV 显示为表格，JSON 显示为可折叠的树，常见源代码语法高亮，都可以切换到源码。") },
       html: { title: t("网页（HTML）"), desc: t("默认去掉脚本后静态显示。") },
       video: { title: t("视频"), desc: t("用浏览器自带的播放器播放，可以拖动进度。只在本机设备上的文件最多预览 300 MB。") },
       audio: { title: t("音频"), desc: t("用浏览器自带的播放器播放。浏览器不支持的编码会提示下载。") },

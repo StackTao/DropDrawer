@@ -113,7 +113,6 @@
   #preview-message { margin: auto; padding: 24px; text-align: center; overflow-wrap: anywhere; }
   #preview-message:empty, #preview-body:empty { display: none; }
   #preview-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
-  #preview-body > img { display: block; width: 100%; height: 100%; object-fit: contain; background: var(--image-stage); }
   #preview-body iframe { display: block; width: 100%; height: 100%; border: 0; background: var(--paper); }
   #preview-body pre { max-width: 88ch; margin: auto; padding: clamp(18px, 4vw, 48px);
     white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.65; }
@@ -135,6 +134,40 @@
   .pdf-container { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; }
   .pdf-container .pdfViewer { padding: 8px 0; }
   .pdf-container .pdfViewer .page { box-shadow: 0 2px 12px var(--shadow); }
+  /* Picture, text and sheet viewers: a bar above a scrolling stage. */
+  .viewer-bar { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 6px;
+    background: var(--card); font-size: 13px; flex-wrap: wrap; }
+  .viewer-bar button { width: auto; min-width: 40px; height: 36px; padding: 0 12px; background: var(--button); color: var(--ink); }
+  .viewer-bar button[aria-selected="true"] { background: var(--ink); color: var(--inverse); }
+  .image-level { min-width: 5ch; text-align: center; font-variant-numeric: tabular-nums; color: var(--muted); }
+  #preview-body.image-view, #preview-body.text-view { display: flex; flex-direction: column; }
+  #preview-body.image-view { overflow: hidden; background: var(--image-stage); }
+  .image-stage { flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; }
+  .image-stage img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; user-select: none; }
+  .image-bar { order: 1; }
+  .text-holder, .sheet-holder, .text-stack { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
+  .text-holder > *, .text-stack > iframe, .sheet-holder > iframe { flex: 1 0 auto; }
+  .sheet-tabs { justify-content: flex-start; flex-wrap: nowrap; overflow-x: auto; }
+  .sheet-tabs button { flex: none; }
+  #preview-body.text-view pre { margin: 0 auto; width: 100%; box-sizing: border-box; }
+  #preview-body pre.code-view { margin: 0; max-width: none; flex: 1 0 auto; white-space: pre; overflow-wrap: normal; font: 13.5px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; tab-size: 4; }
+  .table-stage { overflow: auto; flex: 1; min-height: 0; }
+  .table-count { padding: 8px 14px; font-size: 13px; color: var(--muted); }
+  .data-table { border-collapse: separate; border-spacing: 0; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+  .data-table th, .data-table td { padding: 6px 12px; border-bottom: 1px solid var(--line); border-right: 1px solid var(--line);
+    white-space: nowrap; max-width: 40ch; overflow: hidden; text-overflow: ellipsis; text-align: start; }
+  .data-table thead th { position: sticky; top: 0; z-index: 1; background: var(--base); font-weight: 600; }
+  .data-table .row-number { position: sticky; left: 0; background: var(--base); color: var(--muted); text-align: end; }
+  .data-table thead .row-number { z-index: 2; }
+  .table-more { height: 1px; }
+  .json-tree { padding: clamp(14px, 3vw, 32px); font: 13.5px/1.7 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+  .json-children { padding-left: 18px; border-left: 1px solid var(--line); margin-left: 5px; }
+  .json-node > summary { cursor: pointer; }
+  .json-key { color: var(--muted); }
+  .json-count { color: var(--muted); }
+  .json-string { color: #0a7f3f; } .json-number, .json-boolean, .json-null { color: #0550ae; }
+  @media (prefers-color-scheme: dark) { .json-string { color: #7ee787; } .json-number, .json-boolean, .json-null { color: #79c0ff; } }
+  .json-more { width: auto; height: 32px; margin: 4px 0; padding: 0 10px; background: var(--button); color: var(--ink); font-size: 12.5px; }
   #preview-body.media-view { display: grid; place-items: center; background: var(--image-stage); }
   #preview-body.media-view video { display: block; max-width: 100%; max-height: 100%; }
   #preview-body.media-view audio { width: min(560px, calc(100% - 32px)); }
@@ -217,6 +250,10 @@ const T = EN ? {
   notFound: "No matches", matches: (n, total) => `${n} of ${total}`,
   mediaUnsupported: "This browser can't play this file. Download it to play it on your device.",
   openInNewTab: "Open in a new tab", previewBy: name => `Preview by ${name}`,
+  fitImage: "Fit", image: "Image", rendered: "Preview", source: "Source", table: "Table", tree: "Tree",
+  rows: n => `${n} row${n === 1 ? "" : "s"}`, showMore: n => `Show ${n} more`,
+  blockedImages: n => `${n} web image${n === 1 ? " was" : "s were"} not loaded, to keep your visit private`,
+  sheets: "Sheets", layoutView: "Page view · Fonts and spacing may differ slightly from Word",
   previewError: "Cannot display this file. Try downloading the original.",
   download: "Download",
   downloadAll: n => `Download all (${n} file${n === 1 ? "" : "s"})`,
@@ -260,6 +297,10 @@ const T = EN ? {
   notFound: "无匹配", matches: (n, total) => `${n}/${total}`,
   mediaUnsupported: "当前浏览器无法播放此文件，请下载后在本机播放。",
   openInNewTab: "在新标签页打开", previewBy: name => `由「${name}」提供预览`,
+  fitImage: "适应", image: "图片", rendered: "预览", source: "源码", table: "表格", tree: "树形",
+  rows: n => `共 ${n} 行`, showMore: n => `再显示 ${n} 项`,
+  blockedImages: n => `为保护隐私，未加载 ${n} 张网络图片`,
+  sheets: "工作表", layoutView: "页面视图 · 字体和间距可能与 Word 略有不同",
   previewError: "无法显示此文件，请尝试下载原文件。",
   download: "下载",
   downloadAll: n => `全部下载 (${n} 个文件)`,
@@ -705,25 +746,29 @@ async function openPreview(idx) {
       body.className = "document-view";
       body.replaceChildren();
       const render = type === "pdf" ? viewer.pdfViewer : viewer.officeViewer;
-      await render(body, ranged && type === "pdf" ? { url, length: item.size } : blob, signal, T, fail);
+      await render(body, ranged && type === "pdf" ? { url, length: item.size } : blob, signal, T, fail, item.name);
       if (!signal.aborted && message.textContent === T.loading) message.textContent = "";
       return;
     }
-    if (type.startsWith("image/")) {
-      const img = new Image();
-      img.alt = item.name;
-      img.onerror = () => { if (img.isConnected) message.textContent = T.previewError; };
-      objectUrl = URL.createObjectURL(blob.slice(0, undefined, type));
-      img.src = objectUrl;
-      body.replaceChildren(img);
+    const ext = extensionOf(item.name);
+    if (type === "image") {
+      message.textContent = T.loading;
+      const images = await import("/api/preview/docs/__DOC_VERSION__/images.mjs");
+      if (signal.aborted) return;
+      await images.showImage(body, blob, { name: item.name, ext, t: T, signal });
+      if (!signal.aborted) message.textContent = "";
     } else {
       const text = await decodeText(blob);
       if (signal.aborted || !isOpen()) return;
       if (type === "html") showHtml(text, item.name);
-      else {
+      else if (PLAIN_TEXT.has(ext)) {
         const pre = document.createElement("pre");
         pre.textContent = text;
         body.replaceChildren(pre);
+      } else {
+        const viewer = await import("/api/preview/docs/__DOC_VERSION__/text.mjs");
+        if (signal.aborted) return;
+        await viewer.showText(body, text, { name: item.name, ext, t: T });
       }
     }
   } catch (error) {

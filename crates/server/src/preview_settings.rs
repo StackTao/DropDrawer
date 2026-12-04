@@ -15,14 +15,20 @@ const MAX_EXTENSION_LEN: usize = 16;
 
 /// Categories the share page can render, with their default extensions and size caps.
 const DEFAULT_FORMATS: &[(&str, &[&str], u64)] = &[
-    ("image", &["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp"], 20 * MB),
+    (
+        "image",
+        &["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "ico", "svg", "tif", "tiff", "heic", "heif"],
+        20 * MB,
+    ),
     ("pdf", &["pdf"], 50 * MB),
     ("office", &["doc", "docx", "xls", "xlsx", "ppt", "pptx"], 20 * MB),
     (
         "text",
         &[
-            "txt", "md", "markdown", "json", "csv", "log", "xml", "yaml", "yml", "toml", "css",
-            "js", "ts", "py", "rs", "go", "java", "swift", "dart", "sql", "sh",
+            "txt", "md", "markdown", "json", "csv", "tsv", "log", "xml", "yaml", "yml", "toml",
+            "ini", "conf", "css", "scss", "less", "js", "jsx", "ts", "tsx", "py", "rs", "go", "java",
+            "kt", "swift", "dart", "c", "h", "cpp", "hpp", "cs", "rb", "php", "lua", "sql", "sh",
+            "ps1", "bat", "diff", "patch",
         ],
         2 * MB,
     ),

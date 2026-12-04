@@ -598,6 +598,17 @@ const DOCUMENT_ASSETS: &[(&str, &str, &[u8])] = &[
     ("viewer.mjs", "text/javascript", include_bytes!("preview/documents.mjs")),
     ("share-viewer.js", "text/javascript", include_bytes!("preview/share_viewer.js")),
     ("external.mjs", "text/javascript", include_bytes!("preview/external.mjs")),
+    ("images.mjs", "text/javascript", include_bytes!("preview/images.mjs")),
+    ("text.mjs", "text/javascript", include_bytes!("preview/text.mjs")),
+    ("heic_worker.js", "text/javascript", include_bytes!("preview/heic_worker.js")),
+    ("highlight.mjs", "text/javascript", include_bytes!("vendor/documents/highlight.mjs")),
+    ("markdown.mjs", "text/javascript", include_bytes!("vendor/documents/markdown.mjs")),
+    ("papaparse.mjs", "text/javascript", include_bytes!("vendor/documents/papaparse.mjs")),
+    ("docx.mjs", "text/javascript", include_bytes!("vendor/documents/docx.mjs")),
+    ("utif.mjs", "text/javascript", include_bytes!("vendor/documents/utif.mjs")),
+    ("panzoom.mjs", "text/javascript", include_bytes!("vendor/documents/panzoom.mjs")),
+    ("libheif.js", "text/javascript", include_bytes!("vendor/documents/libheif.js")),
+    ("libheif.wasm", "application/wasm", include_bytes!("vendor/documents/libheif.wasm")),
     ("pdf.min.mjs", "text/javascript", include_bytes!("vendor/documents/pdf.min.mjs")),
     ("pdf.worker.min.mjs", "text/javascript", include_bytes!("vendor/documents/pdf.worker.min.mjs")),
     ("pdf_viewer.mjs", "text/javascript", include_bytes!("vendor/documents/pdf_viewer.mjs")),
@@ -637,6 +648,16 @@ pub(super) async fn document_asset(Path((version, name)): Path<(String, String)>
         (header::CONTENT_TYPE, mime),
         (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-        (header::CONTENT_SECURITY_POLICY, "default-src 'none'; script-src 'self'"),
+        (header::CONTENT_SECURITY_POLICY, asset_policy(name.as_str())),
     ], bytes).into_response()
+}
+
+/// Workers take their policy from their own response. Only the HEIC worker
+/// compiles WebAssembly and fetches the module it compiles.
+fn asset_policy(name: &str) -> &'static str {
+    if name == "heic_worker.js" {
+        "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'"
+    } else {
+        "default-src 'none'; script-src 'self'"
+    }
 }

@@ -16,10 +16,12 @@ export const defaultConfig = {
   providers: [],
   public_origin: "",
   formats: [
-    { category: "image", extensions: ["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp"], max_bytes: 20 * MB },
+    { category: "image", extensions: ["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "ico", "svg", "tif", "tiff", "heic", "heif"], max_bytes: 20 * MB },
     { category: "pdf", extensions: ["pdf"], max_bytes: 50 * MB },
     { category: "office", extensions: ["doc", "docx", "xls", "xlsx", "ppt", "pptx"], max_bytes: 20 * MB },
-    { category: "text", extensions: ["txt", "md", "markdown", "json", "csv", "log", "xml", "yaml", "yml", "toml", "css", "js", "ts", "py", "rs", "go", "java", "swift", "dart", "sql", "sh"], max_bytes: 2 * MB },
+    { category: "text", extensions: ["txt", "md", "markdown", "json", "csv", "tsv", "log", "xml", "yaml", "yml", "toml",
+      "ini", "conf", "css", "scss", "less", "js", "jsx", "ts", "tsx", "py", "rs", "go", "java", "kt", "swift", "dart",
+      "c", "h", "cpp", "hpp", "cs", "rb", "php", "lua", "sql", "sh", "ps1", "bat", "diff", "patch"], max_bytes: 2 * MB },
     { category: "html", extensions: ["html", "htm"], max_bytes: 2 * MB },
     { category: "video", extensions: ["mp4", "m4v", "mov", "webm", "ogv"], max_bytes: 2048 * MB },
     { category: "audio", extensions: ["mp3", "m4a", "aac", "wav", "flac", "ogg", "oga", "opus"], max_bytes: 500 * MB },
@@ -75,7 +77,8 @@ const file = (name, size = 3) => ({ id: name, name, size, kind: "file", cloud_re
 test("only supported files within the preview limits get an action", () => {
   const { context: p } = page();
   assert.equal(p.previewType(file("page.HTM")), "html");
-  assert.equal(p.previewType(file("photo.JPG", 20 * 1024 ** 2)), "image/jpeg");
+  assert.equal(p.previewType(file("photo.JPG", 20 * 1024 ** 2)), "image");
+  for (const name of ["logo.svg", "scan.TIFF", "IMG_1.heic", "x.heif"]) assert.equal(p.previewType(file(name)), "image");
   assert.equal(p.previewType(file("readme.md")), "text");
   for (const item of [file("x.zip"), file("x.png", 20 * 1024 ** 2 + 1),
     file("x.html", 2 * 1024 ** 2 + 1), { ...file("x.txt"), kind: "text" }]) {
@@ -386,7 +389,7 @@ test("text previews decode UTF-8, byte-order marks and GB18030", async () => {
 });
 
 test("the viewer steps between previewable files and skips the rest", async () => {
-  const items = [file("a.txt"), file("b.zip"), file("c.md"), { ...file("d"), kind: "text" }, file("e.txt")];
+  const items = [file("a.txt"), file("b.zip"), file("c.log"), { ...file("d"), kind: "text" }, file("e.txt")];
   const { context: p, get } = page(items);
   // Each file is three bytes of its first letter.
   p.window.receiveLanShare = async (_, item) => new Blob([item.name[0].repeat(3)]);

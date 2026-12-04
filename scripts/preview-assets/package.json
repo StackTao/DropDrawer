@@ -1,8 +1,17 @@
 {
   "dependencies": {
+    "@panzoom/panzoom": "4.6.2",
+    "docx-preview": "0.4.1",
+    "dompurify": "3.5.1",
     "esbuild": "0.25.12",
+    "highlight.js": "11.12.0",
+    "jszip": "3.10.2",
+    "libheif-js": "1.23.5",
+    "markdown-it": "15.0.3",
+    "papaparse": "5.7.1",
     "pdfjs-dist": "4.10.38",
-    "reamkit": "1.37.0"
+    "reamkit": "1.37.0",
+    "utif": "3.1.0"
   },
   "devDependencies": {
     "playwright": "1.64.1"

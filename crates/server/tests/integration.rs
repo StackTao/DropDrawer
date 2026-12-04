@@ -1371,6 +1371,16 @@ async fn document_preview_assets_are_embedded_and_typed() {
         ("cmap-UniGB-UCS2-H.bcmap", "application/octet-stream"),
         ("font-FoxitFixed.pfb", "application/octet-stream"),
         ("LICENSES.txt", "text/plain"),
+        ("images.mjs", "text/javascript"),
+        ("text.mjs", "text/javascript"),
+        ("highlight.mjs", "text/javascript"),
+        ("markdown.mjs", "text/javascript"),
+        ("papaparse.mjs", "text/javascript"),
+        ("docx.mjs", "text/javascript"),
+        ("utif.mjs", "text/javascript"),
+        ("panzoom.mjs", "text/javascript"),
+        ("libheif.js", "text/javascript"),
+        ("libheif.wasm", "application/wasm"),
     ] {
         let response = app.clone().oneshot(Request::builder()
             .uri(format!("{base}/{name}"))
@@ -1384,6 +1394,18 @@ async fn document_preview_assets_are_embedded_and_typed() {
         assert!(response.headers()["content-type"].to_str().unwrap().starts_with(mime));
         assert_eq!(response.headers()["x-content-type-options"], "nosniff");
         assert_eq!(response.headers()["content-security-policy"], "default-src 'none'; script-src 'self'");
+    }
+    // Only the HEIC worker may compile WebAssembly and fetch its module.
+    let worker = app.clone().oneshot(Request::builder().uri(format!("{base}/heic_worker.js"))
+        .body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(worker.headers()["content-security-policy"],
+        "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'");
+    let licenses = app.clone().oneshot(Request::builder().uri(format!("{base}/LICENSES.txt"))
+        .body(Body::empty()).unwrap()).await.unwrap();
+    let licenses = axum::body::to_bytes(licenses.into_body(), 4 * 1024 * 1024).await.unwrap();
+    let licenses = String::from_utf8_lossy(&licenses);
+    for notice in ["libde265", "GNU LESSER GENERAL PUBLIC LICENSE", "node_modules/highlight.js/", "node_modules/dompurify/", "node_modules/docx-preview/"] {
+        assert!(licenses.contains(notice), "{notice}");
     }
     let response = app.oneshot(Request::builder()
         .uri(format!("{base}/unknown.js"))

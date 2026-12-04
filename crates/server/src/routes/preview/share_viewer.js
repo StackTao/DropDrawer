@@ -16,7 +16,10 @@ const PREVIEW_CONFIG = (() => {
   }
 })();
 
-const IMAGE_TYPES = { jpg: "jpeg", jpeg: "jpeg", png: "png", gif: "gif", webp: "webp", avif: "avif", bmp: "bmp" };
+// Pictures images.mjs can show: natively, as SVG, or after decoding TIFF/HEIC.
+const IMAGE_EXTENSIONS = new Set(["jpg", "jpeg", "png", "gif", "webp", "avif", "bmp", "ico", "svg", "tif", "tiff", "heic", "heif"]);
+// Shown as they are; every other text file goes through text.mjs.
+const PLAIN_TEXT = new Set(["txt", "log"]);
 // Asked of canPlayType before a download is spent. QuickTime files are usually
 // H.264, which browsers play even though they reject "video/quicktime".
 const MEDIA_TYPES = {
@@ -42,7 +45,7 @@ function previewProvider(item) {
   return PREVIEW_CONFIG.providers.find(p => ext && p.extensions.includes(ext) && item.size <= p.max_bytes) || null;
 }
 
-/** Viewer for a drawer item, or null. Images report their MIME type. */
+/** Viewer for a drawer item, or null. */
 function previewType(item) {
   if (!PREVIEW_CONFIG.enabled || !item || item.kind !== "file") return null;
   if (previewProvider(item)) return "external";
@@ -54,8 +57,7 @@ function previewType(item) {
     return MEDIA_TYPES[ext] && (item.cloud_ready || item.size <= LAN_MEDIA_LIMIT) ? format.category : null;
   }
   if (format.category !== "image") return format.category;
-  // Only types browsers decode natively. Others need a converter first.
-  return IMAGE_TYPES[ext] ? "image/" + IMAGE_TYPES[ext] : null;
+  return IMAGE_EXTENSIONS.has(ext) ? "image" : null;
 }
 
 function previewButton(item, idx, style) {
@@ -288,7 +290,7 @@ function setupNavigation() {
   // Swipe only on pictures. Documents and pages scroll sideways themselves.
   let start = null;
   body.addEventListener("touchstart", event => {
-    start = event.touches.length === 1 && event.target.tagName === "IMG"
+    start = event.touches.length === 1 && event.target.tagName === "IMG" && !event.target.dataset.zoomed
       ? { x: event.touches[0].clientX, y: event.touches[0].clientY } : null;
   }, { passive: true });
   body.addEventListener("touchend", event => {

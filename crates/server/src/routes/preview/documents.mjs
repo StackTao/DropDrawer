@@ -201,49 +201,126 @@ export async function pdfViewer(root, source, signal, t, fail) {
   linkService.setDocument(doc, null);
 }
 
-export async function officeViewer(root, blob, signal, t, fail) {
+const OFFICE_POLICY = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'";
+const FLOW_STYLE = `body{max-width:900px;margin:auto;padding:clamp(16px,4vw,48px);font:16px/1.65 system-ui;overflow-wrap:anywhere}
+img{max-width:100%;height:auto}table{border-collapse:collapse}td,th{padding:5px;border:1px solid #bbb}
+.sheet tr:first-child>*{position:sticky;top:0;z-index:1;background:#fff}.sheets .sheet-name{display:none}`;
+// docx-preview lays out pages at their real width; phones scroll sideways.
+const PAGE_STYLE = `body{margin:0;background:#e8e8ec}.docx-wrapper{padding:16px!important;background:none!important}
+section.docx{margin:0 auto 16px!important;box-shadow:0 2px 12px #0002}`;
+
+/** Removes anything that could run, submit, embed or navigate, in place. */
+function inert(fragment) {
+  fragment.querySelectorAll("meta,base,link,script,iframe,object,embed,form,template").forEach(el => el.remove());
+  fragment.querySelectorAll("a,area").forEach(el => {
+    el.removeAttribute("href");
+    el.removeAttribute("xlink:href");
+  });
+  return fragment;
+}
+
+function documentFrame(t, style, markup) {
+  const frame = document.createElement("iframe");
+  frame.title = t.document;
+  frame.setAttribute("sandbox", "");
+  frame.referrerPolicy = "no-referrer";
+  frame.srcdoc = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${OFFICE_POLICY}">
+    <meta name="viewport" content="width=device-width,initial-scale=1"><style>${style}</style>` + markup;
+  return frame;
+}
+
+function note(text) {
+  const el = document.createElement("div");
+  el.className = "office-note";
+  el.textContent = text;
+  return el;
+}
+
+/** Word documents with their page layout, or null when docx-preview cannot read them. */
+async function docxMarkup(blob) {
+  try {
+    const { renderAsync, DOMPurify } = await import(assets + "docx.mjs");
+    const body = document.createElement("div");
+    const styles = document.createElement("div");
+    await renderAsync(blob, body, styles, {
+      inWrapper: true, breakPages: true, useBase64URL: true, experimental: false,
+      renderComments: false, renderChanges: false, renderHeaders: true, renderFooters: true,
+    });
+    const clean = DOMPurify.sanitize(styles.innerHTML + body.innerHTML, {
+      FORCE_BODY: true, ADD_TAGS: ["style"], FORBID_TAGS: ["form", "input", "button", "textarea", "select"],
+    });
+    const template = document.createElement("template");
+    template.innerHTML = clean;
+    return template.content.querySelector("section.docx") ? template : null;
+  } catch {
+    return null;
+  }
+}
+
+/** One frame per worksheet, switched by tabs, when a workbook has several. */
+function sheetTabs(root, t, template) {
+  const sheets = [...template.content.querySelectorAll("section.sheet")];
+  const styles = [...template.content.querySelectorAll("style")].map(style => style.textContent).join("\n");
+  const tabs = document.createElement("div");
+  tabs.className = "viewer-bar sheet-tabs";
+  tabs.setAttribute("role", "tablist");
+  tabs.setAttribute("aria-label", t.sheets);
+  const holder = document.createElement("div");
+  holder.className = "sheet-holder";
+  const buttons = sheets.map((sheet, index) => {
+    const tab = button(sheet.dataset.sheet || String(index + 1), () => select(index));
+    tab.setAttribute("role", "tab");
+    return tab;
+  });
+  function select(index) {
+    buttons.forEach((tab, i) => tab.setAttribute("aria-selected", String(i === index)));
+    holder.replaceChildren(documentFrame(t, FLOW_STYLE + styles, `<article class="sheets">${sheets[index].outerHTML}</article>`));
+  }
+  tabs.append(...buttons);
+  root.replaceChildren(note(t.flow), tabs, holder);
+  select(0);
+}
+
+/** Converts Office files with reamkit in a worker. Resolves to the HTML, or null. */
+function convertOffice(bytes, signal) {
+  const worker = new Worker(assets + "office.js");
+  return new Promise(resolve => {
+    const timer = setTimeout(() => finish(null), 30000);
+    function finish(html) {
+      clearTimeout(timer);
+      worker.terminate();
+      signal.removeEventListener("abort", stop);
+      resolve(html);
+    }
+    function stop() { finish(null); }
+    signal.addEventListener("abort", stop, { once: true });
+    worker.onerror = () => finish(null);
+    worker.onmessage = event => finish(event.data);
+    worker.postMessage(bytes, [bytes]);
+  });
+}
+
+export async function officeViewer(root, blob, signal, t, fail, name = "") {
+  root.replaceChildren(note(t.loading));
+  if (/\.docx$/i.test(name)) {
+    const template = await docxMarkup(blob);
+    if (signal.aborted) return;
+    if (template) {
+      inert(template.content);
+      root.replaceChildren(note(t.layoutView), documentFrame(t, PAGE_STYLE, template.innerHTML));
+      return;
+    }
+  }
   const bytes = await blob.arrayBuffer();
   if (signal.aborted) return;
-  const worker = new Worker(assets + "office.js");
-  const loading = document.createElement("div");
-  loading.className = "office-note";
-  loading.textContent = t.loading;
-  root.replaceChildren(loading);
-  const timer = setTimeout(() => finish(null), 30000);
-  function stop() {
-    clearTimeout(timer);
-    worker.terminate();
-    signal.removeEventListener("abort", stop);
-  }
-  function finish(html) {
-    stop();
-    if (signal.aborted) return;
-    if (!html) { root.replaceChildren(); return fail(); }
-    // Keep converted markup outside the share DOM. Do not follow document links,
-    // execute embedded content, submit forms or load remote images.
-    const template = document.createElement("template");
-    template.innerHTML = html;
-    template.content.querySelectorAll("meta,base,link,script,iframe,object,embed,form,template").forEach(el => el.remove());
-    template.content.querySelectorAll("a,area").forEach(el => {
-      el.removeAttribute("href");
-      el.removeAttribute("xlink:href");
-    });
-    const frame = document.createElement("iframe");
-    frame.title = t.document;
-    frame.setAttribute("sandbox", "");
-    frame.referrerPolicy = "no-referrer";
-    frame.srcdoc = `<!doctype html><meta http-equiv="Content-Security-Policy"
-      content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
-      <meta name="viewport" content="width=device-width,initial-scale=1">
-      <style>body{max-width:900px;margin:auto;padding:clamp(16px,4vw,48px);font:16px/1.65 system-ui;overflow-wrap:anywhere}
-      img{max-width:100%;height:auto}table{border-collapse:collapse}td,th{padding:5px;border:1px solid #bbb}</style>` + template.innerHTML;
-    const note = document.createElement("div");
-    note.className = "office-note";
-    note.textContent = t.flow;
-    root.replaceChildren(note, frame);
-  }
-  signal.addEventListener("abort", stop, { once: true });
-  worker.onerror = () => finish(null);
-  worker.onmessage = event => finish(event.data);
-  worker.postMessage(bytes, [bytes]);
+  const html = await convertOffice(bytes, signal);
+  if (signal.aborted) return;
+  if (!html) { root.replaceChildren(); return fail(); }
+  // Keep converted markup outside the share DOM. Do not follow document links,
+  // execute embedded content, submit forms or load remote images.
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  inert(template.content);
+  if (template.content.querySelectorAll("section.sheet").length > 1) return sheetTabs(root, t, template);
+  root.replaceChildren(note(t.flow), documentFrame(t, FLOW_STYLE, template.innerHTML));
 }

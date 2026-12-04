@@ -40,6 +40,16 @@ const files = new Map([
   // Opened by the external services the Rust test configures.
   ["plan.odt", Buffer.from("odt")],
   ["deck.pptx", Buffer.from("pptx")],
+  // Built-in format viewers.
+  ["logo.svg", Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="64" height="32"><rect width="64" height="32" fill="#2165d6"/>
+    <image href="https://example.com/x.png" width="8" height="8"/><script>top.svgRan = true</script></svg>`)],
+  ["scan.tiff", fixture("sample.tiff")],
+  ["photo.heic", fixture("sample.heic")],
+  ["notes.md", Buffer.from("# 发布说明\n\n| 项目 | 状态 |\n|---|---|\n| 预览 | 完成 |\n\n![远程图](https://example.com/a.png)\n\n```rust\nfn main() {}\n```\n")],
+  ["data.csv", Buffer.from("名称,数量\n苹果,3\n梨,5\n")],
+  ["config.json", Buffer.from(JSON.stringify({ server: { port: 8080, hosts: ["a", "b"] }, debug: false }))],
+  ["main.rs", Buffer.from("fn main() {\n    let answer = 42;\n}\n")],
+  ["budget.xlsx", fixture("sample.xlsx")],
 ]);
 const items = [...files].map(([name, data]) => ({
   id: name, name, kind: "file", size: data.length, cloud_ready: true,
@@ -119,7 +129,7 @@ for (const engine of [chromium, webkit]) {
     // Arrow keys move to the next previewable file without closing the viewer.
     await page.keyboard.press("ArrowRight");
     await frame.getByText("DropDrawer 中文标题").waitFor();
-    assert.equal(await page.locator("#preview-position").textContent(), "2 / 6");
+    assert.equal(await page.locator("#preview-position").textContent(), `2 / ${files.size}`);
     await page.locator("#preview-prev").click();
     await painted(1);
     // The text layer is searchable, including CJK text that needs CMaps.
@@ -171,6 +181,71 @@ for (const engine of [chromium, webkit]) {
     assert.equal(grants, 4);
     await open("sample.docx");
     await frame.getByText("DropDrawer 中文标题").waitFor();
+    // docx-preview lays out real pages.
+    await frame.locator("section.docx").first().waitFor();
+    await close();
+    // Pictures: SVG never runs its script, TIFF and HEIC are decoded when needed.
+    const picture = page.locator("#preview-body .image-stage img");
+    // The fixtures are 40×24, magenta at the top left: check real pixels, not just the size.
+    const shown = async width => {
+      await page.waitForFunction(w => document.querySelector("#preview-body .image-stage img")?.naturalWidth === w, width);
+      return picture.evaluate(async img => {
+        await img.decode();
+        const canvas = document.createElement("canvas");
+        canvas.width = img.naturalWidth;
+        canvas.height = img.naturalHeight;
+        const context = canvas.getContext("2d");
+        context.drawImage(img, 0, 0);
+        return [...context.getImageData(4, 4, 1, 1).data];
+      });
+    };
+    const magenta = ([r, g, b, a]) => r > 150 && g < 110 && b > 150 && a === 255;
+    await open("logo.svg");
+    await shown(64);
+    assert.ok((await picture.getAttribute("src")).startsWith("data:image/svg+xml"));
+    assert.equal(await page.evaluate(() => window.svgRan), undefined);
+    await page.getByRole("button", { name: "放大" }).click();
+    await page.waitForFunction(() => document.querySelector(".image-level").textContent !== "100%");
+    await page.getByRole("button", { name: "适应" }).click();
+    await page.locator(".image-level", { hasText: "100%" }).waitFor();
+    await close();
+    await open("scan.tiff");
+    assert.ok(magenta(await shown(40)), "TIFF pixels");
+    await close();
+    await open("photo.heic");
+    assert.ok(magenta(await shown(40)), "HEIC pixels");
+    await shot(page, "heic");
+    await close();
+    // Markdown renders in a sandboxed frame without web images.
+    await open("notes.md");
+    await frame.getByRole("heading", { name: "发布说明" }).waitFor();
+    await frame.getByRole("cell", { name: "完成" }).waitFor();
+    assert.equal(await frame.locator("img").count(), 0);
+    await page.getByText("为保护隐私，未加载 1 张网络图片").waitFor();
+    await shot(page, "markdown");
+    await page.getByRole("tab", { name: "源码" }).click();
+    await page.locator("#preview-body pre", { hasText: "# 发布说明" }).waitFor();
+    await close();
+    await open("data.csv");
+    await page.getByRole("columnheader", { name: "数量" }).waitFor();
+    await page.getByRole("cell", { name: "梨" }).waitFor();
+    await page.getByText("共 2 行").waitFor();
+    await close();
+    await open("config.json");
+    await page.locator(".json-tree", { hasText: "port: 8080" }).waitFor();
+    await page.getByRole("tab", { name: "源码" }).click();
+    await page.locator("#preview-body code.hljs .hljs-attr").first().waitFor();
+    await close();
+    await open("main.rs");
+    await page.locator("#preview-body code.hljs .hljs-keyword", { hasText: "fn" }).waitFor();
+    await shot(page, "code");
+    await close();
+    // Workbooks with several sheets get tabs.
+    await open("budget.xlsx");
+    await frame.getByText("服务器").waitFor();
+    await page.getByRole("tab", { name: "Notes" }).click();
+    await frame.getByText("Second sheet note").waitFor();
+    await shot(page, "sheets");
     await close();
     // Interactive pages run in a new tab on the preview origin, with the
     // local Three.js module and no way back to this page.
