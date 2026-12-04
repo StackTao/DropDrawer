@@ -96,6 +96,10 @@ DropDrawer 将**控制面**与**数据面**解耦：
   - **文本**（`preview/text.mjs`）：先按 BOM → UTF-8 → GB18030 解码。Markdown 用 markdown-it（不接受原始 HTML）渲染后再经 DOMPurify 过滤，放进 `sandbox=""` 的 frame，网络图片不加载；CSV/TSV 用 Papa Parse 显示成表格（表头固定、按需追加行）；JSON 显示成可折叠的树；常见源代码用 highlight.js 高亮（超过 512 KB 不高亮）。都可以切换到源码。`txt`、`log` 直接显示。
   - **PDF**：pdf.js 完整查看器，可搜索。
   - **Office**：DOCX 先用 docx-preview 按页面版式显示（过滤后放进沙箱 frame），读不了时和其他格式一样由 reamkit 转成阅读视图；有多个工作表的表格切换显示。
+  - **压缩包**（`preview/archive.mjs`）：ZIP（含 ZIP64）只分段读取末尾和中央目录列出文件夹，点开 20 MB 以内的图片或文本时只读取并解压这一项（fflate）。没有云端副本的压缩包只在 200 MB 以内预览。
+  - **EPUB**（`preview/epub.mjs`）：按 spine 逐章显示，带目录；每章过滤后图片、样式、字体内联成 data: 地址，放进 `sandbox=""` 的 frame。
+  - **3D 模型**（`preview/model.mjs`）：glTF/GLB/STL/OBJ，复用 Three.js 0.160.0 模块，可旋转缩放；glTF 只用文件内嵌的资源，外部引用一律替换为空。分享页 CSP 的 `connect-src` 因此放行 `blob:` 和 `data:`。
+  - **字体**（`preview/font.mjs`）：用 `FontFace` 加载后显示可编辑的样张，关闭时卸载。
   - **HTML、视频和音频**：见下文。
 - **预览授权**：`POST /api/s/{code}/preview-grant` 扣一次下载次数，换一个 2 小时有效的授权；`GET /api/s/{code}/preview/{item}?grant=…` 支持单段 Range（206 / 416），`&download=1` 以附件形式返回。授权读取不绑定 IP，每次都重新检查分享和预览设置。
 - **外部服务**：都通过授权地址 `{公网地址}/api/s/{code}/preview/{item}?grant=…&download=1` 取文件，所以必须填写「DropDrawer 公网地址」，并且服务所在的机器要能访问到它。只有超级管理员能修改服务列表和公网地址，OnlyOffice 密钥只在服务器上加密保存。分享页的 CSP 按启用的服务动态放行 `frame-src`、`script-src`（OnlyOffice）和 `form-action`（WOPI）。

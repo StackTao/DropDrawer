@@ -36,6 +36,11 @@ const DEFAULT_FORMATS: &[(&str, &[&str], u64)] = &[
     // Played from ranged reads of the cloud copy, so size matters little.
     ("video", &["mp4", "m4v", "mov", "webm", "ogv"], 2048 * MB),
     ("audio", &["mp3", "m4a", "aac", "wav", "flac", "ogg", "oga", "opus"], 500 * MB),
+    // Listed from ranged reads of the central directory, so size matters little.
+    ("archive", &["zip"], 2048 * MB),
+    ("epub", &["epub"], 50 * MB),
+    ("model", &["glb", "gltf", "stl", "obj"], 50 * MB),
+    ("font", &["ttf", "otf", "woff", "woff2"], 20 * MB),
 ];
 
 pub fn known_category(category: &str) -> bool {

@@ -27,8 +27,9 @@ const MEDIA_TYPES = {
   mp3: "audio/mpeg", m4a: "audio/mp4", aac: "audio/aac", wav: "audio/wav", flac: "audio/flac",
   ogg: "audio/ogg", oga: "audio/ogg", opus: "audio/ogg; codecs=opus",
 };
-// Without a cloud copy media arrives whole over the LAN and stays in memory.
+// Without a cloud copy media and archives arrive whole over the LAN and stay in memory.
 const LAN_MEDIA_LIMIT = 300 * 1024 * 1024;
+const LAN_ARCHIVE_LIMIT = 200 * 1024 * 1024;
 
 function extensionOf(name) {
   const dot = name.lastIndexOf(".");
@@ -56,6 +57,7 @@ function previewType(item) {
   if (format.category === "video" || format.category === "audio") {
     return MEDIA_TYPES[ext] && (item.cloud_ready || item.size <= LAN_MEDIA_LIMIT) ? format.category : null;
   }
+  if (format.category === "archive") return item.cloud_ready || item.size <= LAN_ARCHIVE_LIMIT ? "archive" : null;
   if (format.category !== "image") return format.category;
   return IMAGE_EXTENSIONS.has(ext) ? "image" : null;
 }
@@ -229,6 +231,46 @@ function showHtml(text, name) {
   mode.textContent = T.runInTab;
   mode.onclick = () => runInNewTab(text);
   body.replaceChildren(frame);
+}
+
+// Reading parts of a file ----------------------------------------------------
+
+/** Byte ranges of a file already in this page. */
+function blobSource(blob) {
+  return { size: blob.size, read: async (start, end) => new Uint8Array(await blob.slice(start, end).arrayBuffer()) };
+}
+
+/**
+ * Byte ranges of a preview grant. Storage that cannot serve ranges answers
+ * with the whole file once; later reads use that copy.
+ */
+function rangeSource(url, size, signal) {
+  let whole = null;
+  return {
+    size,
+    async read(start, end) {
+      if (whole) return whole.subarray(start, end);
+      const response = await fetch(url, { headers: { Range: `bytes=${start}-${end - 1}` }, signal });
+      if (response.status === 200 && size <= LAN_ARCHIVE_LIMIT) {
+        whole = new Uint8Array(await response.arrayBuffer());
+        if (whole.length !== size) throw new Error(T.previewError);
+        return whole.subarray(start, end);
+      }
+      if (response.status !== 206) {
+        response.body?.cancel();
+        throw new Error(T.previewError);
+      }
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (bytes.length !== end - start) throw new Error(T.previewError);
+      return bytes;
+    },
+  };
+}
+
+/** What an entry inside an archive opens as here, or null. */
+function innerKind(name, size) {
+  const type = previewType({ kind: "file", name, size, cloud_ready: false });
+  return type === "image" || type === "text" ? type : null;
 }
 
 // Moving between files ---------------------------------------------------------

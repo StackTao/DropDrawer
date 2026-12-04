@@ -14,12 +14,21 @@ const result = await build({
 });
 write("office.js", result.outputFiles[0].contents);
 const metafiles = [result.metafile];
+// The add-ons import the server's pinned Three.js module instead of bundling it.
+const sharedThree = {
+  name: "shared-three",
+  setup(build) {
+    build.onResolve({ filter: /^three$/ }, () => ({ path: "/api/preview/three-0.160.0.js", external: true }));
+  },
+};
 // Format libraries, each an ES module the share page imports when needed.
 for (const [entry, name] of [["highlight", "highlight.mjs"], ["markdown", "markdown.mjs"],
-  ["papaparse", "papaparse.mjs"], ["docx", "docx.mjs"], ["utif", "utif.mjs"], ["panzoom", "panzoom.mjs"]]) {
+  ["papaparse", "papaparse.mjs"], ["docx", "docx.mjs"], ["utif", "utif.mjs"], ["panzoom", "panzoom.mjs"],
+  ["fflate", "fflate.mjs"], ["three-addons", "three-addons.mjs"]]) {
   const bundle = await build({
     entryPoints: [`entries/${entry}.js`], bundle: true, minify: true, format: "esm", platform: "browser",
     target: ["safari15", "firefox100", "chrome100"], legalComments: "inline", write: false, metafile: true,
+    plugins: [sharedThree],
   });
   write(name, bundle.outputFiles[0].contents);
   metafiles.push(bundle.metafile);
@@ -76,7 +85,7 @@ for (const input of metafiles.flatMap(meta => Object.keys(meta.inputs))) {
   const path = join(pkg, license);
   if (!licenses.includes(path)) licenses.push(path);
 }
-for (const pkg of ["reamkit", "highlight.js", "markdown-it", "dompurify", "papaparse", "docx-preview", "jszip", "utif", "@panzoom/panzoom"]) {
+for (const pkg of ["reamkit", "highlight.js", "markdown-it", "dompurify", "papaparse", "docx-preview", "jszip", "utif", "@panzoom/panzoom", "fflate", "three"]) {
   if (!licenses.some(path => path.startsWith(`node_modules/${pkg}/`))) throw new Error("Missing notice for " + pkg);
 }
 write("LICENSES.txt", licenses.map(p => p + "\n" + readFileSync(p, "utf8").trimEnd().replace(/[ \t]+$/gm, "")).join("\n\n") + "\n");

@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { chromium, webkit } from "playwright";
+import { strToU8, zipSync } from "fflate";
 
 const origin = process.argv[2];
 // Interactive pages run here, in a new tab.
@@ -20,7 +21,39 @@ function wav(rate = 8000) {
   data.writeUInt16LE(8, 34); data.write("data", 36); data.writeUInt32LE(rate, 40);
   return data;
 }
-const TYPES = { pdf: "application/pdf", wav: "audio/wav" };
+const TYPES = { pdf: "application/pdf", wav: "audio/wav", zip: "application/zip" };
+// An EPUB with a navigation document, a stylesheet and an SVG picture.
+function epub() {
+  const chapter = (title, body) => strToU8(`<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml">
+    <head><title>${title}</title><link rel="stylesheet" href="style.css"/></head><body>${body}</body></html>`);
+  return zipSync({
+    mimetype: [strToU8("application/epub+zip"), { level: 0 }],
+    "META-INF/container.xml": strToU8(`<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+      <rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`),
+    "OEBPS/content.opf": strToU8(`<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><manifest>
+      <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+      <item id="c1" href="one.xhtml" media-type="application/xhtml+xml"/><item id="c2" href="two.xhtml" media-type="application/xhtml+xml"/>
+      <item id="css" href="style.css" media-type="text/css"/><item id="dot" href="images/dot.svg" media-type="image/svg+xml"/>
+      </manifest><spine><itemref idref="c1"/><itemref idref="c2"/></spine></package>`),
+    "OEBPS/nav.xhtml": strToU8(`<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body>
+      <nav epub:type="toc"><ol><li><a href="one.xhtml">开始</a></li><li><a href="two.xhtml#end">结局</a></li></ol></nav></body></html>`),
+    "OEBPS/style.css": strToU8("p { color: rgb(1, 2, 3); } @import url(https://example.com/x.css);"),
+    "OEBPS/images/dot.svg": strToU8(`<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><circle cx="5" cy="5" r="5"/></svg>`),
+    "OEBPS/one.xhtml": chapter("一", `<h1>第一章</h1><p>开头</p><img src="images/dot.svg" alt="dot"/><img src="https://example.com/x.png"/>`),
+    "OEBPS/two.xhtml": chapter("二", `<p id="end">第二章内容</p>`),
+  });
+}
+// One triangle with its buffer embedded, as glTF exporters write it.
+function gltf() {
+  const positions = Buffer.from(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer);
+  return Buffer.from(JSON.stringify({
+    asset: { version: "2.0" }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    buffers: [{ uri: "data:application/octet-stream;base64," + positions.toString("base64"), byteLength: 36 }],
+    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: 36 }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: "VEC3", min: [0, 0, 0], max: [1, 1, 0] }],
+  }));
+}
 // Stands in for OnlyOffice's api.js: records the config it is given.
 const FAKE_DOCS_API = `window.DocsAPI = { DocEditor: function (id, config) {
   window.docsConfig = config;
@@ -50,6 +83,17 @@ const files = new Map([
   ["config.json", Buffer.from(JSON.stringify({ server: { port: 8080, hosts: ["a", "b"] }, debug: false }))],
   ["main.rs", Buffer.from("fn main() {\n    let answer = 42;\n}\n")],
   ["budget.xlsx", fixture("sample.xlsx")],
+  // Archives, books, models and fonts.
+  ["bundle.zip", Buffer.from(zipSync({
+    "docs/readme.txt": strToU8("archive text 压缩包"),
+    "docs/notes.md": strToU8("# 内部说明"),
+    "images/scan.tiff": [fixture("sample.tiff"), { level: 0 }],
+    "tool.exe": strToU8("MZ"),
+  }))],
+  ["book.epub", Buffer.from(epub())],
+  ["shape.stl", Buffer.from("solid t\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid t\n")],
+  ["shape.gltf", gltf()],
+  ["sans.ttf", readFileSync(new URL("../../crates/server/src/routes/vendor/documents/font/LiberationSans-Regular.ttf", import.meta.url))],
 ]);
 const items = [...files].map(([name, data]) => ({
   id: name, name, kind: "file", size: data.length, cloud_ready: true,
@@ -247,6 +291,55 @@ for (const engine of [chromium, webkit]) {
     await frame.getByText("Second sheet note").waitFor();
     await shot(page, "sheets");
     await close();
+    // ZIP archives are listed from ranged reads; small entries open inside.
+    await open("bundle.zip");
+    const row = name => page.locator(".archive-row", { hasText: name });
+    await row("docs/").waitFor();
+    await page.getByText("4 个文件").waitFor();
+    assert.ok(await row("tool.exe").isDisabled());
+    assert.ok(ranged.has("bundle.zip"), "the archive is read in ranges");
+    await row("docs/").click();
+    await row("readme.txt").click();
+    await page.locator("#preview-body pre", { hasText: "archive text 压缩包" }).waitFor();
+    await page.getByRole("button", { name: "‹ 返回列表" }).click();
+    await page.getByRole("button", { name: "压缩包" }).click();
+    await row("images/").click();
+    await row("scan.tiff").click();
+    assert.ok(magenta(await shown(40)), "an image inside the archive");
+    await shot(page, "archive-image");
+    await close();
+    // EPUB chapters with their own styles and pictures, nothing from the web.
+    await open("book.epub");
+    await frame.getByText("开头").waitFor();
+    assert.deepEqual(await page.locator(".epub-chapters option").allTextContents(), ["开始", "结局"]);
+    assert.equal(await frame.locator("img").count(), 1);
+    assert.ok((await frame.locator("img").getAttribute("src")).startsWith("data:image/svg+xml"));
+    assert.equal(await frame.locator("p").first().evaluate(p => getComputedStyle(p).color), "rgb(1, 2, 3)");
+    await page.getByRole("button", { name: "下一章" }).click();
+    await frame.getByText("第二章内容").waitFor();
+    await shot(page, "epub");
+    await close();
+    // 3D models render on a canvas, or explain that WebGL is missing.
+    for (const name of ["shape.stl", "shape.gltf"]) {
+      await open(name);
+      await page.waitForFunction(() => document.querySelector(".model-stage canvas") || document.querySelector("#preview-message").textContent.includes("3D"));
+      if (await page.locator(".model-stage canvas").count()) {
+        assert.equal(await page.locator("#preview-message").textContent(), "", name);
+        await page.getByRole("button", { name: "重置视角" }).click();
+        await shot(page, "model-" + name.split(".").pop());
+      }
+      await close();
+    }
+    // Fonts load into this page only while the viewer is open.
+    await open("sans.ttf");
+    await page.locator(".font-text").first().waitFor();
+    const loaded = () => page.evaluate(() => [...document.fonts].some(face => face.family.includes("dropdrawer-preview")));
+    assert.ok(await loaded());
+    await page.getByRole("textbox", { name: "示例文字" }).fill("Hello 字体");
+    assert.equal(await page.locator(".font-text").first().textContent(), "Hello 字体");
+    await shot(page, "font");
+    await close();
+    assert.equal(await loaded(), false);
     // Interactive pages run in a new tab on the preview origin, with the
     // local Three.js module and no way back to this page.
     await open("scene.html");

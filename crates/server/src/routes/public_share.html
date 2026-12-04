@@ -140,8 +140,8 @@
   .viewer-bar button { width: auto; min-width: 40px; height: 36px; padding: 0 12px; background: var(--button); color: var(--ink); }
   .viewer-bar button[aria-selected="true"] { background: var(--ink); color: var(--inverse); }
   .image-level { min-width: 5ch; text-align: center; font-variant-numeric: tabular-nums; color: var(--muted); }
-  #preview-body.image-view, #preview-body.text-view { display: flex; flex-direction: column; }
-  #preview-body.image-view { overflow: hidden; background: var(--image-stage); }
+  .image-view, .text-view, .archive-view, .epub-view, .model-view, .font-view { display: flex; flex-direction: column; }
+  :is(#preview-body, .archive-inner > *):is(.image-view, .model-view) { overflow: hidden; background: var(--image-stage); }
   .image-stage { flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; }
   .image-stage img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; user-select: none; }
   .image-bar { order: 1; }
@@ -149,7 +149,7 @@
   .text-holder > *, .text-stack > iframe, .sheet-holder > iframe { flex: 1 0 auto; }
   .sheet-tabs { justify-content: flex-start; flex-wrap: nowrap; overflow-x: auto; }
   .sheet-tabs button { flex: none; }
-  #preview-body.text-view pre { margin: 0 auto; width: 100%; box-sizing: border-box; }
+  #preview-body .text-view pre, #preview-body.text-view pre { margin: 0 auto; width: 100%; box-sizing: border-box; }
   #preview-body pre.code-view { margin: 0; max-width: none; flex: 1 0 auto; white-space: pre; overflow-wrap: normal; font: 13.5px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; tab-size: 4; }
   .table-stage { overflow: auto; flex: 1; min-height: 0; }
   .table-count { padding: 8px 14px; font-size: 13px; color: var(--muted); }
@@ -168,6 +168,35 @@
   .json-string { color: #0a7f3f; } .json-number, .json-boolean, .json-null { color: #0550ae; }
   @media (prefers-color-scheme: dark) { .json-string { color: #7ee787; } .json-number, .json-boolean, .json-null { color: #79c0ff; } }
   .json-more { width: auto; height: 32px; margin: 4px 0; padding: 0 10px; background: var(--button); color: var(--ink); font-size: 12.5px; }
+  .archive-bar { justify-content: flex-start; flex-wrap: nowrap; overflow-x: auto; }
+  .archive-bar button { flex: none; }
+  .archive-bar button:disabled { background: none; opacity: 1; font-weight: 600; cursor: default; }
+  .archive-summary { margin-left: auto; padding: 0 6px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .archive-holder, .epub-holder { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
+  .archive-list { display: flex; flex-direction: column; padding: 6px 0; }
+  .archive-row { display: flex; align-items: baseline; gap: 12px; width: 100%; height: auto; min-height: 48px; padding: 10px 16px;
+    border-radius: 0; background: none; color: var(--ink); text-align: start; font-weight: 400; justify-content: flex-start; }
+  .archive-row:hover:not(:disabled) { background: var(--row); }
+  .archive-row:disabled { opacity: .55; cursor: default; }
+  .archive-row.folder .archive-name { font-weight: 600; }
+  .archive-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .archive-detail { flex: none; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .archive-empty { margin: auto; padding: 24px; color: var(--muted); text-align: center; }
+  .archive-inner { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .archive-inner > * { flex: 1; min-height: 0; overflow: auto; }
+  .epub-holder > iframe { flex: 1 0 auto; }
+  .epub-chapters { flex: 0 1 260px; min-width: 0; height: 36px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px;
+    background: var(--field); color: var(--ink); font-size: 14px; }
+  .model-stage { flex: 1; min-height: 0; position: relative; }
+  .model-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; display: block; }
+  .model-bar { order: 1; }
+  .model-hint { color: var(--muted); }
+  .font-bar input { flex: 1; max-width: 640px; }
+  .font-sheet { flex: 1; min-height: 0; overflow: auto; padding: clamp(14px, 3vw, 32px); }
+  .font-line { display: flex; gap: 14px; align-items: baseline; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .font-size { flex: none; width: 44px; font: 12px/1 system-ui; color: var(--muted); }
+  .font-text { flex: 1; min-width: 0; line-height: 1.25; overflow-wrap: anywhere; }
+  #preview-body pre.font-glyphs { max-width: none; margin: 18px 0 0; padding: 0; font-family: inherit; font-size: 28px; line-height: 1.5; }
   #preview-body.media-view { display: grid; place-items: center; background: var(--image-stage); }
   #preview-body.media-view video { display: block; max-width: 100%; max-height: 100%; }
   #preview-body.media-view audio { width: min(560px, calc(100% - 32px)); }
@@ -254,6 +283,13 @@ const T = EN ? {
   rows: n => `${n} row${n === 1 ? "" : "s"}`, showMore: n => `Show ${n} more`,
   blockedImages: n => `${n} web image${n === 1 ? " was" : "s were"} not loaded, to keep your visit private`,
   sheets: "Sheets", layoutView: "Page view · Fonts and spacing may differ slightly from Word",
+  archiveRoot: "Archive", archiveSummary: (n, size) => `${n} file${n === 1 ? "" : "s"} · ${size}`,
+  archiveItems: n => `${n} item${n === 1 ? "" : "s"}`, encrypted: "Encrypted", emptyFolder: "This folder is empty",
+  backToList: "Back to list", chapters: "Chapters", chapter: n => `Chapter ${n}`,
+  previousChapter: "Previous chapter", nextChapter: "Next chapter",
+  resetView: "Reset view", modelHint: "Drag to rotate · Scroll or pinch to zoom",
+  webglUnavailable: "This browser can't show 3D graphics. Download the file to open it on your device.",
+  fontSample: "The quick brown fox jumps over the lazy dog 敏捷的棕色狐狸跳过了懒狗 0123456789", sampleText: "Sample text",
   previewError: "Cannot display this file. Try downloading the original.",
   download: "Download",
   downloadAll: n => `Download all (${n} file${n === 1 ? "" : "s"})`,
@@ -301,6 +337,13 @@ const T = EN ? {
   rows: n => `共 ${n} 行`, showMore: n => `再显示 ${n} 项`,
   blockedImages: n => `为保护隐私，未加载 ${n} 张网络图片`,
   sheets: "工作表", layoutView: "页面视图 · 字体和间距可能与 Word 略有不同",
+  archiveRoot: "压缩包", archiveSummary: (n, size) => `${n} 个文件 · ${size}`,
+  archiveItems: n => `${n} 项`, encrypted: "已加密", emptyFolder: "这个文件夹是空的",
+  backToList: "返回列表", chapters: "章节", chapter: n => `第 ${n} 章`,
+  previousChapter: "上一章", nextChapter: "下一章",
+  resetView: "重置视角", modelHint: "拖动旋转 · 滚轮或双指缩放",
+  webglUnavailable: "当前浏览器无法显示 3D 画面，请下载后在本机打开。",
+  fontSample: "敏捷的棕色狐狸跳过了懒狗 The quick brown fox jumps over the lazy dog 0123456789", sampleText: "示例文字",
   previewError: "无法显示此文件，请尝试下载原文件。",
   download: "下载",
   downloadAll: n => `全部下载 (${n} 个文件)`,
@@ -689,7 +732,8 @@ async function openPreview(idx) {
   const media = type === "video" || type === "audio";
   // Ranged reads of the cloud copy: no waiting for the whole file, and seeking
   // works. External services read the same grant URL from their servers.
-  const ranged = type === "external" || ((media || type === "pdf") && item.cloud_ready && !previews.has(item.id));
+  const ranged = type === "external"
+    || ((media || type === "pdf" || type === "archive") && item.cloud_ready && !previews.has(item.id));
   let url = null;
   try {
     if (media && !mediaPlayable(type, item.name)) throw new Error(T.mediaUnsupported);
@@ -751,6 +795,25 @@ async function openPreview(idx) {
       return;
     }
     const ext = extensionOf(item.name);
+    if (type === "archive") {
+      message.textContent = T.loading;
+      const archive = await import("/api/preview/docs/__DOC_VERSION__/archive.mjs");
+      if (signal.aborted) return;
+      const source = ranged ? rangeSource(url, item.size, signal) : blobSource(blob);
+      await archive.showArchive(body, source, { t: T, signal, kindOf: innerKind, decodeText,
+        date: d => d.toLocaleString(LOCALE, { dateStyle: "medium", timeStyle: "short" }) });
+      if (!signal.aborted) message.textContent = "";
+      return;
+    }
+    if (type === "epub" || type === "model" || type === "font") {
+      message.textContent = T.loading;
+      const viewer = await import(`/api/preview/docs/__DOC_VERSION__/${type}.mjs`);
+      if (signal.aborted) return;
+      const show = { epub: viewer.showEpub, model: viewer.showModel, font: viewer.showFont }[type];
+      await show(body, blob, { name: item.name, ext, t: T, signal });
+      if (!signal.aborted) message.textContent = "";
+      return;
+    }
     if (type === "image") {
       message.textContent = T.loading;
       const images = await import("/api/preview/docs/__DOC_VERSION__/images.mjs");

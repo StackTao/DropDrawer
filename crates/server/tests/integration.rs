@@ -1381,6 +1381,12 @@ async fn document_preview_assets_are_embedded_and_typed() {
         ("panzoom.mjs", "text/javascript"),
         ("libheif.js", "text/javascript"),
         ("libheif.wasm", "application/wasm"),
+        ("archive.mjs", "text/javascript"),
+        ("epub.mjs", "text/javascript"),
+        ("model.mjs", "text/javascript"),
+        ("font.mjs", "text/javascript"),
+        ("fflate.mjs", "text/javascript"),
+        ("three-addons.mjs", "text/javascript"),
     ] {
         let response = app.clone().oneshot(Request::builder()
             .uri(format!("{base}/{name}"))
@@ -4877,7 +4883,7 @@ async fn admin_preview_settings_shape_the_share_page() {
     assert_eq!(defaults["interactive_html"], false, "page scripts are opt-in");
     let (_, saved): (_, serde_json::Value) =
         send_json(&app, "GET", "/api/admin/settings", Some(&admin), None).await;
-    assert_eq!(saved["preview"]["builtin"].as_array().unwrap().len(), 7);
+    assert_eq!(saved["preview"]["builtin"].as_array().unwrap().len(), 11);
     assert_eq!(saved["preview_defaults"][1]["category"], "pdf");
 
     // Extensions are cleaned up, and a disabled category disappears from the page.

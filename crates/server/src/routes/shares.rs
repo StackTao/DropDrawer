@@ -586,7 +586,7 @@ fn share_page_csp(preview: &crate::preview_settings::PreviewSettings) -> String 
     let scripts: String = origins.script.iter().map(|o| format!(" {o}")).collect();
     format!(
         "default-src 'none'; script-src 'self' 'unsafe-inline'{scripts}; \
-style-src 'self' 'unsafe-inline'; connect-src 'self'; worker-src 'self'; font-src blob: data:; frame-src {}; img-src 'self' data: blob:; \
+style-src 'self' 'unsafe-inline'; connect-src 'self' blob: data:; worker-src 'self'; font-src blob: data:; frame-src {}; img-src 'self' data: blob:; \
 media-src 'self' blob:; base-uri 'none'; form-action {}; frame-ancestors 'none'",
         list(&origins.frame),
         list(&origins.form)
@@ -601,6 +601,12 @@ const DOCUMENT_ASSETS: &[(&str, &str, &[u8])] = &[
     ("images.mjs", "text/javascript", include_bytes!("preview/images.mjs")),
     ("text.mjs", "text/javascript", include_bytes!("preview/text.mjs")),
     ("heic_worker.js", "text/javascript", include_bytes!("preview/heic_worker.js")),
+    ("archive.mjs", "text/javascript", include_bytes!("preview/archive.mjs")),
+    ("epub.mjs", "text/javascript", include_bytes!("preview/epub.mjs")),
+    ("model.mjs", "text/javascript", include_bytes!("preview/model.mjs")),
+    ("font.mjs", "text/javascript", include_bytes!("preview/font.mjs")),
+    ("fflate.mjs", "text/javascript", include_bytes!("vendor/documents/fflate.mjs")),
+    ("three-addons.mjs", "text/javascript", include_bytes!("vendor/documents/three-addons.mjs")),
     ("highlight.mjs", "text/javascript", include_bytes!("vendor/documents/highlight.mjs")),
     ("markdown.mjs", "text/javascript", include_bytes!("vendor/documents/markdown.mjs")),
     ("papaparse.mjs", "text/javascript", include_bytes!("vendor/documents/papaparse.mjs")),

@@ -14,4 +14,6 @@ utif.mjs linguist-generated=true
 panzoom.mjs linguist-generated=true
 libheif.js linguist-generated=true
 libheif.wasm binary linguist-generated=true
+fflate.mjs linguist-generated=true
+three-addons.mjs linguist-generated=true
 LICENSES.txt linguist-generated=true

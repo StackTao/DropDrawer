@@ -25,6 +25,10 @@ export const defaultConfig = {
     { category: "html", extensions: ["html", "htm"], max_bytes: 2 * MB },
     { category: "video", extensions: ["mp4", "m4v", "mov", "webm", "ogv"], max_bytes: 2048 * MB },
     { category: "audio", extensions: ["mp3", "m4a", "aac", "wav", "flac", "ogg", "oga", "opus"], max_bytes: 500 * MB },
+    { category: "archive", extensions: ["zip"], max_bytes: 2048 * MB },
+    { category: "epub", extensions: ["epub"], max_bytes: 50 * MB },
+    { category: "model", extensions: ["glb", "gltf", "stl", "obj"], max_bytes: 50 * MB },
+    { category: "font", extensions: ["ttf", "otf", "woff", "woff2"], max_bytes: 20 * MB },
   ],
 };
 
@@ -80,7 +84,7 @@ test("only supported files within the preview limits get an action", () => {
   assert.equal(p.previewType(file("photo.JPG", 20 * 1024 ** 2)), "image");
   for (const name of ["logo.svg", "scan.TIFF", "IMG_1.heic", "x.heif"]) assert.equal(p.previewType(file(name)), "image");
   assert.equal(p.previewType(file("readme.md")), "text");
-  for (const item of [file("x.zip"), file("x.png", 20 * 1024 ** 2 + 1),
+  for (const item of [file("x.rar"), file("x.png", 20 * 1024 ** 2 + 1),
     file("x.html", 2 * 1024 ** 2 + 1), { ...file("x.txt"), kind: "text" }]) {
     assert.equal(p.previewType(item), null);
   }
@@ -389,7 +393,7 @@ test("text previews decode UTF-8, byte-order marks and GB18030", async () => {
 });
 
 test("the viewer steps between previewable files and skips the rest", async () => {
-  const items = [file("a.txt"), file("b.zip"), file("c.log"), { ...file("d"), kind: "text" }, file("e.txt")];
+  const items = [file("a.txt"), file("b.rar"), file("c.log"), { ...file("d"), kind: "text" }, file("e.txt")];
   const { context: p, get } = page(items);
   // Each file is three bytes of its first letter.
   p.window.receiveLanShare = async (_, item) => new Blob([item.name[0].repeat(3)]);
@@ -531,4 +535,121 @@ test("external services take cloud copies first and leave other files to built-i
   assert.equal(p.previewType(file("site.dwg", 50)), "external");
   const off = page([], "", { ...config, enabled: false }).context;
   assert.equal(off.previewType(file("site.dwg", 50)), null);
+});
+
+// ZIP browsing ------------------------------------------------------------------
+
+const archive = await import(new URL("../src/routes/preview/archive.mjs", import.meta.url));
+
+/** A stored-only ZIP. `zip64` moves every size and offset into ZIP64 extra fields. */
+function storedZip(entries, { zip64 = false } = {}) {
+  const parts = [];
+  const central = [];
+  let offset = 0;
+  for (const { name, data, utf8 = true, encrypted = false } of entries) {
+    const nameBytes = typeof name === "string" ? Buffer.from(name) : name;
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(nameBytes.length, 26);
+    parts.push(local, nameBytes, data);
+    const extra = zip64 ? Buffer.alloc(28) : Buffer.alloc(0);
+    if (zip64) {
+      extra.writeUInt16LE(1, 0);
+      extra.writeUInt16LE(24, 2);
+      extra.writeBigUInt64LE(BigInt(data.length), 4);
+      extra.writeBigUInt64LE(BigInt(data.length), 12);
+      extra.writeBigUInt64LE(BigInt(offset), 20);
+    }
+    const header = Buffer.alloc(46);
+    header.writeUInt32LE(0x02014b50, 0);
+    header.writeUInt16LE((utf8 ? 0x800 : 0) | (encrypted ? 1 : 0), 8);
+    header.writeUInt16LE((2024 - 1980) << 9 | 3 << 5 | 9, 14);
+    header.writeUInt32LE(zip64 ? 0xffffffff : data.length, 20);
+    header.writeUInt32LE(zip64 ? 0xffffffff : data.length, 24);
+    header.writeUInt16LE(nameBytes.length, 28);
+    header.writeUInt16LE(extra.length, 30);
+    header.writeUInt32LE(zip64 ? 0xffffffff : offset, 42);
+    central.push(header, nameBytes, extra);
+    offset += 30 + nameBytes.length + data.length;
+  }
+  const directory = Buffer.concat(central);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(entries.length, 8);
+  end.writeUInt16LE(entries.length, 10);
+  end.writeUInt32LE(directory.length, 12);
+  end.writeUInt32LE(offset, 16);
+  const tail = [];
+  if (zip64) {
+    const record = Buffer.alloc(56);
+    record.writeUInt32LE(0x06064b50, 0);
+    record.writeBigUInt64LE(BigInt(entries.length), 32);
+    record.writeBigUInt64LE(BigInt(directory.length), 40);
+    record.writeBigUInt64LE(BigInt(offset), 48);
+    const locator = Buffer.alloc(20);
+    locator.writeUInt32LE(0x07064b50, 0);
+    locator.writeBigUInt64LE(BigInt(offset + directory.length), 8);
+    tail.push(record, locator);
+    end.writeUInt16LE(0xffff, 10);
+    end.writeUInt32LE(0xffffffff, 12);
+    end.writeUInt32LE(0xffffffff, 16);
+  }
+  return new Uint8Array(Buffer.concat([...parts, directory, ...tail, end]));
+}
+
+function bytesSource(bytes) {
+  const reads = [];
+  return { reads, size: bytes.length, read: async (start, end) => { reads.push([start, end]); return bytes.subarray(start, end); } };
+}
+
+test("ZIP listings read only the directory and decode UTF-8 and GBK names", async () => {
+  const big = Buffer.alloc(200 * 1024, 7);
+  const zip = storedZip([
+    { name: "docs/readme.txt", data: Buffer.from("hello") },
+    { name: Buffer.from([0xd6, 0xd0, 0xce, 0xc4, 0x2e, 0x74, 0x78, 0x74]), data: Buffer.from("gbk"), utf8: false },
+    { name: "media/big.bin", data: big },
+    { name: "secret.txt", data: Buffer.from("x"), encrypted: true },
+    { name: "empty/", data: Buffer.alloc(0) },
+  ]);
+  const source = bytesSource(zip);
+  const entries = await archive.readDirectory(source);
+  assert.deepEqual(entries.map(e => e.name), ["docs/readme.txt", "中文.txt", "media/big.bin", "secret.txt", "empty/"]);
+  const read = source.reads.reduce((sum, [start, end]) => sum + end - start, 0);
+  assert.ok(read < 2048, "the file bodies are never read for the listing");
+  assert.equal(entries[3].encrypted, true);
+  assert.equal(entries[0].modified.getFullYear(), 2024);
+  const tree = archive.folderTree(entries);
+  assert.deepEqual([...tree.folders.keys()], ["docs", "media", "empty"]);
+  assert.deepEqual(tree.files.map(f => f.label), ["中文.txt", "secret.txt"]);
+  assert.equal(new TextDecoder().decode(await archive.readEntry(source, entries[0])), "hello");
+  await assert.rejects(archive.readEntry(source, entries[3]), /ZIP/);
+});
+
+test("ZIP64 archives report sizes and offsets from their extra fields", async () => {
+  const zip = storedZip([{ name: "a.txt", data: Buffer.from("first") }, { name: "b/c.txt", data: Buffer.from("second") }], { zip64: true });
+  const source = bytesSource(zip);
+  const entries = await archive.readDirectory(source);
+  assert.deepEqual(entries.map(e => [e.name, e.size]), [["a.txt", 5], ["b/c.txt", 6]]);
+  assert.equal(new TextDecoder().decode(await archive.readEntry(source, entries[1])), "second");
+});
+
+test("broken or hostile ZIP data is refused instead of read", async () => {
+  await assert.rejects(archive.readDirectory(bytesSource(new Uint8Array(100))), /ZIP/);
+  const zip = storedZip([{ name: "../../evil.txt", data: Buffer.from("x") }]);
+  const tree = archive.folderTree(await archive.readDirectory(bytesSource(zip)));
+  assert.deepEqual(tree.files.map(f => f.label), ["evil.txt"], "path segments never climb out");
+  // A directory that claims to extend past the end of the file.
+  const lying = storedZip([{ name: "a", data: Buffer.from("x") }]);
+  new DataView(lying.buffer).setUint32(lying.length - 6, 0x7fffffff, true);
+  await assert.rejects(archive.readDirectory(bytesSource(lying)), /ZIP/);
+});
+
+test("archives without a cloud copy preview only up to the LAN limit", () => {
+  const { context: p } = page();
+  assert.equal(p.previewType(file("big.zip", 300 * MB)), "archive");
+  assert.equal(p.previewType({ ...file("big.zip", 300 * MB), cloud_ready: false }), null);
+  assert.equal(p.previewType({ ...file("small.zip", 10 * MB), cloud_ready: false }), "archive");
+  assert.equal(p.innerKind("photo.png", 10), "image");
+  assert.equal(p.innerKind("notes.md", 10), "text");
+  assert.equal(p.innerKind("tool.exe", 10), null);
 });
