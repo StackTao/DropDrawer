@@ -11,7 +11,9 @@ function page(items = []) {
   const elements = new Map();
   const saved = [];
   const element = () => ({
+    querySelector: () => ({}),
     showModal() { this.open = true; },
+    setAttribute(key, value) { this[key] = value; },
     replaceChildren(child) { this.child = child; },
     click() { saved.push(this.download); },
   });
@@ -96,4 +98,31 @@ test("denied access never triggers a second transfer", async () => {
   const { context: p } = page();
   p.window.receiveLanShare = async () => { throw Object.assign(new Error("expired"), { accessDenied: true }); };
   await assert.rejects(p.readPreview(file("x.txt")), /expired/);
+});
+
+test("interactive HTML runs only in a separate script-only sandbox with policy before content", () => {
+  const { context: p } = page();
+  const source = '<html lang="ja"><body><script>draw()</script></body></html>';
+  const frame = p.htmlFrame(source, "index.html", true);
+  assert.equal(frame.sandbox, "allow-scripts");
+  assert.equal(frame.referrerPolicy, "no-referrer");
+  assert.match(frame.src, /^data:text\/html;charset=utf-8,/);
+  const doc = decodeURIComponent(frame.src.slice(frame.src.indexOf(",") + 1));
+  assert.ok(doc.endsWith(source));
+  const policy = doc.slice(0, -source.length);
+  assert.match(policy, /default-src 'none'/);
+  assert.match(policy, /script-src 'unsafe-inline'/);
+  assert.match(policy, /form-action 'none'/);
+});
+
+test("a script-only document starts with an explicit action instead of an empty frame", () => {
+  const { context: p } = page();
+  p.document.createElement = tag => tag === "template" ? {
+    content: {
+      querySelector: selector => selector === "script",
+      querySelectorAll: () => [],
+      childNodes: [{ nodeType: 3, textContent: "\n" }],
+    },
+  } : { setAttribute(key, value) { this[key] = value; } };
+  assert.equal(p.htmlFrame("<script>draw()</script>", "index.html", false), null);
 });

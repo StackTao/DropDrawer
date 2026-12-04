@@ -550,8 +550,8 @@ pub(super) fn generate_short_code() -> String {
 
 pub(super) const PUBLIC_SHARE_HTML: &str = include_str!("public_share.html");
 
-/// The page renders with inline script and styles; everything else is
-/// same-origin, and the page can't be framed (clickjacking the download button).
+/// Interactive previews use sandboxed data frames. The share page itself
+/// cannot be framed (clickjacking the download button).
 const SHARE_PAGE_CSP: &str = "default-src 'none'; script-src 'self' 'unsafe-inline'; \
-style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; \
+style-src 'unsafe-inline'; connect-src 'self'; frame-src data:; img-src 'self' data: blob:; \
 base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
