@@ -88,6 +88,13 @@ async fn main() -> anyhow::Result<()> {
     if let Some(cfg) = &google_config {
         env_defaults.google = GoogleProviderSettings::from_google_config(cfg);
     }
+    if let Some(raw) = get("DROPDRAWER_PREVIEW_ORIGIN").filter(|raw| !raw.trim().is_empty()) {
+        env_defaults.preview.interactive_html.preview_origin =
+            dropdrawer_server::preview_providers::normalize_preview_origin(&raw, "")
+                .map_err(|err| anyhow::anyhow!("DROPDRAWER_PREVIEW_ORIGIN: {}", err.message()))?;
+    }
+    // A second address for the preview origin, when it is another port of this host.
+    let preview_bind = get("DROPDRAWER_PREVIEW_BIND").filter(|raw| !raw.trim().is_empty());
     let admin_enabled = get("DROPDRAWER_ADMIN_ENABLED")
         .filter(|value| !value.trim().is_empty())
         .map_or_else(
@@ -151,6 +158,17 @@ async fn main() -> anyhow::Result<()> {
     let ws_shutdown = state.ws_shutdown.clone();
     let app = build_router_with_cors(state, cors_origins.as_deref())
         .layer(axum::Extension(TrustProxy(trust_proxy)));
+    if let Some(preview_bind) = preview_bind {
+        // Same app: requests are told apart by their Host header.
+        let preview_listener = tokio::net::TcpListener::bind(preview_bind.trim()).await?;
+        tracing::info!("preview origin listening on http://{}", preview_bind.trim());
+        let preview_app = app.clone().into_make_service_with_connect_info::<std::net::SocketAddr>();
+        tokio::spawn(async move {
+            if let Err(err) = axum::serve(preview_listener, preview_app).await {
+                tracing::error!(%err, "preview listener stopped");
+            }
+        });
+    }
     let listener = tokio::net::TcpListener::bind(&bind_addr).await?;
     tracing::info!("DropDrawer server listening on http://{bind_addr}");
     axum::serve(

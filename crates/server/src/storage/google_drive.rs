@@ -8,7 +8,7 @@ use serde::Deserialize;
 use serde_json::json;
 use tokio::sync::Mutex;
 
-use super::{ByteStream, DownloadResolution, PutResult, StorageProvider};
+use super::{ByteRange, ByteStream, DownloadResolution, PutResult, StorageProvider, partial_content};
 
 /// Google Drive resumable uploads require intermediate chunks to be multiples
 /// of 256 KiB. 16 MiB keeps memory bounded while ensuring each PUT receives a
@@ -621,6 +621,31 @@ impl StorageProvider for GoogleDriveProvider {
             content_length,
             content_type,
         })
+    }
+
+    fn supports_ranges(&self) -> bool {
+        true
+    }
+
+    async fn resolve_share_range(
+        &self,
+        stored_key: &str,
+        range: ByteRange,
+    ) -> anyhow::Result<Option<ByteStream>> {
+        let token = self.access_token().await?;
+        let url = format!(
+            "{}/drive/v3/files/{}?alt=media",
+            self.api_base(),
+            urlencoding::encode(stored_key)
+        );
+        let response = self
+            .http
+            .get(&url)
+            .bearer_auth(&token)
+            .header(reqwest::header::RANGE, range.header_value())
+            .send()
+            .await?;
+        partial_content(response, range).map(Some)
     }
 
     async fn delete(&self, stored_key: &str) -> anyhow::Result<()> {

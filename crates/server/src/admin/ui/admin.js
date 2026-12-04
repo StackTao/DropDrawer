@@ -292,6 +292,7 @@
     limits: t("用量限制"),
     announcement: t("全站公告"),
     client_policy: t("客户端版本"),
+    preview: t("文件预览"),
     "google.client_secret": t("Google 密钥"),
     "smtp.password": t("SMTP 密码"),
   };
@@ -575,6 +576,7 @@
       limits: d.limits,
       announcement: d.announcement,
       client_policy: d.client_policy,
+      preview: d.preview,
     };
   }
 
@@ -660,6 +662,7 @@
     overview: { group: null, label: t("总览"), icon: "overview", title: t("总览"), desc: t("服务器运行状态与关键指标"), render: renderOverview },
     access: { group: t("配置"), label: t("注册与登录"), icon: "key", title: t("注册与登录"), desc: t("控制谁能注册、用什么方式登录，修改保存后立即对所有客户端生效"), render: renderAccess, settings: true },
     features: { group: t("配置"), label: t("功能与限额"), icon: "sliders", title: t("功能与限额"), desc: t("开关服务器功能、限制存储类型并设置每个用户的用量上限"), render: renderFeatures, settings: true },
+    preview: { group: t("配置"), label: t("文件预览"), icon: "eye", title: t("文件预览"), desc: t("设置分享页能预览哪些文件，修改保存后立即生效"), render: renderPreview, settings: true },
     mail: { group: t("配置"), label: t("邮件服务"), icon: "mail", title: t("邮件服务"), desc: t("SMTP 发信用于注册验证码与找回密码"), render: renderMail, settings: true },
     users: { group: t("管理"), label: t("用户"), icon: "users", title: t("用户"), desc: t("账号状态、会话、设备、存储与个人策略"), render: renderUsers, count: () => S.users.length },
     shares: { group: t("管理"), label: t("公网外链"), icon: "link", title: t("公网外链"), desc: t("审查全站外链并一键吊销"), render: renderShares, count: () => S.shares.length },
@@ -669,7 +672,7 @@
     me: { group: null, hidden: true, label: t("我的账号"), icon: "badge", title: t("我的账号"), desc: t("修改密码与两步验证"), render: renderMe },
   };
   // Keep the sidebar grouped: configuration pages first, then management.
-  const NAV_ORDER = ["overview", "access", "features", "mail", "clients", "users", "shares", "admins", "audit"];
+  const NAV_ORDER = ["overview", "access", "features", "preview", "mail", "clients", "users", "shares", "admins", "audit"];
 
   const isSuper = () => S.session && S.session.role === "super";
   const isReadonly = () => S.session && S.session.role === "viewer";
@@ -1077,6 +1080,15 @@
       sectionTitle(t("传输与分享")), transfer,
       sectionTitle(t("允许的存储类型"), t("停用后无法新增该类型，也不能再上传到已有的该类后端，已存文件仍可下载")), kinds,
       sectionTitle(t("配额与限制"), t("留空或填 0 表示不限")), limits);
+  }
+
+  // Preview ---------------------------------------------------------------------
+  // The page lives in admin-preview.js; it only needs the shared helpers.
+  function renderPreview() {
+    if (!S.draft || !window.DDPreviewAdmin) return h("div", { class: "page" });
+    return window.DDPreviewAdmin.render({
+      h, t, S, row, field, btn, pill, callout, sectionTitle, draftSwitch, setDraft, api, run, toast, confirmDialog,
+    });
   }
 
   // Mail ------------------------------------------------------------------------

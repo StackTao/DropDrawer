@@ -2,6 +2,7 @@ use protocol::{AuthProviderInfo, AuthPublicConfig, StorageBackendKind};
 use serde::{Deserialize, Serialize};
 
 use crate::google_login::GoogleLoginConfig;
+pub use crate::preview_settings::PreviewSettings;
 
 pub const RUNTIME_SETTINGS_KEY: &str = "runtime_settings";
 
@@ -415,6 +416,8 @@ pub struct RuntimeSettings {
     pub announcement: Announcement,
     #[serde(default)]
     pub client_policy: ClientPolicy,
+    #[serde(default)]
+    pub preview: PreviewSettings,
 }
 
 fn default_true() -> bool {
@@ -441,6 +444,7 @@ impl Default for RuntimeSettings {
             limits: UsageLimits::default(),
             announcement: Announcement::default(),
             client_policy: ClientPolicy::default(),
+            preview: PreviewSettings::default(),
         }
     }
 }
@@ -565,6 +569,8 @@ impl RuntimeSettings {
             limits: self.limits.clone(),
             announcement: self.announcement.clone(),
             client_policy: self.client_policy.clone(),
+            preview: self.preview.with_defaults_filled(),
+            preview_defaults: crate::preview_settings::default_formats(),
         }
     }
 
@@ -631,6 +637,9 @@ pub struct SanitizedRuntimeSettings {
     pub limits: UsageLimits,
     pub announcement: Announcement,
     pub client_policy: ClientPolicy,
+    pub preview: PreviewSettings,
+    /// Lets the console restore a category without a round trip.
+    pub preview_defaults: Vec<crate::preview_settings::BuiltinFormat>,
 }
 
 #[derive(Deserialize)]
@@ -695,6 +704,8 @@ pub struct UpdateSettingsRequest {
     pub announcement: Option<Announcement>,
     #[serde(default)]
     pub client_policy: Option<ClientPolicy>,
+    #[serde(default)]
+    pub preview: Option<PreviewSettings>,
 }
 
 pub fn normalize_domain_list(raw: &[String]) -> Vec<String> {

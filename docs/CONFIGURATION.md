@@ -18,8 +18,19 @@
 | `DROPDRAWER_CORS_ORIGINS` | 空 | 允许的 API 来源，以逗号分隔。空或 `*` 允许任意来源。管理端 API 仅供同源页面使用。 |
 | `DROPDRAWER_TRUST_PROXY` | `false` | 设为 `true` 后，服务端才使用来自私有网络对端的 `X-Forwarded-For` 或 `X-Real-IP` 识别请求来源。管理端也只在此前提下读取代理覆写的 `X-Forwarded-Proto: https` 来设置会话 Cookie 的 `Secure` 属性。只在后端端口仅对可信反向代理开放时开启。`X-Forwarded-For` 只取最后一项（即代理自己追加的地址），前面的项可由客户端伪造，一律忽略；没有该请求头时才读 `X-Real-IP`。代理前面还有 CDN 时，要在代理上把 CDN 传来的真实 IP 还原出来（例如 nginx `real_ip_header`），否则限流会按 CDN 节点的 IP 计算。 |
 | `RUST_LOG` | `info` | 日志级别和过滤条件。 |
+| `DROPDRAWER_PREVIEW_ORIGIN` | 空 | 分享页交互网页预览使用的独立站点，例如 `https://preview.example.net`。只是初始值，管理端「文件预览」里保存后以管理端为准。必须和主站不同源。 |
+| `DROPDRAWER_PREVIEW_BIND` | 空 | 预览站点和主站同一主机、换端口时，再监听这个地址，例如 `0.0.0.0:8081`。只能用环境变量设置，修改后要重启。 |
 
 客户端的「P2P 中继」设置留空时采用自动模式，优先使用登录服务器下发的中继。也可为本机填写一个 HTTPS 中继地址覆盖它，重新登录或重启后生效。本机连接首选中继持续失败时，本次运行改用公共中继，重启时会再试首选中继。浏览器外链沿用 WebRTC。
+
+### 交互网页预览
+
+管理端「文件预览」开启「允许运行网页脚本」并填写「预览站点地址」后，访客可以在新标签页里运行分享的 HTML。分享页把网页内容直接交给新标签页（不经过服务器，只走局域网的文件也能用），预览站点只提供预览外壳页 `/` 和固定版本的 Three.js 模块，其余请求一律 404，页面也不能联网。服务端按请求的 `Host` 区分预览站点，所以：
+
+- 预览站点最好用单独的注册域名（例如主站 `drop.example.com`、预览 `example-preview.net`）。同一注册域名下的子域名也能用，但分享的脚本可以设置整个域名的 Cookie。
+- 反向代理要把预览域名也转到 DropDrawer，并原样转发 `Host`（nginx 默认的 `proxy_set_header Host $host` 即可）。
+- 没有第二个域名时，可以用 `DROPDRAWER_PREVIEW_BIND` 在同一主机上再监听一个端口，预览站点地址填 `https://主机:端口`。
+- 不填预览站点时，HTML 只显示静态内容。
 
 宝塔生产站点可用 [独立 Iroh Compose 配置](../deploy/relay/compose.baota.yml)。将 `deploy/relay/` 放在 `/srv/dropdrawer/relay/`，为 Compose 设置 `DROPDRAWER_RELAY_CERT_DIR` 指向现有 DropDrawer 站点证书目录，并把 `dropdrawer-relay.conf` 装到该站点的 Nginx 扩展目录中。HTTPS 入口使用原站点，中继转发到 `127.0.0.1:13340`。HTTP `/generate_204` 门户探测转发到 `127.0.0.1:13341`。UDP `7842` 提供 QUIC 地址发现。中继自动重载证书文件。先确认 `https://你的站点/healthz` 和实际中继连接可用，再在 API 的 `.env` 设置 `DROPDRAWER_P2P_RELAY_URL` 为站点的 HTTPS 地址。用户在客户端保存的中继地址可覆盖此默认值，并同步到同账号设备；清空地址会恢复部署默认值。重启客户端或重新登录后，P2P 节点使用新的中继。
 

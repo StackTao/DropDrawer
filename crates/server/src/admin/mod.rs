@@ -34,6 +34,7 @@ mod turnstile;
 mod auth;
 mod dashboard;
 mod invites;
+mod preview;
 mod settings;
 mod shares;
 pub mod totp;
@@ -83,6 +84,7 @@ pub fn router() -> Router<Arc<AppState>> {
             get(settings::get_settings).put(settings::update_settings),
         )
         .route("/api/admin/smtp/test", post(settings::test_smtp))
+        .route("/api/admin/preview/test", post(preview::test_provider))
         .route("/api/admin/users", get(users::list))
         .route("/api/admin/users/{id}", get(users::detail).delete(users::delete_user))
         .route("/api/admin/users/{id}/disable", post(users::set_disabled))

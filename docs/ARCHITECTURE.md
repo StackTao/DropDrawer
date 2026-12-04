@@ -87,6 +87,19 @@ DropDrawer 将**控制面**与**数据面**解耦：
   - 局域网直传：浏览器先通过 `POST /api/s/{code}/peer` 协商 WebRTC DataChannel。服务端经鉴权 WebSocket 通知在线的文件来源，发送端只公布私网地址，文件数据通过加密 DataChannel 直传。
   - 下载授权：连接后调用 `POST /api/s/{code}/peer/{session}/claim` 消耗一次下载额度并领取文件专用令牌。直连失败时，有云端副本可回退到 HTTP 下载。同一次直连中断后的云端回退可复用一次额度。纯 P2P 文件可以直接建链接，无需先上传。
 
+### 分享页预览
+管理端「文件预览」页面决定分享页怎么预览文件，设置存在 `RuntimeSettings.preview`，保存后立即生效。
+
+- **选择顺序**：总开关关闭时不预览。否则按列表顺序找第一个认领该扩展名且未超过大小上限的外部服务，外部服务只用于有云端副本的文件（服务要自己下载文件）；找不到时用内置预览；再没有就只提供下载。
+- **内置预览**：图片、PDF（pdf.js 完整查看器，可搜索）、Office 阅读视图、文本（UTF-8 / GB18030）、HTML、视频和音频，都在访客浏览器里解析。资源经 `/api/preview/docs/{version}/{name}` 按需加载。
+- **预览授权**：`POST /api/s/{code}/preview-grant` 扣一次下载次数，换一个 2 小时有效的授权；`GET /api/s/{code}/preview/{item}?grant=…` 支持单段 Range（206 / 416），`&download=1` 以附件形式返回。授权读取不绑定 IP，每次都重新检查分享和预览设置。
+- **外部服务**：都通过授权地址 `{公网地址}/api/s/{code}/preview/{item}?grant=…&download=1` 取文件，所以必须填写「DropDrawer 公网地址」，并且服务所在的机器要能访问到它。只有超级管理员能修改服务列表和公网地址，OnlyOffice 密钥只在服务器上加密保存。分享页的 CSP 按启用的服务动态放行 `frame-src`、`script-src`（OnlyOffice）和 `form-action`（WOPI）。
+  - **kkFileView**：填服务地址（如 `http://kkfileview:8012`）。分享页内嵌 `{地址}/onlinePreview?url=<Base64(文件地址&fullfilename=文件名)>`。
+  - **OnlyOffice Docs**：填服务地址和 JWT 密钥（未开启 JWT 时留空）。服务端经 `POST /api/s/{code}/preview-session/onlyoffice` 签发只读配置（`mode: view`、`edit: false`），访客改不了；分享页加载 `{地址}/web-apps/apps/api/documents/api.js`。
+  - **WOPI（Collabora Online、Office Online Server）**：填 discovery 地址（如 `https://collabora.example.com/hosting/discovery`）。服务端缓存 discovery 1 小时，`POST /api/s/{code}/preview-session/wopi` 返回 `view` 动作地址，分享页用表单 POST `access_token` 打开。DropDrawer 只实现只读宿主：`GET /wopi/files/{code}_{item}`（CheckFileInfo，`ReadOnly`、不支持锁）和 `GET /wopi/files/{id}/contents`，不校验 proof key，靠授权码限制访问。动作地址必须与 discovery 地址同源。Collabora 需要在 `coolwsd.xml` 的 `storage.wopi.host` 里允许 DropDrawer 的域名。
+  - **网址模板**：占位符 `{url}`、`{url_base64}`、`{name}`、`{ext}`、`{size}` 都会编码后填入，模板里的协议和域名必须是固定文字。例如微软在线查看器 `https://view.officeapps.live.com/op/embed.aspx?src={url}`（文件会发给微软，DropDrawer 必须能从公网访问）。kkFileView 和网址模板也可以设成在新标签页打开。
+- **交互网页**：默认只显示静态内容（去掉脚本、表单、链接和外部资源，放进 `sandbox=""` 的 frame）。管理员开启「允许运行网页脚本」并填写独立的预览站点后，访客可以点「在新标签页运行」：分享页打开 `{预览站点}/#随机数`，外壳页通过 `postMessage` 回报就绪，分享页校验来源后把网页文本交过去，外壳页断开 `opener` 再写入。预览站点由 `routes/preview_origin.rs` 按 `Host` 分流，只提供外壳页和 Three.js 模块，CSP 禁止联网、嵌套页面和 Worker。部署方式见[交互网页预览](CONFIGURATION.md#交互网页预览)。
+
 ### 管理控制台 (`/admin`)
 - **启用与登录**：设置 `DROPDRAWER_ADMIN_ENABLED=true` 并通过本机命令创建管理员。账号可使用密码或已启用的 Google 登录，可配置 RFC 6238 TOTP；验证码一次性使用。会话为 12 小时 JWT，浏览器使用 `HttpOnly` 和 `SameSite=Strict` cookie。账号会话在退出、改密、停用或改角色后失效。同一 IP 的失败阈值为 15 分钟内 8 次，全站阈值为 60 次。开启 Turnstile 后，密码登录和 Google 授权启动都需要服务端验证挑战。配置与恢复方式见[服务端环境变量](CONFIGURATION.md#登录与管理控制台)。
 - **角色**：`super`（全部权限，含管理员账号与数据库备份）、`admin`（设置与用户治理）、`viewer`（只读：所有非 GET 请求被拒，`/api/admin/me/*` 与退出除外）。

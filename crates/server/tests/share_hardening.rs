@@ -360,3 +360,122 @@ async fn delivered_browser_share_has_no_free_fallback() {
     server.abort();
     let _ = server.await;
 }
+
+const CLIP: &[u8] = b"0123456789abcdef";
+
+/// A shared, cloud-backed clip.mp4 and the share's API base.
+async fn shared_clip(app: &Router, terms: Value) -> (String, String, String) {
+    let token = register(app, "viewer").await;
+    let item = create_item(
+        app,
+        &token,
+        "mac",
+        json!({"kind": "file", "name": "clip.mp4", "size": CLIP.len(), "transfer_mode": "cloud_cached"}),
+    )
+    .await;
+    upload_local(app, &token, &item.id, CLIP).await;
+    let share = share(app, &token, &item.id, terms).await;
+    (token, format!("/api/s/{}", share.code), item.id)
+}
+
+async fn grant(app: &Router, base: &str, body: Value) -> (StatusCode, Value) {
+    let (status, _, bytes) = request(app, "POST", &format!("{base}/preview-grant"), None, &[], Some(body)).await;
+    (status, serde_json::from_slice(&bytes).unwrap_or_else(|_| json!(String::from_utf8_lossy(&bytes))))
+}
+
+fn download_count(state: &AppState, base: &str) -> u64 {
+    let code = base.rsplit('/').next().unwrap();
+    state.db.get_share_link(code).unwrap().unwrap().download_count
+}
+
+#[tokio::test]
+async fn one_preview_grant_pays_for_every_ranged_read() {
+    let (app, state, _tmp) = test_server();
+    let (_, base, item_id) = shared_clip(&app, json!({"max_downloads": 2})).await;
+    let (status, first) = grant(&app, &base, json!({"item_id": item_id})).await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    assert!(first["expires_in"].as_u64().unwrap() > 3600);
+    let (_, again) = grant(&app, &base, json!({"item_id": item_id})).await;
+    assert_eq!(again["grant"], first["grant"], "asking twice reuses the grant");
+    assert_eq!(download_count(&state, &base), 1);
+
+    let url = format!("{base}/preview/{item_id}?grant={}", first["grant"].as_str().unwrap());
+    let (status, headers, body) = request(&app, "GET", &url, None, &[("range", "bytes=2-5")], None).await;
+    assert_eq!(status, StatusCode::PARTIAL_CONTENT);
+    assert_eq!(body, b"2345");
+    assert_eq!(headers[header::CONTENT_RANGE], "bytes 2-5/16");
+    assert_eq!(headers[header::ACCEPT_RANGES], "bytes");
+    assert_eq!(headers[header::CONTENT_TYPE], "video/mp4");
+    assert_eq!(headers[header::CONTENT_SECURITY_POLICY], "sandbox");
+    assert_eq!(headers["cross-origin-resource-policy"], "same-origin");
+    let (status, _, body) = request(&app, "GET", &url, None, &[("range", "bytes=-3")], None).await;
+    assert_eq!((status, body.as_slice()), (StatusCode::PARTIAL_CONTENT, &b"def"[..]));
+    let (status, headers, _) = request(&app, "GET", &url, None, &[("range", "bytes=16-")], None).await;
+    assert_eq!(status, StatusCode::RANGE_NOT_SATISFIABLE);
+    assert_eq!(headers[header::CONTENT_RANGE], "bytes */16");
+    let (status, _, body) = request(&app, "GET", &url, None, &[], None).await;
+    assert_eq!((status, body.as_slice()), (StatusCode::OK, CLIP));
+
+    // Saving through the grant is a download, without counting again.
+    let (status, headers, body) = request(&app, "GET", &format!("{url}&download=1"), None, &[], None).await;
+    assert_eq!((status, body.as_slice()), (StatusCode::OK, CLIP));
+    assert!(headers[header::CONTENT_DISPOSITION].to_str().unwrap().starts_with("attachment"));
+    assert_eq!(headers[header::CONTENT_TYPE], "application/octet-stream");
+    assert!(headers.get("cross-origin-resource-policy").is_none());
+    assert_eq!(download_count(&state, &base), 1);
+
+    // A grant reads only its own file of its own share.
+    for bad in [
+        format!("{base}/preview/{item_id}?grant=forged"),
+        format!("{base}/preview/other-item?grant={}", first["grant"].as_str().unwrap()),
+    ] {
+        assert_eq!(request(&app, "GET", &bad, None, &[], None).await.0, StatusCode::FORBIDDEN, "{bad}");
+    }
+}
+
+#[tokio::test]
+async fn grants_end_with_the_share_and_respect_settings() {
+    let (app, state, _tmp) = test_server();
+    let (token, base, item_id) = shared_clip(&app, json!({"max_downloads": 1})).await;
+    let (_, granted) = grant(&app, &base, json!({"item_id": item_id})).await;
+    let url = format!("{base}/preview/{item_id}?grant={}", granted["grant"].as_str().unwrap());
+    // The grant took the last download. It still reads; a new visitor cannot.
+    assert_eq!(request(&app, "GET", &url, None, &[("range", "bytes=0-1")], None).await.0, StatusCode::PARTIAL_CONTENT);
+    let mut other = Request::post(format!("{base}/preview-grant"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(json!({"item_id": item_id}).to_string()))
+        .unwrap();
+    let peer: std::net::SocketAddr = "203.0.113.9:4000".parse().unwrap();
+    other.extensions_mut().insert(axum::extract::ConnectInfo(peer));
+    assert_eq!(app.clone().oneshot(other).await.unwrap().status(), StatusCode::GONE);
+
+    // Turning previews off in the admin console stops existing grants too.
+    let mut settings = state.runtime_settings();
+    settings.preview.enabled = false;
+    state.apply_and_persist_settings(settings).unwrap();
+    assert_eq!(request(&app, "GET", &url, None, &[], None).await.0, StatusCode::FORBIDDEN);
+    let mut settings = state.runtime_settings();
+    settings.preview.enabled = true;
+    state.apply_and_persist_settings(settings).unwrap();
+    assert_eq!(request(&app, "GET", &url, None, &[], None).await.0, StatusCode::OK);
+
+    // Deleting the share ends its grants at once.
+    let code = base.rsplit('/').next().unwrap();
+    let (status, _, _) = request(&app, "DELETE", &format!("/api/shares/{code}"), Some(&token), &[], None).await;
+    assert!(status.is_success());
+    assert_eq!(request(&app, "GET", &url, None, &[], None).await.0, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn passcode_shares_grant_previews_only_with_a_ticket() {
+    let (app, state, _tmp) = test_server();
+    let (_, base, item_id) = shared_clip(&app, json!({"passcode": "2468"})).await;
+    let (status, _) = grant(&app, &base, json!({"item_id": item_id})).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, ticket): (_, Value) =
+        json(&app, "POST", &format!("{base}/ticket"), None, Some(json!({"passcode": "2468"}))).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, granted) = grant(&app, &base, json!({"item_id": item_id, "ticket": ticket["ticket"]})).await;
+    assert_eq!(status, StatusCode::OK, "{granted}");
+    assert_eq!(download_count(&state, &base), 1);
+}

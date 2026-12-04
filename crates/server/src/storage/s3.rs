@@ -5,7 +5,7 @@ use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256};
 use url::Url;
 
-use super::{ByteStream, DownloadResolution, PresignedUpload, PutResult, StorageProvider};
+use super::{ByteRange, ByteStream, DownloadResolution, PresignedUpload, PutResult, StorageProvider, partial_content};
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -225,6 +225,26 @@ impl StorageProvider for S3Provider {
                 .and_then(|v| v.to_str().ok()).map(str::to_owned),
             stream: Box::pin(response.bytes_stream().map_err(|err| err.without_url().into())),
         })
+    }
+
+    fn supports_ranges(&self) -> bool {
+        true
+    }
+
+    async fn resolve_share_range(
+        &self,
+        remote_key: &str,
+        range: ByteRange,
+    ) -> anyhow::Result<Option<ByteStream>> {
+        // Presigned URLs sign only the host, so the Range header can be added.
+        let response = self
+            .http
+            .get(self.presign_url("GET", remote_key, 60))
+            .header(reqwest::header::RANGE, range.header_value())
+            .send()
+            .await
+            .map_err(reqwest::Error::without_url)?;
+        partial_content(response, range).map(Some)
     }
 
     async fn object_exists(&self, remote_key: &str) -> anyhow::Result<bool> {

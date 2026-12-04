@@ -2,7 +2,7 @@ use async_trait::async_trait;
 use futures_util::TryStreamExt;
 use reqwest::Method;
 
-use super::{ByteStream, DownloadResolution, PutResult, StorageProvider};
+use super::{ByteRange, ByteStream, DownloadResolution, PutResult, StorageProvider, partial_content};
 
 pub struct WebDavProvider {
     http: reqwest::Client,
@@ -130,6 +130,25 @@ impl StorageProvider for WebDavProvider {
             content_length,
             content_type,
         })
+    }
+
+    fn supports_ranges(&self) -> bool {
+        true
+    }
+
+    async fn resolve_share_range(
+        &self,
+        remote_key: &str,
+        range: ByteRange,
+    ) -> anyhow::Result<Option<ByteStream>> {
+        let response = self
+            .http
+            .get(self.object_url(remote_key))
+            .basic_auth(&self.username, Some(&self.password))
+            .header(reqwest::header::RANGE, range.header_value())
+            .send()
+            .await?;
+        partial_content(response, range).map(Some)
     }
 
     async fn object_exists(&self, remote_key: &str) -> anyhow::Result<bool> {

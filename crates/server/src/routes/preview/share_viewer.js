@@ -1,0 +1,301 @@
+// Share page viewer: which files preview, how text and HTML render, and moving
+// between files. Loaded as a classic script before the page script, so these
+// functions share its globals (T, body, message, mode, ...) at call time.
+"use strict";
+
+// Set by the admin console. Missing or broken config means no previews.
+const PREVIEW_CONFIG = (() => {
+  const fallback = { enabled: false, formats: [], providers: [], interactive_html: false, preview_origin: "" };
+  try {
+    const node = document.getElementById("preview-config");
+    const parsed = JSON.parse(node && node.textContent || "null");
+    if (!parsed || !Array.isArray(parsed.formats)) return fallback;
+    return { ...parsed, providers: Array.isArray(parsed.providers) ? parsed.providers : [] };
+  } catch {
+    return fallback;
+  }
+})();
+
+const IMAGE_TYPES = { jpg: "jpeg", jpeg: "jpeg", png: "png", gif: "gif", webp: "webp", avif: "avif", bmp: "bmp" };
+// Asked of canPlayType before a download is spent. QuickTime files are usually
+// H.264, which browsers play even though they reject "video/quicktime".
+const MEDIA_TYPES = {
+  mp4: "video/mp4", m4v: "video/mp4", mov: "video/mp4", webm: "video/webm", ogv: "video/ogg",
+  mp3: "audio/mpeg", m4a: "audio/mp4", aac: "audio/aac", wav: "audio/wav", flac: "audio/flac",
+  ogg: "audio/ogg", oga: "audio/ogg", opus: "audio/ogg; codecs=opus",
+};
+// Without a cloud copy media arrives whole over the LAN and stays in memory.
+const LAN_MEDIA_LIMIT = 300 * 1024 * 1024;
+
+function extensionOf(name) {
+  const dot = name.lastIndexOf(".");
+  return dot < 0 ? "" : name.slice(dot + 1).toLowerCase();
+}
+
+/**
+ * The external service that opens this file, or null. Services download the
+ * cloud copy themselves, so files without one keep the built-in viewers.
+ */
+function previewProvider(item) {
+  if (!PREVIEW_CONFIG.enabled || !item || item.kind !== "file" || !item.cloud_ready) return null;
+  const ext = extensionOf(item.name);
+  return PREVIEW_CONFIG.providers.find(p => ext && p.extensions.includes(ext) && item.size <= p.max_bytes) || null;
+}
+
+/** Viewer for a drawer item, or null. Images report their MIME type. */
+function previewType(item) {
+  if (!PREVIEW_CONFIG.enabled || !item || item.kind !== "file") return null;
+  if (previewProvider(item)) return "external";
+  const ext = extensionOf(item.name);
+  if (!ext) return null;
+  const format = PREVIEW_CONFIG.formats.find(f => f.extensions.includes(ext));
+  if (!format || item.size > format.max_bytes) return null;
+  if (format.category === "video" || format.category === "audio") {
+    return MEDIA_TYPES[ext] && (item.cloud_ready || item.size <= LAN_MEDIA_LIMIT) ? format.category : null;
+  }
+  if (format.category !== "image") return format.category;
+  // Only types browsers decode natively. Others need a converter first.
+  return IMAGE_TYPES[ext] ? "image/" + IMAGE_TYPES[ext] : null;
+}
+
+function previewButton(item, idx, style) {
+  return previewType(item)
+    ? `<button class="${style}" data-preview aria-label="${T.preview} ${esc(item.name)}" onclick="openPreview(${idx})">${T.preview}</button>` : "";
+}
+
+/** Whether this browser can probably play the file. "" from canPlayType means no. */
+function mediaPlayable(type, name) {
+  const probe = document.createElement(type);
+  return typeof probe.canPlayType !== "function" || probe.canPlayType(MEDIA_TYPES[extensionOf(name)] || "") !== "";
+}
+
+/** Native player. `src` is a ranged preview URL or a blob URL. */
+function showMedia(type, src, name) {
+  const player = document.createElement(type);
+  player.controls = true;
+  player.preload = "metadata";
+  player.setAttribute("playsinline", "");
+  player.setAttribute("aria-label", name);
+  player.onerror = () => { if (player.isConnected) message.textContent = T.mediaUnsupported; };
+  player.src = src;
+  body.className = "media-view";
+  body.replaceChildren(player);
+}
+
+// Text files from Windows tools are often GB18030 (GBK). Try strict UTF-8 first.
+async function decodeText(blob) {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  const decode = (label, view = bytes, fatal = false) => new TextDecoder(label, { fatal }).decode(view);
+  if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return decode("utf-8", bytes.subarray(3));
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return decode("utf-16le", bytes.subarray(2));
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return decode("utf-16be", bytes.subarray(2));
+  try {
+    return decode("utf-8", bytes, true);
+  } catch {
+    try {
+      return decode("gb18030");
+    } catch {
+      return decode("utf-8");
+    }
+  }
+}
+
+// Pages that import these exact, pinned Three.js URLs get the local copy on
+// the preview origin instead, which blocks every other network load.
+const threeModules = [
+  "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "https://fastly.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "https://unpkg.com/three@0.160.0/build/three.module.js",
+  "https://registry.npmmirror.com/three/0.160.0/files/build/three.module.js",
+];
+// How long the preview tab has to say it is ready for the page.
+const HANDOFF_TIMEOUT = 20000;
+
+/** The copy of a shared page that runs on the preview origin; the download stays unchanged. */
+function interactiveCopy(text, previewOrigin) {
+  const local = previewOrigin + "/api/preview/three-0.160.0.js";
+  return threeModules.reduce((copy, url) => copy.split(url).join(local), text);
+}
+
+function randomHex(bytes) {
+  return Array.from(crypto.getRandomValues(new Uint8Array(bytes)), b => b.toString(16).padStart(2, "0")).join("");
+}
+
+let handoff = null;
+function stopHandoff() {
+  if (!handoff) return;
+  clearTimeout(handoff.timer);
+  window.removeEventListener("message", handoff.listener);
+  handoff = null;
+}
+
+/**
+ * Opens the preview origin in a new tab and hands it the page once it says it
+ * is ready. Only that tab, on that origin, gets the page, and the tab drops
+ * its link back to this page before the shared scripts run.
+ */
+function runInNewTab(text) {
+  stopHandoff();
+  const origin = PREVIEW_CONFIG.preview_origin;
+  const nonce = randomHex(16);
+  const tab = window.open(origin + "/#" + nonce, "_blank");
+  if (!tab) {
+    message.textContent = T.popupBlocked;
+    return;
+  }
+  const html = interactiveCopy(text, origin);
+  const listener = event => {
+    const data = event.data;
+    if (event.source !== tab || event.origin !== origin || !data
+      || data.type !== "dropdrawer-preview-ready" || data.nonce !== nonce) return;
+    stopHandoff();
+    tab.postMessage({ type: "dropdrawer-preview-content", nonce, html }, origin);
+    message.textContent = T.tabOpened;
+  };
+  window.addEventListener("message", listener);
+  const timer = setTimeout(() => {
+    stopHandoff();
+    message.textContent = T.tabFailed;
+  }, HANDOFF_TIMEOUT);
+  handoff = { listener, timer };
+  message.textContent = "";
+}
+
+/**
+ * A static copy of a shared page: no scripts, forms, frames, links or network
+ * loads. Returns null when the page shows nothing without its scripts.
+ */
+function htmlFrame(text, name) {
+  const frame = document.createElement("iframe");
+  if (!("sandbox" in frame) || !("srcdoc" in frame)) throw new Error(T.previewError);
+  frame.title = name;
+  frame.referrerPolicy = "no-referrer";
+  frame.setAttribute("sandbox", "");
+  frame.setAttribute("allow", "camera 'none'; microphone 'none'; geolocation 'none'; clipboard-read 'none'; clipboard-write 'none'; display-capture 'none'; fullscreen 'none'; payment 'none'");
+  // Parse in an inert template and strip navigation before display.
+  const template = document.createElement("template");
+  template.innerHTML = text;
+  // Module-driven pages often contain a loading overlay that never disappears
+  // without JavaScript. Offer the run action instead of showing that overlay.
+  if (template.content.querySelector('script[type="module" i]') &&
+      template.content.querySelector('#loader, #loading, .loader, .loading, [role="progressbar"]')) return null;
+  const scripted = template.content.querySelector("script");
+  template.content.querySelectorAll("meta,base,link,script,iframe,object,embed,template").forEach(el => el.remove());
+  // A script-only canvas has no static picture. Show the action instead of a blank frame.
+  if (scripted && !Array.from(template.content.childNodes).some(node =>
+    node.nodeType === 3 ? node.textContent.trim() :
+      node.nodeType === 1 && !node.matches("title,style,canvas,noscript")
+  )) return null;
+  template.content.querySelectorAll("a,area").forEach(el => {
+    el.removeAttribute("href");
+    el.removeAttribute("xlink:href");
+  });
+  frame.srcdoc = `<!doctype html><meta http-equiv="Content-Security-Policy"
+    content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'">
+    <meta name="viewport" content="width=device-width,initial-scale=1"><style>img{max-width:100%}</style>` + template.innerHTML;
+  return frame;
+}
+
+function scriptOnlyNotice() {
+  const note = document.createElement("p");
+  note.className = "preview-note";
+  note.textContent = T.scriptsOff;
+  return note;
+}
+
+function runCard(text) {
+  const launch = document.createElement("section");
+  launch.className = "launch";
+  launch.innerHTML = `<svg aria-hidden="true" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+    <rect x="2" y="4" width="28" height="24" rx="4"/><path d="M2 10h28M14 15l7 4-7 4z"/></svg>
+    <h2>${T.webTitle}</h2><p>${T.needsScript}</p><button>${T.runInTab}</button>`;
+  launch.querySelector("button").onclick = () => runInNewTab(text);
+  return launch;
+}
+
+/** Shows the static copy, plus a way to run the page when the admin allows it. */
+function showHtml(text, name) {
+  copyLink.hidden = !embedded;
+  message.textContent = "";
+  const runs = Boolean(PREVIEW_CONFIG.interactive_html && PREVIEW_CONFIG.preview_origin);
+  const frame = htmlFrame(text, name);
+  if (!frame) {
+    mode.hidden = true;
+    return body.replaceChildren(runs ? runCard(text) : scriptOnlyNotice());
+  }
+  mode.hidden = !runs;
+  mode.textContent = T.runInTab;
+  mode.onclick = () => runInNewTab(text);
+  body.replaceChildren(frame);
+}
+
+// Moving between files ---------------------------------------------------------
+
+/** Indexes of the items on this page that can be previewed. */
+function previewableIndexes() {
+  return (window._bundleItems || []).map((item, idx) => previewType(item) ? idx : -1).filter(idx => idx >= 0);
+}
+
+/** The previewable item before (-1) or after (+1) `idx`, or null. */
+function neighbour(idx, step) {
+  const list = previewableIndexes();
+  const at = list.indexOf(idx);
+  if (at < 0) return null;
+  const next = list[at + step];
+  return next === undefined ? null : next;
+}
+
+function showNavigation(idx) {
+  const list = previewableIndexes();
+  const prev = document.getElementById("preview-prev");
+  const next = document.getElementById("preview-next");
+  const position = document.getElementById("preview-position");
+  const many = list.length > 1;
+  prev.hidden = next.hidden = position.hidden = !many;
+  if (!many) return;
+  prev.disabled = neighbour(idx, -1) === null;
+  next.disabled = neighbour(idx, 1) === null;
+  position.textContent = T.position(list.indexOf(idx) + 1, list.length);
+}
+
+function step(direction) {
+  if (!isOpen() || currentIndex === null) return;
+  const button = document.getElementById(direction < 0 ? "preview-prev" : "preview-next");
+  const target = neighbour(currentIndex, direction);
+  if (target === null || button.disabled) return;
+  clearPreview();
+  openPreview(target);
+}
+
+function setupNavigation() {
+  const prev = document.getElementById("preview-prev");
+  const next = document.getElementById("preview-next");
+  prev.title = T.previousFile;
+  prev.setAttribute("aria-label", T.previousFile);
+  next.title = T.nextFile;
+  next.setAttribute("aria-label", T.nextFile);
+  prev.onclick = () => step(-1);
+  next.onclick = () => step(1);
+  // Listen on the document: focus falls back to <body> when a viewer re-renders.
+  document.addEventListener("keydown", event => {
+    if (!isOpen()) return;
+    const target = event.target;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
+    if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName || "")) return;
+    if (event.key === "ArrowLeft") { event.preventDefault(); step(-1); }
+    if (event.key === "ArrowRight") { event.preventDefault(); step(1); }
+  });
+  // Swipe only on pictures. Documents and pages scroll sideways themselves.
+  let start = null;
+  body.addEventListener("touchstart", event => {
+    start = event.touches.length === 1 && event.target.tagName === "IMG"
+      ? { x: event.touches[0].clientX, y: event.touches[0].clientY } : null;
+  }, { passive: true });
+  body.addEventListener("touchend", event => {
+    if (!start || event.changedTouches.length !== 1) return;
+    const dx = event.changedTouches[0].clientX - start.x;
+    const dy = event.changedTouches[0].clientY - start.y;
+    start = null;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) step(dx > 0 ? -1 : 1);
+  });
+}

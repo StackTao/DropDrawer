@@ -2,3 +2,7 @@
 office.js whitespace=-blank-at-eol linguist-generated=true
 *.min.mjs linguist-generated=true
 *.json linguist-generated=true
+pdf_viewer.* linguist-generated=true
+assets.rs linguist-generated=true
+cmap/* binary linguist-generated=true
+font/* binary linguist-generated=true

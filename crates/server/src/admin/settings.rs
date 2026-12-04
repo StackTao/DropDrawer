@@ -108,6 +108,11 @@ fn merge_settings(
     if let Some(announcement) = req.announcement {
         next.announcement = announcement;
     }
+    if let Some(preview) = req.preview {
+        next.preview = preview
+            .normalized(&current.preview)
+            .map_err(|error| bad_request(error.message()))?;
+    }
     next.normalize();
     // The server owns the timestamp: it identifies the banner revision for clients.
     next.announcement.updated_at = if next.announcement.same_content(&current.announcement) {
@@ -184,12 +189,22 @@ fn smtp_connection_changed(current: &SmtpSettings, next: &SmtpSettings) -> bool 
 pub(super) async fn update_settings(
     admin: AdminSession,
     State(state): State<Arc<AppState>>,
+    headers: axum::http::HeaderMap,
     Json(req): Json<UpdateSettingsRequest>,
 ) -> ApiResult<Json<SanitizedRuntimeSettings>> {
     let _guard = state.settings_update.lock().await;
     let current = state.runtime_settings();
     let next = merge_settings(&current, req)?;
     validate(&state, &next)?;
+    // The preview origin serves nothing but the preview page. Pointing it at
+    // the address this console is open on would lock every admin out.
+    let preview_origin = &next.preview.interactive_html.preview_origin;
+    let console_host = headers.get(axum::http::header::HOST).and_then(|value| value.to_str().ok());
+    if !preview_origin.is_empty()
+        && console_host.is_some_and(|host| crate::preview_providers::host_matches(preview_origin, host))
+    {
+        return Err(bad_request(crate::preview_providers::ProviderError::PreviewOriginNotSeparate.message()));
+    }
 
     if next.google.admin_enabled != current.google.admin_enabled
         || next.google.client_id != current.google.client_id
@@ -197,6 +212,10 @@ pub(super) async fn update_settings(
         || next.google.redirect_uri != current.google.redirect_uri
         || next.admin_turnstile != current.admin_turnstile
         || smtp_connection_changed(&current.smtp, &next.smtp)
+        // External preview services receive shared files.
+        || next.preview.providers != current.preview.providers
+        || next.preview.public_origin != current.preview.public_origin
+        || next.preview.interactive_html.preview_origin != current.preview.interactive_html.preview_origin
     {
         admin.require_super()?;
     }
@@ -216,6 +235,7 @@ pub(super) async fn update_settings(
             next.admin_turnstile.secret_key != current.admin_turnstile.secret_key,
             "admin_turnstile.secret_key",
         ),
+        (preview_secrets(&next) != preview_secrets(&current), "preview.providers.secret"),
     ] {
         if flag {
             if !changed.is_empty() {
@@ -230,6 +250,10 @@ pub(super) async fn update_settings(
         state.broadcast_all(protocol::WsEvent::ConfigChanged);
     }
     Ok(Json(after))
+}
+
+fn preview_secrets(settings: &RuntimeSettings) -> Vec<(&str, &str)> {
+    settings.preview.providers.iter().map(|p| (p.id.as_str(), p.secret.as_str())).collect()
 }
 
 #[derive(Debug, Deserialize)]

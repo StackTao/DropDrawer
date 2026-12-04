@@ -7,6 +7,8 @@ pub mod google_login;
 pub mod mailer;
 pub mod net_guard;
 pub mod policy;
+pub mod preview_providers;
+pub mod preview_settings;
 pub mod push;
 pub mod routes;
 pub mod secret_box;

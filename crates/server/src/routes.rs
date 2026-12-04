@@ -3,6 +3,9 @@ mod account;
 mod devices;
 mod google_drive_oauth;
 mod items;
+pub(crate) mod preview_external;
+pub(crate) mod preview_grants;
+mod preview_origin;
 mod share_ticket;
 mod shares;
 mod storage_backends;
@@ -163,16 +166,23 @@ pub fn build_router_with_cors(state: Arc<AppState>, allowed_origins: Option<&[St
         .route("/api/s/{code}/meta", get(public_share_meta))
         .route("/api/s/{code}/download", get(public_share_download))
         .route("/api/s/{code}/ticket", post(create_share_ticket))
+        .route("/api/s/{code}/preview-grant", post(preview_grants::create_preview_grant))
+        .route("/api/s/{code}/preview/{item_id}", get(preview_grants::read_preview))
+        .route("/api/s/{code}/preview-session/onlyoffice", post(preview_external::onlyoffice))
+        .route("/api/s/{code}/preview-session/wopi", post(preview_external::wopi_session))
+        // Read-only WOPI host for Collabora Online / Office Online Server.
+        .route("/wopi/files/{file_id}", get(preview_external::wopi_check_file_info))
+        .route("/wopi/files/{file_id}/contents", get(preview_external::wopi_get_file))
         .route("/api/s/{code}/peer", post(browser_share::offer))
         .route("/api/s/{code}/peer/{session}/claim", post(browser_share::claim))
         // Real-time WebSocket
         .route("/ws", get(ws_upgrade))
         .layer(cors)
-        // Only this immutable public module accepts the sandbox's opaque origin.
+        // The pinned Three.js module interactive previews import; it is also
+        // served on the preview origin.
         .route("/api/preview/three-0.160.0.js", get(|| async {
             ([
                 (header::CONTENT_TYPE, "text/javascript; charset=utf-8"),
-                (header::ACCESS_CONTROL_ALLOW_ORIGIN, "*"),
                 (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
                 (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
             ], concat!("/*\n", include_str!("routes/vendor/three-0.160.0/LICENSE"), "*/\n",
@@ -180,7 +190,9 @@ pub fn build_router_with_cors(state: Arc<AppState>, allowed_origins: Option<&[St
         }))
         // The admin console is same-origin only, so it is merged after the CORS layer.
         .merge(crate::admin::router())
-        .with_state(state)
+        .with_state(state.clone())
+        // On the preview origin only the preview page and Three.js are served.
+        .layer(axum::middleware::from_fn_with_state(state, preview_origin::guard))
         // Outermost, so every handler and error path sees the request language.
         .layer(axum::middleware::from_fn(crate::i18n::scope_language))
 }

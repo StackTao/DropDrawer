@@ -18,7 +18,7 @@ use dropdrawer_server::storage::{
     quark::QuarkProvider,
     s3::{S3Config, S3Provider},
     webdav::WebDavProvider,
-    ByteStream, DownloadResolution, StorageProvider,
+    ByteRange, ByteStream, DownloadResolution, StorageProvider,
 };
 use futures_util::TryStreamExt;
 use serde_json::{json, Value};
@@ -793,4 +793,32 @@ async fn baidu_restart_uses_the_saved_access_token() {
     provider.health_check().await.unwrap();
     assert!(spent.lock().unwrap().is_empty());
     assert_eq!(*rotations.lock().unwrap(), 0);
+}
+
+// ---------------------------------------------------------------------------
+// Ranged reads for share previews
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn ranged_reads_accept_only_the_exact_partial_content() {
+    // "/dav/good" honours Range; "/dav/full" ignores it; "/dav/shifted" answers another range.
+    let (base, mock, _) = spawn_mock(|req| {
+        let file = b"0123456789".to_vec();
+        match req.path.as_str() {
+            "/dav/good" => (206, vec![("content-range", "bytes 2-5/10".to_string())], file[2..6].to_vec()),
+            "/dav/shifted" => (206, vec![("content-range", "bytes 0-3/10".to_string())], file[0..4].to_vec()),
+            _ => (200, vec![], file),
+        }
+    })
+    .await;
+    let provider = WebDavProvider::new(reqwest::Client::new(), format!("{base}/dav"), "user".into(), "pass".into());
+    assert!(provider.supports_ranges());
+    let range = ByteRange { start: 2, end: 5 };
+    let stream = provider.resolve_share_range("good", range).await.unwrap().unwrap();
+    let parts: Vec<Bytes> = stream.try_collect().await.unwrap();
+    assert_eq!(parts.concat(), b"2345");
+    assert_eq!(mock.requests()[0].headers["range"], "bytes=2-5");
+    for key in ["full", "shifted"] {
+        assert!(provider.resolve_share_range(key, range).await.is_err(), "{key}");
+    }
 }

@@ -14,6 +14,51 @@ use protocol::StorageBackendConfig;
 
 pub type ByteStream = Pin<Box<dyn Stream<Item = Result<Bytes, anyhow::Error>> + Send + 'static>>;
 
+/// Inclusive byte range of a stored object, already checked against its size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ByteRange {
+    pub start: u64,
+    pub end: u64,
+}
+
+impl ByteRange {
+    #[allow(clippy::len_without_is_empty)] // A range always covers at least one byte.
+    pub fn len(self) -> u64 {
+        self.end - self.start + 1
+    }
+
+    pub fn header_value(self) -> String {
+        format!("bytes={}-{}", self.start, self.end)
+    }
+}
+
+/// Accepts only a 206 response whose `Content-Range` covers exactly `range`,
+/// so a backend that ignores `Range` can never pass off the whole file.
+pub(crate) fn partial_content(
+    response: reqwest::Response,
+    range: ByteRange,
+) -> anyhow::Result<ByteStream> {
+    use futures_util::TryStreamExt;
+    anyhow::ensure!(
+        response.status() == reqwest::StatusCode::PARTIAL_CONTENT,
+        "storage ignored the range request ({})",
+        response.status()
+    );
+    let served = response
+        .headers()
+        .get(reqwest::header::CONTENT_RANGE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("bytes "))
+        .and_then(|value| value.split('/').next())
+        .and_then(|value| value.split_once('-'))
+        .and_then(|(start, end)| Some((start.parse::<u64>().ok()?, end.parse::<u64>().ok()?)));
+    anyhow::ensure!(
+        served == Some((range.start, range.end)),
+        "storage returned a different range"
+    );
+    Ok(Box::pin(response.bytes_stream().map_err(|err| err.without_url().into())))
+}
+
 static MAX_SPOOL_BYTES: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
 
 /// Sets the spool limit once at startup (from the environment or the env
@@ -135,6 +180,22 @@ pub trait StorageProvider: Send + Sync {
 
     async fn resolve_share_download(&self, stored_key: &str) -> anyhow::Result<DownloadResolution> {
         self.resolve_download(stored_key).await
+    }
+
+    /// Whether `resolve_share_range` reads ranges. Clients are told up front.
+    fn supports_ranges(&self) -> bool {
+        false
+    }
+
+    /// Part of a stored object for previews (video seeking, PDF pages).
+    /// `None` means the provider cannot read ranges and the caller should
+    /// fall back to the whole object.
+    async fn resolve_share_range(
+        &self,
+        _stored_key: &str,
+        _range: ByteRange,
+    ) -> anyhow::Result<Option<ByteStream>> {
+        Ok(None)
     }
 
     /// Check whether a stored object still physically exists before deduplicating onto it.

@@ -270,7 +270,7 @@ pub(super) async fn validate_share_access(
 }
 
 /// Rejects shares past their expiry or, when `check_limit`, their download limit.
-fn validate_share_terms(
+pub(super) fn validate_share_terms(
     share: &crate::db::ShareLinkRow,
     check_limit: bool,
 ) -> Result<(), (StatusCode, String)> {
@@ -518,7 +518,10 @@ pub(super) fn lookup_public_share(
     Err((StatusCode::NOT_FOUND, t!("分享链接不存在或已被撤销", "The share link doesn't exist or has been revoked").to_string()))
 }
 
-pub(super) async fn public_share_page(Path(code): Path<String>) -> impl IntoResponse {
+pub(super) async fn public_share_page(
+    State(state): State<Arc<AppState>>,
+    Path(code): Path<String>,
+) -> impl IntoResponse {
     // The landing page is static. The metadata and download routes look up
     // the code and enforce the shared miss limit.
     let safe_code: String = code
@@ -533,22 +536,33 @@ pub(super) async fn public_share_page(Path(code): Path<String>) -> impl IntoResp
         .replace("__LOADING__", t!("正在加载分享信息...", "Loading the share…"))
         .replace("__BROWSER_HINT__", t!("若长时间没有显示，请从右上角菜单选择用系统浏览器打开。", "If the page stays blank, open the link in your system browser from the menu."))
         .replace("__SHARE_CODE__", &safe_code);
+    let preview = state.runtime_settings().preview;
+    let html = html.replace("__PREVIEW_CONFIG__", &preview_config_json(&preview));
+    // Interactive previews open the preview origin in a new tab and hand the
+    // page over by message, which needs the opener link.
+    let opener_policy = if preview.runs_scripts() { "same-origin-allow-popups" } else { "same-origin" };
     (
         [
             (header::VARY, "Accept-Language"),
             (header::CACHE_CONTROL, "private, no-store"),
             (header::HeaderName::from_static("x-dns-prefetch-control"), "off"),
-            (header::HeaderName::from_static("cross-origin-opener-policy"), "same-origin"),
+            (header::HeaderName::from_static("cross-origin-opener-policy"), opener_policy),
             // Keep clipboard writes available to the share page's copy buttons only.
             (header::HeaderName::from_static("permissions-policy"),
-             "camera=(), microphone=(), geolocation=(), display-capture=(), clipboard-read=(), clipboard-write=(self), payment=(), usb=(), serial=(), hid=(), fullscreen=()"),
+             "camera=(), microphone=(), geolocation=(), display-capture=(), clipboard-read=(), clipboard-write=(self), payment=(), usb=(), serial=(), hid=(), fullscreen=(self)"),
             (header::REFERRER_POLICY, "no-referrer"),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
             (header::X_FRAME_OPTIONS, "DENY"),
-            (header::CONTENT_SECURITY_POLICY, SHARE_PAGE_CSP),
         ],
+        [(header::CONTENT_SECURITY_POLICY, share_page_csp(&preview))],
         Html(html),
     )
+}
+
+/// The admin's preview settings for the page's JSON data block. `<` is escaped
+/// so no value can close the surrounding script element.
+fn preview_config_json(preview: &crate::preview_settings::PreviewSettings) -> String {
+    preview.public_config().to_string().replace('<', "\\u003c")
 }
 
 pub(super) fn generate_short_code() -> String {
@@ -559,27 +573,51 @@ pub(super) fn generate_short_code() -> String {
 pub(super) const PUBLIC_SHARE_HTML: &str = include_str!("public_share.html");
 
 /// Interactive previews use sandboxed srcdoc frames. The share page itself
-/// cannot be framed (clickjacking the download button).
-const SHARE_PAGE_CSP: &str = "default-src 'none'; script-src 'self' 'unsafe-inline'; \
-style-src 'unsafe-inline'; connect-src 'self'; worker-src 'self'; font-src blob: data:; frame-src 'none'; img-src 'self' data: blob:; \
-base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+/// cannot be framed (clickjacking the download button). Enabled external
+/// preview services add their origins: frames for all of them, OnlyOffice's
+/// `api.js`, and the form a WOPI client is opened with.
+fn share_page_csp(preview: &crate::preview_settings::PreviewSettings) -> String {
+    let origins = if preview.enabled {
+        crate::preview_providers::provider_origins(&preview.providers)
+    } else {
+        Default::default()
+    };
+    let list = |origins: &[String]| if origins.is_empty() { "'none'".to_owned() } else { origins.join(" ") };
+    let scripts: String = origins.script.iter().map(|o| format!(" {o}")).collect();
+    format!(
+        "default-src 'none'; script-src 'self' 'unsafe-inline'{scripts}; \
+style-src 'self' 'unsafe-inline'; connect-src 'self'; worker-src 'self'; font-src blob: data:; frame-src {}; img-src 'self' data: blob:; \
+media-src 'self' blob:; base-uri 'none'; form-action {}; frame-ancestors 'none'",
+        list(&origins.frame),
+        list(&origins.form)
+    )
+}
 
 /// Public, fixed assets only. Document bytes are parsed in the recipient's browser.
 const DOCUMENT_ASSETS: &[(&str, &str, &[u8])] = &[
-    ("viewer.mjs", "text/javascript", include_bytes!("public_documents.mjs")),
+    ("viewer.mjs", "text/javascript", include_bytes!("preview/documents.mjs")),
+    ("share-viewer.js", "text/javascript", include_bytes!("preview/share_viewer.js")),
+    ("external.mjs", "text/javascript", include_bytes!("preview/external.mjs")),
     ("pdf.min.mjs", "text/javascript", include_bytes!("vendor/documents/pdf.min.mjs")),
     ("pdf.worker.min.mjs", "text/javascript", include_bytes!("vendor/documents/pdf.worker.min.mjs")),
+    ("pdf_viewer.mjs", "text/javascript", include_bytes!("vendor/documents/pdf_viewer.mjs")),
+    ("pdf_viewer.css", "text/css", include_bytes!("vendor/documents/pdf_viewer.css")),
     ("office.js", "text/javascript", include_bytes!("vendor/documents/office.js")),
-    ("cmaps.json", "application/json", include_bytes!("vendor/documents/cmaps.json")),
-    ("standard_fonts.json", "application/json", include_bytes!("vendor/documents/standard_fonts.json")),
     ("LICENSES.txt", "text/plain; charset=utf-8", include_bytes!("vendor/documents/LICENSES.txt")),
 ];
+
+/// PDF character maps (`cmap-*`) and standard fonts (`font-*`), one per file.
+const PDF_RESOURCES: &[(&str, &str, &[u8])] = include!("vendor/documents/assets.rs");
+
+fn document_assets() -> impl Iterator<Item = &'static (&'static str, &'static str, &'static [u8])> {
+    DOCUMENT_ASSETS.iter().chain(PDF_RESOURCES)
+}
 
 // Version the whole set together so relative worker and font URLs stay in sync.
 static DOCUMENT_VERSION: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
     use sha2::{Digest, Sha256};
     let mut hash = Sha256::new();
-    for &(name, mime, bytes) in DOCUMENT_ASSETS {
+    for &(name, mime, bytes) in document_assets() {
         hash.update(name);
         hash.update(mime);
         hash.update((bytes.len() as u64).to_be_bytes());
@@ -592,7 +630,7 @@ pub(super) async fn document_asset(Path((version, name)): Path<(String, String)>
     if version != *DOCUMENT_VERSION {
         return StatusCode::NOT_FOUND.into_response();
     }
-    let Some(&(_, mime, bytes)) = DOCUMENT_ASSETS.iter().find(|asset| asset.0 == name) else {
+    let Some(&(_, mime, bytes)) = document_assets().find(|asset| asset.0 == name) else {
         return StatusCode::NOT_FOUND.into_response();
     };
     ([

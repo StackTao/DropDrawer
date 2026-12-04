@@ -4,10 +4,10 @@ use std::sync::{Arc, OnceLock};
 use async_trait::async_trait;
 use dashmap::DashMap;
 use futures_util::{StreamExt, TryStreamExt};
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 use tokio_util::io::ReaderStream;
 
-use super::{ByteStream, DownloadResolution, PutResult, StorageProvider};
+use super::{ByteRange, ByteStream, DownloadResolution, PutResult, StorageProvider};
 
 struct QuotaSlot {
     /// Serializes quota check/reserve and final commit (`rename` + release)
@@ -295,6 +295,23 @@ impl StorageProvider for LocalProvider {
             content_length: Some(len),
             content_type: Some("application/octet-stream".to_string()),
         })
+    }
+
+    fn supports_ranges(&self) -> bool {
+        true
+    }
+
+    async fn resolve_share_range(
+        &self,
+        remote_key: &str,
+        range: ByteRange,
+    ) -> anyhow::Result<Option<ByteStream>> {
+        let target = self.safe_path(remote_key)?;
+        let mut file = tokio::fs::File::open(&target).await?;
+        anyhow::ensure!(file.metadata().await?.len() > range.end, "range past the end of the file");
+        file.seek(std::io::SeekFrom::Start(range.start)).await?;
+        let stream = ReaderStream::new(file.take(range.len())).map_err(anyhow::Error::from);
+        Ok(Some(Box::pin(stream)))
     }
 
     async fn object_exists(&self, remote_key: &str) -> anyhow::Result<bool> {

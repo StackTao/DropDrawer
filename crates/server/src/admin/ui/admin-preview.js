@@ -1,0 +1,281 @@
+/* DropDrawer Admin console: share-page preview settings.
+ *
+ * Loaded before admin.js, which calls DDPreviewAdmin.render() with its DOM and
+ * draft helpers. Same rendering rule as admin.js: DOM APIs only, no innerHTML.
+ */
+"use strict";
+(() => {
+  const MB = 1024 * 1024;
+  const MAX_MB = 2048;
+
+  function categoryInfo(t) {
+    return {
+      image: { title: t("图片"), desc: t("在页面内查看，支持常见位图格式。") },
+      pdf: { title: "PDF", desc: t("在浏览器里用 pdf.js 渲染，文件不会发给第三方。") },
+      office: { title: t("Office 文档"), desc: t("Word、Excel、PowerPoint 转为阅读视图，排版可能与原文件不同。") },
+      text: { title: t("文本与代码"), desc: t("纯文本、Markdown、JSON、CSV 与常见源代码。") },
+      html: { title: t("网页（HTML）"), desc: t("默认去掉脚本后静态显示。") },
+      video: { title: t("视频"), desc: t("用浏览器自带的播放器播放，可以拖动进度。只在本机设备上的文件最多预览 300 MB。") },
+      audio: { title: t("音频"), desc: t("用浏览器自带的播放器播放。浏览器不支持的编码会提示下载。") },
+    };
+  }
+
+  function parseExtensions(raw) {
+    const list = raw.split(/[\s,;]+/)
+      .map((s) => s.trim().replace(/^\.+/, "").toLowerCase())
+      .filter(Boolean);
+    return [...new Set(list)];
+  }
+
+  function extensionArea({ h, t, setDraft }, path, key, extensions) {
+    const area = h("textarea", {
+      class: "textarea", rows: 2, id: "preview-ext-" + key,
+      placeholder: t("例如 png, jpg"), "aria-label": t("扩展名"),
+    });
+    area.value = extensions.join(", ");
+    area.addEventListener("input", () => setDraft(path, parseExtensions(area.value)));
+    return area;
+  }
+
+  function sizeInput({ h, t, setDraft }, path, key, maxBytes) {
+    const input = h("input", {
+      class: "input", type: "number", min: 1, max: MAX_MB, step: 1, inputmode: "numeric",
+      id: "preview-size-" + key, "aria-label": t("大小上限"),
+      value: String(Math.round((maxBytes / MB) * 100) / 100),
+    });
+    input.addEventListener("input", () => {
+      const mb = parseFloat(input.value);
+      // The server rejects 0 with a readable message, so invalid input is passed on.
+      setDraft(path, Number.isFinite(mb) && mb > 0 ? Math.round(mb * MB) : 0);
+    });
+    return h("div", { class: "input-unit" }, input, h("span", { text: "MB" }));
+  }
+
+  function resetButton({ t, S, btn, setDraft }, index, format) {
+    const defaults = (S.draft.preview_defaults || []).find((f) => f.category === format.category);
+    if (!defaults) return null;
+    const unchanged = JSON.stringify(defaults.extensions) === JSON.stringify(format.extensions)
+      && defaults.max_bytes === format.max_bytes;
+    return btn(t("恢复默认"), {
+      size: "sm",
+      disabled: unchanged,
+      onclick: () => {
+        setDraft(`preview.builtin.${index}.extensions`, [...defaults.extensions]);
+        setDraft(`preview.builtin.${index}.max_bytes`, defaults.max_bytes, { rerender: true });
+      },
+    });
+  }
+
+  function builtinGroup(ctx, master) {
+    const { h, t, row, field, draftSwitch } = ctx;
+    const info = categoryInfo(t);
+    const rows = [];
+    ctx.S.draft.preview.builtin.forEach((format, index) => {
+      const known = info[format.category];
+      if (!known) return;
+      rows.push(row({
+        title: known.title,
+        desc: known.desc,
+        disabled: !master,
+        control: draftSwitch(`preview.builtin.${index}.enabled`, {
+          disabled: !master, rerender: true, label: known.title, id: "preview-on-" + format.category,
+        }),
+      }));
+      rows.push(h("div", { class: "row stack sub" + (!master || !format.enabled ? " disabled" : "") },
+        h("div", { class: "fields" },
+          field(t("扩展名"), extensionArea(ctx, `preview.builtin.${index}.extensions`, format.category, format.extensions)),
+          field(t("大小上限"), sizeInput(ctx, `preview.builtin.${index}.max_bytes`, format.category, format.max_bytes),
+            resetButton(ctx, index, format)))));
+    });
+    return h("div", { class: "group" }, rows);
+  }
+
+  // External services --------------------------------------------------------
+  const OFFICE = ["doc", "docx", "odt", "rtf", "xls", "xlsx", "ods", "csv", "ppt", "pptx", "odp"];
+
+  function presets(t) {
+    return [
+      { key: "kkfileview", label: "kkFileView", provider: { kind: "kkfileview", name: "kkFileView", url: "http://kkfileview:8012",
+        extensions: [...OFFICE, "wps", "et", "dps", "ofd", "dwg", "dxf", "psd", "tif", "tiff", "zip", "rar", "7z", "epub"], max_bytes: 100 * MB } },
+      { key: "onlyoffice", label: "OnlyOffice", provider: { kind: "onlyoffice", name: "OnlyOffice", url: "https://office.example.com",
+        extensions: OFFICE, max_bytes: 100 * MB } },
+      { key: "collabora", label: "Collabora Online", provider: { kind: "wopi", name: "Collabora Online", url: "https://collabora.example.com/hosting/discovery",
+        extensions: OFFICE, max_bytes: 100 * MB } },
+      { key: "oos", label: "Office Online Server", provider: { kind: "wopi", name: "Office Online Server", url: "https://oos.example.com/hosting/discovery",
+        extensions: ["doc", "docx", "xls", "xlsx", "ppt", "pptx"], max_bytes: 100 * MB } },
+      { key: "microsoft", label: t("Microsoft 在线查看器"), provider: { kind: "url_template", name: t("Microsoft 在线查看器"),
+        url: "https://view.officeapps.live.com/op/embed.aspx?src={url}", extensions: ["doc", "docx", "xls", "xlsx", "ppt", "pptx"], max_bytes: 10 * MB } },
+      { key: "template", label: t("自定义网址模板"), provider: { kind: "url_template", name: t("自定义网址模板"),
+        url: "https://viewer.example.com/?url={url}", extensions: [], max_bytes: 100 * MB } },
+    ];
+  }
+
+  function kindInfo(t, kind) {
+    return {
+      kkfileview: { label: "kkFileView", url: t("服务地址"), desc: t("开源文件预览服务，支持 Office、PDF、CAD、压缩包等上百种格式。") },
+      onlyoffice: { label: "OnlyOffice", url: t("服务地址"), desc: t("用 OnlyOffice 文档服务只读打开。配置由本服务器签名，访客无法改成编辑模式。") },
+      wopi: { label: "WOPI", url: t("discovery 地址"), desc: t("Collabora Online、Office Online Server 等支持 WOPI 的服务，只读打开，不支持锁定和保存。") },
+      url_template: { label: t("网址模板"), url: t("网址模板"), desc: t("把文件地址填进模板后打开。可用占位符：{url}、{url_base64}、{name}、{ext}、{size}。") },
+    }[kind] || { label: kind, url: t("地址"), desc: t("此版本不认识这种服务，它会被保留但不会使用。") };
+  }
+
+  function providerPath(index, key) {
+    return `preview.providers.${index}.${key}`;
+  }
+
+  function setProviders(ctx, next) {
+    ctx.setDraft("preview.providers", next, { rerender: true });
+  }
+
+  function textInput(ctx, index, key, placeholder, label) {
+    const value = ctx.S.draft.preview.providers[index][key] || "";
+    const input = ctx.h("input", { class: "input", value, placeholder, autocomplete: "off", "aria-label": label,
+      id: `preview-provider-${index}-${key}` });
+    input.addEventListener("input", () => ctx.setDraft(providerPath(index, key), input.value.trim()));
+    return input;
+  }
+
+  function secretField(ctx, index, provider) {
+    const { h, t, setDraft } = ctx;
+    const input = h("input", { class: "input", type: "password", autocomplete: "new-password", value: provider.secret || "",
+      id: `preview-provider-${index}-secret`, "aria-label": t("JWT 密钥"),
+      placeholder: provider.has_secret ? t("已保存 · 留空表示不修改") : t("OnlyOffice 未开启 JWT 时留空") });
+    input.addEventListener("input", () => setDraft(providerPath(index, "secret"), input.value));
+    return input;
+  }
+
+  function openModeSelect(ctx, index, provider) {
+    const { h, t, setDraft } = ctx;
+    const select = h("select", { class: "select", id: `preview-provider-${index}-open`, "aria-label": t("打开方式") },
+      [["embed", t("在分享页内显示")], ["new_tab", t("在新标签页打开")]]
+        .map(([value, label]) => h("option", { value, selected: (provider.open_mode || "embed") === value }, label)));
+    select.addEventListener("change", () => setDraft(providerPath(index, "open_mode"), select.value));
+    return select;
+  }
+
+  async function testProvider(ctx, index, button) {
+    const { t, api, run, toast, confirmDialog, setDraft } = ctx;
+    const provider = ctx.S.draft.preview.providers[index];
+    const result = await run(button, () => api("/api/admin/preview/test", {
+      method: "POST", body: { kind: provider.kind, url: provider.url },
+    }));
+    if (!result) return;
+    toast(result.message, result.ok ? "ok" : "err");
+    const found = result.extensions || [];
+    if (result.ok && found.length && await confirmDialog(t("使用检测到的格式？"),
+      t("服务可以只读打开 %d 种格式。要用它们替换这个服务的扩展名列表吗？").replace("%d", found.length),
+      { confirmText: t("替换") })) {
+      setDraft(providerPath(index, "extensions"), found, { rerender: true });
+    }
+  }
+
+  function providerCard(ctx, index, master) {
+    const { h, t, row, field, btn, callout, confirmDialog } = ctx;
+    const providers = ctx.S.draft.preview.providers;
+    const provider = providers[index];
+    const info = kindInfo(t, provider.kind);
+    const off = !master || !provider.enabled;
+    const move = (step) => {
+      const next = [...providers];
+      [next[index], next[index + step]] = [next[index + step], next[index]];
+      setProviders(ctx, next);
+    };
+    const remove = async () => {
+      if (await confirmDialog(t("删除预览服务？"), t("保存后，分享页不再使用「%s」。").replace("%s", provider.name || info.label),
+        { confirmText: t("删除"), danger: true })) {
+        setProviders(ctx, providers.filter((_, i) => i !== index));
+      }
+    };
+    const actions = [
+      btn(t("上移"), { size: "sm", disabled: index === 0, onclick: () => move(-1) }),
+      btn(t("下移"), { size: "sm", disabled: index === providers.length - 1, onclick: () => move(1) }),
+      btn(null, { size: "sm", iconName: "trash", title: t("删除"), onclick: remove }),
+      ctx.draftSwitch(providerPath(index, "enabled"), { disabled: !master, rerender: true,
+        label: provider.name || info.label, id: `preview-provider-${index}-enabled` }),
+    ];
+    const test = btn(t("测试连接"), { size: "sm", onclick: (e) => testProvider(ctx, index, e.currentTarget) });
+    const embedOnly = provider.kind === "onlyoffice" || provider.kind === "wopi";
+    const sendsToMicrosoft = /(^|\.)officeapps\.live\.com/.test((() => {
+      try { return new URL(provider.url.replace(/[{}]/g, "")).hostname; } catch { return ""; }
+    })());
+    return h("div", { class: "group" },
+      row({ title: provider.name || info.label, desc: info.desc, disabled: !master, control: actions,
+        badges: ctx.pill ? ctx.pill(info.label, null, false) : null }),
+      h("div", { class: "row stack sub" + (off ? " disabled" : "") },
+        sendsToMicrosoft ? callout("warn", t("文件会发送到微软的服务器，并且 DropDrawer 必须能从公网访问。")) : null,
+        h("div", { class: "fields" },
+          field(t("名称"), textInput(ctx, index, "name", info.label, t("名称"))),
+          field(info.url, textInput(ctx, index, "url", "https://", info.url), test),
+          provider.kind === "onlyoffice" ? field(t("JWT 密钥"), secretField(ctx, index, provider),
+            provider.has_secret ? ctx.pill(t("已保存"), "ok") : null) : null,
+          embedOnly ? null : field(t("打开方式"), openModeSelect(ctx, index, provider)),
+          field(t("扩展名"), extensionArea(ctx, `preview.providers.${index}.extensions`, `provider-${index}`, provider.extensions)),
+          field(t("大小上限"), sizeInput(ctx, `preview.providers.${index}.max_bytes`, `provider-${index}`, provider.max_bytes)))));
+  }
+
+  function addProvider(ctx) {
+    const { h, t, btn } = ctx;
+    const choices = presets(t);
+    const select = h("select", { class: "select", id: "preview-provider-preset", "aria-label": t("服务类型") },
+      choices.map((p) => h("option", { value: p.key }, p.label)));
+    const add = btn(t("添加服务"), { iconName: "plus", onclick: () => {
+      const preset = choices.find((p) => p.key === select.value);
+      setProviders(ctx, [...ctx.S.draft.preview.providers,
+        { id: "", enabled: true, open_mode: "embed", secret: "", ...preset.provider, extensions: [...preset.provider.extensions] }]);
+    } });
+    return ctx.row({ title: t("添加预览服务"), desc: t("先选一个预设，再改成你的服务地址。"), control: [select, add] });
+  }
+
+  function providerSection(ctx, master) {
+    const { h, t, field, callout } = ctx;
+    const providers = ctx.S.draft.preview.providers || [];
+    const origin = h("input", { class: "input", value: ctx.S.draft.preview.public_origin || "", id: "preview-public-origin",
+      placeholder: "https://drop.example.com", autocomplete: "off", "aria-label": t("DropDrawer 公网地址") });
+    origin.addEventListener("input", () => ctx.setDraft("preview.public_origin", origin.value.trim()));
+    return [
+      callout("warn", t("外部服务会下载分享的文件内容。只添加你信任的服务，并确认它能访问下面的公网地址。只有超级管理员可以修改这一部分。")),
+      h("div", { class: "group" },
+        h("div", { class: "row stack" + (master ? "" : " disabled") },
+          h("div", { class: "fields" },
+            field(t("DropDrawer 公网地址"), origin))),
+        addProvider(ctx)),
+      providers.map((_, index) => providerCard(ctx, index, master)),
+    ];
+  }
+
+  function render(ctx) {
+    const { h, t, row, draftSwitch, sectionTitle } = ctx;
+    const master = ctx.S.draft.preview.enabled;
+    const general = h("div", { class: "group" },
+      row({
+        title: t("分享页预览"),
+        desc: t("关闭后分享页不再显示「预览」按钮，访客只能下载。内置预览在访客的浏览器里解析文件，不经过第三方。"),
+        control: draftSwitch("preview.enabled", { rerender: true, label: t("分享页预览"), id: "preview-enabled" }),
+      }));
+    const previewOrigin = h("input", { class: "input", value: ctx.S.draft.preview.interactive_html.preview_origin || "",
+      id: "preview-origin", placeholder: "https://preview.example.net", autocomplete: "off", "aria-label": t("预览站点地址") });
+    previewOrigin.addEventListener("input", () => ctx.setDraft("preview.interactive_html.preview_origin", previewOrigin.value.trim()));
+    const interactive = h("div", { class: "group" },
+      row({
+        title: t("允许运行网页脚本"),
+        desc: t("访客可以在新标签页里运行分享网页的脚本（比如 three.js 演示）。网页在单独的预览站点上运行，拿不到分享页、接口和管理端，也不能联网，但仍可能伪装成登录框，只在信任分享者时开启。"),
+        disabled: !master,
+        control: draftSwitch("preview.interactive_html.enabled", {
+          disabled: !master, label: t("允许运行网页脚本"), id: "preview-interactive",
+        }),
+      }),
+      h("div", { class: "row stack" + (master ? "" : " disabled") },
+        h("div", { class: "fields" },
+          ctx.field(t("预览站点地址"), previewOrigin)),
+        h("div", { class: "row-desc" }, t("必须和管理端、分享页不同源，最好用单独的域名，把它也解析到本服务（反向代理要转发 Host）。同一主机换端口时，用环境变量 DROPDRAWER_PREVIEW_BIND 再监听一个端口。不填则网页只显示静态内容。只有超级管理员可以修改。"))));
+    return h("div", { class: "page" },
+      sectionTitle(t("总开关")), general,
+      sectionTitle(t("内置预览"), t("按类别设置扩展名和大小上限。超过上限或不在列表里的文件只提供下载。同一扩展名只能属于一个已启用的类别。")),
+      builtinGroup(ctx, master),
+      sectionTitle(t("外部预览服务"), t("按列表顺序优先于内置预览，只对有云端副本的文件生效。没有云端副本或服务不认领的文件仍用内置预览。")),
+      providerSection(ctx, master),
+      sectionTitle(t("网页预览")), interactive);
+  }
+
+  window.DDPreviewAdmin = { render };
+})();
