@@ -42,8 +42,8 @@ jobs:
           file: deploy/Dockerfile
           platforms: linux/amd64
           push: false
+          # PRs can reuse the release cache even when their cache token is read-only.
           cache-from: type=gha,scope=server-amd64
-          cache-to: type=gha,mode=max,scope=server-amd64
 
   build:
     if: github.event_name != 'pull_request'
