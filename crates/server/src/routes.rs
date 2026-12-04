@@ -150,7 +150,10 @@ pub fn build_router_with_cors(state: Arc<AppState>, allowed_origins: Option<&[St
         .route("/api/shares/{code}", delete(delete_share_link))
         // Public share landing page & unauthenticated download API
         .route("/s/{code}", get(public_share_page))
-        .route("/api/preview/docs/{name}", get(document_asset))
+        .route(
+            "/api/preview/docs/{version}/{name}",
+            get(document_asset).layer(tower_http::compression::CompressionLayer::new()),
+        )
         .route("/api/share-peer.js", get(|| async {
             ([
                 (header::CONTENT_TYPE, "text/javascript; charset=utf-8"),

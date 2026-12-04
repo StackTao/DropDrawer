@@ -3,5 +3,8 @@
     "esbuild": "0.25.12",
     "pdfjs-dist": "4.10.38",
     "reamkit": "1.37.0"
+  },
+  "devDependencies": {
+    "playwright": "1.64.1"
   }
 }

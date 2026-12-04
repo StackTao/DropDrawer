@@ -1,6 +1,6 @@
 // Only the format being viewed is loaded. No file bytes or share tickets leave
 // the browser to reach a third-party viewer.
-const assets = "/api/preview/docs/";
+const assets = new URL("./", import.meta.url).href;
 const packs = new Map();
 async function resource(pack, name) {
   if (!packs.has(pack)) {

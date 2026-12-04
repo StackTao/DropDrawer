@@ -105,6 +105,15 @@ test("denied access never triggers a second transfer", async () => {
   await assert.rejects(p.readPreview(file("x.txt")), /expired/);
 });
 
+function bootstrap(doc, window = {}) {
+  const script = doc.split('<script type="text/javascript">')[1].split("</script>")[0];
+  let markup;
+  vm.runInNewContext(script, {
+    window, addEventListener() {}, document: { write(value) { markup = value; } },
+  });
+  return markup;
+}
+
 test("interactive HTML runs only in a separate script-only sandbox with policy before content", () => {
   const { context: p } = page();
   const source = '<html lang="ja"><body><script>draw()</script></body></html>';
@@ -113,8 +122,10 @@ test("interactive HTML runs only in a separate script-only sandbox with policy b
   assert.equal(frame.referrerPolicy, "no-referrer");
   assert.equal(frame.src, undefined);
   const doc = frame.srcdoc;
-  assert.ok(doc.endsWith(source));
-  const policy = doc.slice(0, -source.length);
+  assert.equal(bootstrap(doc), source);
+  const fixed = Object.defineProperty({}, "RTCPeerConnection", { value: function () {} });
+  assert.throws(() => bootstrap(doc, fixed), /Cannot redefine/);
+  const policy = doc;
   assert.match(policy, /default-src 'none'/);
   assert.match(policy, /script-src 'unsafe-inline'/);
   for (const directive of ["connect-src", "frame-src", "worker-src", "object-src"]) {
@@ -166,7 +177,7 @@ test("the pinned Three.js module resolves locally without allowing CDN scripts",
   const policy = doc.split('content="default-src')[1].split('"')[0];
   assert.ok(policy.includes("script-src 'unsafe-inline' " + local + ";"));
   assert.ok(!policy.includes("jsdelivr"));
-  assert.ok(doc.endsWith(source));
+  assert.equal(bootstrap(doc), source);
   assert.ok(!render(source.replace("0.160.0", "0.161.0")).includes(local));
 });
 
@@ -244,7 +255,7 @@ test("browsers without import maps use the same local Three.js module", () => {
   const source = '<script type="module">import("https://unpkg.com/three@0.160.0/build/three.module.js")</script>';
   const frame = p.htmlFrame(source, "scene.html", true);
   const doc = frame.srcdoc;
-  assert.ok(doc.includes('import("https://drawer.example/api/preview/three-0.160.0.js")'));
+  assert.ok(bootstrap(doc).includes('import("https://drawer.example/api/preview/three-0.160.0.js")'));
   assert.ok(!doc.includes("unpkg.com"));
   assert.equal(frame.sandbox, "allow-scripts");
 });
@@ -279,3 +290,28 @@ test("a WebGL startup failure offers a system-browser fallback", () => {
   assert.match(get("preview-message").textContent, /WebGL/);
   assert.equal(get("preview-copy").hidden, false);
 });
+
+for (const [count, size] of [[16, 3], [3, 20 * 1024 ** 2]]) {
+  test(`limited shares retain cached files before fetching beyond ${count} entries of ${size} bytes`, async () => {
+    const items = Array.from({ length: count + 1 }, (_, i) => file(i + ".png", size));
+    const { context: p, get, saved } = page(items);
+    await p.load(null, { items, item_count: items.length, download_count: 0,
+      max_downloads: count + 1, size: size * items.length });
+    const blob = new Blob([new Uint8Array(size)]);
+    p.Image = class {};
+    let reads = 0;
+    p.readPreview = async () => { reads++; return blob; };
+    for (let i = 0; i < count; i++) {
+      await p.openPreview(i);
+      p.closePreview();
+    }
+    await p.openPreview(count);
+    assert.match(get("preview-message").textContent, /storage is full/);
+    p.closePreview();
+    await p.openPreview(0);
+    get("preview-save").onclick();
+    await p.downloadFile(0);
+    assert.deepEqual(saved, ["0.png", "0.png"]);
+    assert.equal(reads, count);
+  });
+}

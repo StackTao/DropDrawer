@@ -7,6 +7,7 @@
 <style>
   :root {
     color-scheme: dark;
+    --paper: #fff; --image-stage: #101115; --launch: #2165d6;
     --top: #1f2430; --base: #0e1015; --card: #1c1c20ed;
     --ink: #f5f5f7; --inverse: #111113; --muted: #b5b5c0;
     --line: #ffffff26; --field: #00000052; --button: #ffffff1a;
@@ -99,19 +100,20 @@
   #preview [hidden] { display: none; }
   .preview-bar { display: flex; align-items: center; gap: 8px; padding: 6px 14px;
     padding-top: max(6px, env(safe-area-inset-top)); border-bottom: 1px solid var(--line);
-    background: #17191f; color: #f6f7fa; }
+    background: var(--base); color: var(--ink); }
   .preview-bar button { width: auto; min-width: 44px; height: 44px; padding: 0 12px; gap: 7px;
     color: inherit; background: transparent; font-weight: 500; }
-  .preview-bar button:hover { background: #ffffff14; }
+  .preview-bar button:hover { background: var(--button); }
   .preview-bar svg { width: 20px; height: 20px; fill: none; stroke: currentColor;
     stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   #preview-name { flex: 1; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #preview-mode { color: #b7ceff; }
+  #preview-mode { color: var(--focus); }
+  #preview-warning { padding: 6px 12px; text-align: center; font-size: 13px; background: var(--button); }
   #preview-message { margin: auto; padding: 24px; text-align: center; overflow-wrap: anywhere; }
   #preview-message:empty, #preview-body:empty { display: none; }
   #preview-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
-  #preview-body img { display: block; width: 100%; height: 100%; object-fit: contain; background: #101115; }
-  #preview-body iframe { display: block; width: 100%; height: 100%; border: 0; background: white; }
+  #preview-body img { display: block; width: 100%; height: 100%; object-fit: contain; background: var(--image-stage); }
+  #preview-body iframe { display: block; width: 100%; height: 100%; border: 0; background: var(--paper); }
   #preview-body pre { max-width: 88ch; margin: auto; padding: clamp(18px, 4vw, 48px);
     white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.65; }
   #preview-body.document-view { display: flex; flex-direction: column; }
@@ -123,7 +125,7 @@
   .pdf-bar span { font-variant-numeric: tabular-nums; }
   @media (max-width: 360px) { .pdf-bar { gap: 3px; } .pdf-bar button { padding: 0 5px; } }
   .pdf-stage { flex: 1; overflow: auto; padding: 12px; }
-  .pdf-stage canvas { display: block; margin: auto; background: white; box-shadow: 0 2px 12px var(--shadow); }
+  .pdf-stage canvas { display: block; margin: auto; background: var(--paper); box-shadow: 0 2px 12px var(--shadow); }
   .office-note + iframe { flex: 1; min-height: 0; }
   .launch { min-height: 100%; display: grid; place-content: center; justify-items: center;
     padding: 28px 24px 8vh; text-align: center; background: radial-gradient(ellipse at top, var(--top), var(--base) 75%); }
@@ -131,7 +133,7 @@
     border: 1px solid var(--line); border-radius: 18px; padding: 15px; }
   .launch h2 { margin: 20px 0 8px; font-size: 22px; letter-spacing: -.02em; }
   .launch p { max-width: 32em; margin: 0 0 24px; font-size: 14px; line-height: 1.7; color: var(--muted); }
-  .launch button { width: auto; min-height: 44px; padding: 0 24px; background: #2165d6; color: white; }
+  .launch button { width: auto; min-height: 44px; padding: 0 24px; background: var(--launch); color: var(--paper); }
   @media (max-width: 480px) {
     .bundle-row { flex-wrap: wrap; gap: 6px; }
     .bundle-info { flex-basis: 100%; }
@@ -155,6 +157,7 @@
     <button id="preview-mode" hidden></button>
     <button id="preview-save" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span></span></button>
   </div>
+  <div id="preview-warning" role="note" hidden></div>
   <input class="manual-link" id="preview-url" readonly hidden>
   <div id="preview-message" class="preview-note" role="status"></div>
   <div id="preview-body"></div>
@@ -176,7 +179,9 @@ const T = EN ? {
   file: "File",
   copyText: "Copy text",
   preview: "Preview", loading: "Loading preview…",
-  counted: "Retrieving a file uses one download. While this page keeps a copy, you can reopen or save it. Refreshing clears the copy.",
+  counted: "Each retrieval uses one download. Reopen or save previews here without using another. When storage is full, new previews pause. Save before leaving or refreshing.",
+  warning: "Shared interactive content · Never enter passwords or passcodes",
+  cacheFull: "Preview storage is full. Your previous previews are still available. Save them before refreshing, or download this file directly. A new retrieval uses one download.",
   webTitle: "Interactive page", needsScript: "Only run files you trust. This page runs the sender’s scripts. Never enter passwords, passcodes or other private information.",
   pageNumber: "Page number", previous: "Prev", next: "Next", zoomIn: "Zoom in", zoomOut: "Zoom out", document: "Document preview",
   flow: "Reading view · Layout may differ from the original",
@@ -212,7 +217,9 @@ const T = EN ? {
   file: "文件",
   copyText: "复制文本",
   preview: "预览", loading: "正在加载预览…",
-  counted: "首次读取文件占用一次下载额度。本页缓存还在时，可重复预览和保存。刷新会清除缓存，建议先保存。",
+  counted: "每次读取文件占用一次下载额度。本页可重复预览和保存，缓存满后暂停新预览。离开或刷新前请先保存。",
+  warning: "正在运行分享者的网页，请勿输入密码或提取码",
+  cacheFull: "预览缓存已满，已预览的文件仍可保存。请先保存再刷新，或直接下载新文件。重新读取会占用下载额度。",
   webTitle: "交互式网页", needsScript: "仅运行可信文件。页面会执行发送者提供的脚本，请勿输入密码、提取码或其他隐私信息。",
   pageNumber: "页码", previous: "上一页", next: "下一页", zoomIn: "放大", zoomOut: "缩小", document: "文档预览",
   flow: "阅读模式 · 排版可能与原文件不同",
@@ -468,7 +475,11 @@ save.title = T.download;
 save.setAttribute("aria-label", T.download);
 save.querySelector("span").textContent = T.download;
 
+const warning = document.getElementById("preview-warning");
+warning.textContent = T.warning;
+
 function clearPreview() {
+  warning.hidden = true;
   clearTimeout(startupTimer);
   copyLink.hidden = true;
   document.getElementById("preview-url").hidden = true;
@@ -607,14 +618,21 @@ function htmlFrame(text, name, interactive) {
     const policy = `default-src 'none'; script-src 'unsafe-inline' ${localModule}; style-src 'unsafe-inline'; ` +
       "connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; " +
       "img-src data: blob:; media-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'";
-    const prefix = `<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="${policy}">`;
+    const prefix = `<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta http-equiv="x-dns-prefetch-control" content="off"><meta http-equiv="Content-Security-Policy" content="${policy}">`;
+    // Only feed the parser shared markup after the frame-local guards succeed.
+    // Escape markup delimiters inside the bootstrap's JavaScript string.
+    const source = JSON.stringify(text).replace(/</g, "\\u003c");
     const report = `<script type="text/javascript">
       addEventListener("DOMContentLoaded", () => parent.postMessage("preview-ready", "*"));
       addEventListener("webglcontextcreationerror", () => parent.postMessage("preview-graphics-error", "*"), true);
       addEventListener("error", () => parent.postMessage("preview-runtime-error", "*"));
       addEventListener("unhandledrejection", () => parent.postMessage("preview-runtime-error", "*"));
+      for (const key of ["RTCPeerConnection", "webkitRTCPeerConnection", "mozRTCPeerConnection", "RTCDataChannel"]) {
+        Object.defineProperty(window, key, { value: undefined, writable: false, configurable: false });
+      }
+      document.write(${source});
     <\/script>`;
-    frame.srcdoc = prefix + report + importMap + text;
+    frame.srcdoc = prefix + importMap + report;
     return frame;
   }
   // Parse in an inert template. Strip navigation before displaying the document
@@ -648,6 +666,7 @@ function showHtml(text, name, interactive = false) {
   message.textContent = "";
   if (interactive) startupTimer = setTimeout(() => previewFailure(T.startupError), 12000);
   const frame = htmlFrame(text, name, interactive);
+  warning.hidden = !interactive;
   function promptRun() {
     const launch = document.createElement("section");
     launch.className = "launch";
@@ -688,12 +707,15 @@ async function openPreview(idx) {
   buttons.forEach(b => b.disabled = true);
   try {
     if (!previews.has(item)) {
+      let bytes = item.size;
+      for (const old of previews.values()) bytes += old.size;
+      const fits = () => bytes <= 64 * 1024 * 1024 && previews.size < 16;
+      if (usage.max && !fits()) throw new Error(T.cacheFull);
       const received = await readPreview(item, pageLifetime.signal);
       if (pageLifetime.signal.aborted) return;
-      let bytes = received.size;
-      for (const old of previews.values()) bytes += old.size;
+      if (received.size !== item.size) throw new Error(T.previewError);
       for (const [key, old] of previews) {
-        if (bytes <= 64 * 1024 * 1024 && previews.size < 16) break;
+        if (fits()) break;
         previews.delete(key);
         bytes -= old.size;
       }
@@ -708,7 +730,7 @@ async function openPreview(idx) {
     message.textContent = "";
     if (type === "pdf" || type === "office") {
       message.textContent = T.loading;
-      const viewer = await import("/api/preview/docs/viewer.mjs");
+      const viewer = await import("/api/preview/docs/__DOC_VERSION__/viewer.mjs");
       if (signal.aborted) return;
       const fail = error => {
         if (!signal.aborted) message.textContent = error && error.name === "PasswordException" ? T.passwordDoc : T.previewError;

@@ -1310,8 +1310,37 @@ async fn browser_share_without_upload_and_with_single_use_cloud_fallback() {
 }
 
 #[tokio::test]
+#[ignore = "requires Playwright Chromium and WebKit (see ci.yml)"]
+async fn public_preview_browser_smoke() {
+    let (app, _, _tmp) = spawn_test_server().await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        let service = app.into_make_service_with_connect_info::<std::net::SocketAddr>();
+        axum::serve(listener, service).await.unwrap();
+    });
+    let status = tokio::process::Command::new("node")
+        .arg("../../scripts/preview-assets/smoke.mjs")
+        .arg(origin)
+        .status().await.unwrap();
+    server.abort();
+    assert!(status.success());
+}
+
+#[tokio::test]
 async fn document_preview_assets_are_embedded_and_typed() {
     let (app, _, _tmp) = spawn_test_server().await;
+    let page = app.clone().oneshot(Request::builder().uri("/s/abcdefgh")
+        .body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(page.headers()["x-dns-prefetch-control"], "off");
+    let html = axum::body::to_bytes(page.into_body(), 1024 * 1024).await.unwrap();
+    let version = std::str::from_utf8(&html).unwrap().split("/api/preview/docs/")
+        .nth(1).unwrap().split('/').next().unwrap();
+    assert_eq!(version.len(), 64);
+    let base = format!("/api/preview/docs/{version}");
+    let stale = app.clone().oneshot(Request::builder().uri("/api/preview/docs/old/viewer.mjs")
+        .body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(stale.status(), StatusCode::NOT_FOUND);
     for (name, mime) in [
         ("viewer.mjs", "text/javascript"),
         ("pdf.min.mjs", "text/javascript"),
@@ -1322,15 +1351,20 @@ async fn document_preview_assets_are_embedded_and_typed() {
         ("LICENSES.txt", "text/plain"),
     ] {
         let response = app.clone().oneshot(Request::builder()
-            .uri(format!("/api/preview/docs/{name}"))
+            .uri(format!("{base}/{name}"))
+            .header(header::ACCEPT_ENCODING, "gzip")
             .body(Body::empty()).unwrap()).await.unwrap();
         assert_eq!(response.status(), StatusCode::OK, "{name}");
+        assert_eq!(response.headers()["cache-control"], "public, max-age=31536000, immutable");
+        assert_eq!(response.headers()["content-encoding"], "gzip");
+        assert!(response.headers().get_all(header::VARY).iter().any(|value|
+            value.to_str().unwrap().to_ascii_lowercase().contains("accept-encoding")));
         assert!(response.headers()["content-type"].to_str().unwrap().starts_with(mime));
         assert_eq!(response.headers()["x-content-type-options"], "nosniff");
         assert_eq!(response.headers()["content-security-policy"], "default-src 'none'; script-src 'self'");
     }
     let response = app.oneshot(Request::builder()
-        .uri("/api/preview/docs/unknown.js")
+        .uri(format!("{base}/unknown.js"))
         .body(Body::empty()).unwrap()).await.unwrap();
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
 }

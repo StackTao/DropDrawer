@@ -526,6 +526,7 @@ pub(super) async fn public_share_page(Path(code): Path<String>) -> impl IntoResp
         .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
         .collect();
     let html = PUBLIC_SHARE_HTML
+        .replace("__DOC_VERSION__", DOCUMENT_VERSION.as_str())
         .replace("__LANG__", crate::i18n::current().html_tag())
         .replace("__TITLE__", t!("DropDrawer 外链提取", "DropDrawer shared files"))
         .replace("__BRAND__", t!("DropDrawer 外链分享", "DropDrawer share"))
@@ -536,6 +537,7 @@ pub(super) async fn public_share_page(Path(code): Path<String>) -> impl IntoResp
         [
             (header::VARY, "Accept-Language"),
             (header::CACHE_CONTROL, "private, no-store"),
+            (header::HeaderName::from_static("x-dns-prefetch-control"), "off"),
             (header::HeaderName::from_static("cross-origin-opener-policy"), "same-origin"),
             // Keep clipboard writes available to the share page's copy buttons only.
             (header::HeaderName::from_static("permissions-policy"),
@@ -563,20 +565,39 @@ style-src 'unsafe-inline'; connect-src 'self'; worker-src 'self'; font-src blob:
 base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 /// Public, fixed assets only. Document bytes are parsed in the recipient's browser.
-pub(super) async fn document_asset(Path(name): Path<String>) -> Response {
-    let (mime, bytes): (&str, &'static [u8]) = match name.as_str() {
-        "viewer.mjs" => ("text/javascript", include_bytes!("public_documents.mjs")),
-        "pdf.min.mjs" => ("text/javascript", include_bytes!("vendor/documents/pdf.min.mjs")),
-        "pdf.worker.min.mjs" => ("text/javascript", include_bytes!("vendor/documents/pdf.worker.min.mjs")),
-        "office.js" => ("text/javascript", include_bytes!("vendor/documents/office.js")),
-        "cmaps.json" => ("application/json", include_bytes!("vendor/documents/cmaps.json")),
-        "standard_fonts.json" => ("application/json", include_bytes!("vendor/documents/standard_fonts.json")),
-        "LICENSES.txt" => ("text/plain; charset=utf-8", include_bytes!("vendor/documents/LICENSES.txt")),
-        _ => return StatusCode::NOT_FOUND.into_response(),
+const DOCUMENT_ASSETS: &[(&str, &str, &[u8])] = &[
+    ("viewer.mjs", "text/javascript", include_bytes!("public_documents.mjs")),
+    ("pdf.min.mjs", "text/javascript", include_bytes!("vendor/documents/pdf.min.mjs")),
+    ("pdf.worker.min.mjs", "text/javascript", include_bytes!("vendor/documents/pdf.worker.min.mjs")),
+    ("office.js", "text/javascript", include_bytes!("vendor/documents/office.js")),
+    ("cmaps.json", "application/json", include_bytes!("vendor/documents/cmaps.json")),
+    ("standard_fonts.json", "application/json", include_bytes!("vendor/documents/standard_fonts.json")),
+    ("LICENSES.txt", "text/plain; charset=utf-8", include_bytes!("vendor/documents/LICENSES.txt")),
+];
+
+// Version the whole set together so relative worker and font URLs stay in sync.
+static DOCUMENT_VERSION: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    use sha2::{Digest, Sha256};
+    let mut hash = Sha256::new();
+    for &(name, mime, bytes) in DOCUMENT_ASSETS {
+        hash.update(name);
+        hash.update(mime);
+        hash.update((bytes.len() as u64).to_be_bytes());
+        hash.update(bytes);
+    }
+    hex::encode(hash.finalize())
+});
+
+pub(super) async fn document_asset(Path((version, name)): Path<(String, String)>) -> Response {
+    if version != *DOCUMENT_VERSION {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let Some(&(_, mime, bytes)) = DOCUMENT_ASSETS.iter().find(|asset| asset.0 == name) else {
+        return StatusCode::NOT_FOUND.into_response();
     };
     ([
         (header::CONTENT_TYPE, mime),
-        (header::CACHE_CONTROL, "public, max-age=0, must-revalidate"),
+        (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
         (header::CONTENT_SECURITY_POLICY, "default-src 'none'; script-src 'self'"),
     ], bytes).into_response()
