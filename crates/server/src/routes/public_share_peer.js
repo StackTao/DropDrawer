@@ -120,7 +120,8 @@ window.receiveLanShare = async function (base, item, passcode, progress, attempt
           received += data.byteLength;
           if (received % windowSize === 0) channel.send("ack:" + received);
           const percent = Math.floor((received / item.size) * 100);
-          if (percent !== lastProgress) {
+          // Preview idle detection needs a heartbeat even on slow sub-percent chunks.
+          if (preview || percent !== lastProgress) {
             lastProgress = percent;
             progress(percent);
           }

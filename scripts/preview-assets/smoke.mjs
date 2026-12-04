@@ -431,6 +431,87 @@ for (const engine of [chromium, webkit]) {
     assert.deepEqual(readFileSync(await (await originalText).path()), files.get("notes.md"));
     await stale.close();
 
+    // Hold the viewer script open. Unlock and download must work before it arrives.
+    const slow = await context.newPage();
+    slow.setDefaultTimeout(10000);
+    let resumeViewer;
+    const delayedViewer = new Promise(resolve => { resumeViewer = resolve; });
+    await slow.route("**/share-viewer.js", async route => {
+      await delayedViewer;
+      await route.continue();
+    });
+    let metadata = 0;
+    await slow.route("**/meta", route => {
+      metadata++;
+      const locked = route.request().headers()["x-share-passcode"] !== "1234";
+      return route.fulfill({ json: { locked, items: locked ? [] : items, item_count: items.length,
+        name: "Slow", size: 100, max_downloads: 1, download_count: 0 } });
+    });
+    await slow.route("**/ticket", route => route.fulfill({ json: { ticket: "test" } }));
+    await slow.goto(origin + "/s/abcdefgh", { waitUntil: "domcontentloaded" });
+    await slow.locator("#pw").fill("1234");
+    await slow.locator("#pw").press("Enter");
+    const earlyDownload = slow.waitForEvent("download");
+    await slow.locator("#download-0").click();
+    assert.equal((await earlyDownload).suggestedFilename(), items[0].name);
+    await slow.evaluate(() => { window.originalButton = document.getElementById("download-0"); });
+    resumeViewer();
+    await slow.getByLabel("预览 notes.md").waitFor();
+    assert.equal(metadata, 2);
+    assert.ok(await slow.evaluate(() => window.originalButton === document.getElementById("download-0")));
+    await slow.close();
+
+    // Stop a background read from the list. Retrying must use the same grant.
+    const background = await context.newPage();
+    background.setDefaultTimeout(10000);
+    let resumeRead;
+    const delayedRead = new Promise(resolve => { resumeRead = resolve; });
+    const reads = [];
+    await background.route("**/preview/notes.md?*", async route => {
+      if (route.request().method() === "HEAD") return route.fallback();
+      reads.push(route.request().url());
+      if (reads.length > 1) return route.fallback();
+      await delayedRead;
+      await route.abort().catch(() => {});
+    });
+    await background.goto(origin + "/s/abcdefgh");
+    const issuedBefore = grants;
+    const reading = background.waitForRequest("**/preview/notes.md?*");
+    await background.getByLabel("预览 notes.md").click();
+    await reading;
+    await background.locator("#preview-close").click();
+    await background.getByRole("button", { name: "停止传输" }).click();
+    resumeRead();
+    await background.getByRole("button", { name: "重试预览" }).click();
+    await background.frameLocator("#preview-body iframe").getByRole("heading", { name: "发布说明" }).waitFor();
+    assert.equal(grants, issuedBefore + 1);
+    assert.equal(reads.length, 2);
+    assert.equal(reads[0], reads[1]);
+    await background.close();
+
+    // A delayed renderer must not trap an already cached one-use original.
+    const rendering = await context.newPage();
+    rendering.setDefaultTimeout(10000);
+    let resumeModule;
+    const delayedModule = new Promise(resolve => { resumeModule = resolve; });
+    await rendering.route("**/text.mjs", async route => {
+      await delayedModule;
+      await route.continue().catch(() => {});
+    });
+    await rendering.goto(origin + "/s/abcdefgh");
+    const importing = rendering.waitForRequest("**/text.mjs");
+    await rendering.getByLabel("预览 notes.md").click();
+    await importing;
+    await rendering.locator("#preview-close").click();
+    try {
+      const cached = rendering.waitForEvent("download");
+      await rendering.locator("#download-" + items.findIndex(item => item.name === "notes.md")).click();
+      assert.deepEqual(readFileSync(await (await cached).path()), files.get("notes.md"));
+    } finally {
+      resumeModule();
+      await rendering.close();
+    }
+
     const degraded = await context.newPage();
     await degraded.route("**/share-viewer.js", route => route.abort());
     await degraded.goto(origin + "/s/abcdefgh");

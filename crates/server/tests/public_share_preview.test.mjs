@@ -44,8 +44,8 @@ function page(items = [], userAgent = "", config = defaultConfig) {
     remove() {},
     showModal() { this.open = true; },
     setAttribute(key, value) { this[key] = value; },
-    append() {},
-    replaceChildren(child) { this.child = child; },
+    append(...nodes) { this.children = [...(this.children || []), ...nodes]; },
+    replaceChildren(...nodes) { this.children = nodes; this.child = nodes[0]; },
     click() { saved.push(this.download); },
   });
   const document = {
@@ -783,4 +783,68 @@ test("large archives check actual range support before reading any bytes", async
   assert.deepEqual(requests, ["POST", "HEAD"]);
   assert.match(get("preview-message").textContent, /full transfer/);
   assert.equal(get("preview-save").disabled, false);
+});
+
+test("a background read times out only after idle time and late data cannot replace the retry", async () => {
+  const items = [file("once.txt")];
+  const { context: p, get } = page(items, "Mobile MicroMessenger/8.0");
+  const timers = new Map();
+  let serial = 0;
+  p.setTimeout = (fn, ms) => { timers.set(++serial, { fn, ms }); return serial; };
+  p.clearTimeout = id => timers.delete(id);
+  const idle = () => [...timers.values()].filter(t => t.ms === 60000);
+  const normal = p.fetch;
+  const reads = [];
+  let stream, firstSignal;
+  p.fetch = async (url, options) => {
+    if (url.endsWith("/preview-grant") || options.method === "HEAD") return normal(url, options);
+    reads.push(url);
+    if (reads.length > 1) return new Response("new");
+    firstSignal = options.signal;
+    return new Response(new ReadableStream({ start(controller) { stream = controller; } }));
+  };
+  await p.load(null, { items, max_downloads: 1, download_count: 0, size: 3 });
+  const first = p.openPreview(0);
+  await settle();
+  p.closePreview();
+  const before = idle()[0];
+  stream.enqueue(new Uint8Array([97]));
+  await settle();
+  assert.equal(idle().length, 1);
+  assert.notEqual(idle()[0], before);
+  assert.match(get("status-0").child.textContent, /33%/);
+  idle()[0].fn();
+  await first;
+  assert.ok(firstSignal.aborted);
+  assert.equal(get("download-0").disabled, false);
+  assert.match(get("status-0").textContent, /60 seconds/);
+  await get("status-0").children.at(-1).onclick();
+  assert.equal(reads.length, 2);
+  assert.equal(reads[0], reads[1]);
+  stream.enqueue(new Uint8Array([98, 99]));
+  await settle();
+  assert.equal(get("preview-body").child.textContent, "new");
+  assert.equal(await vm.runInContext('previews.get("once.txt").text()', p), "new");
+  assert.equal(idle().length, 0);
+});
+
+test("stopping a pending grant after closing releases the request even if fetch ignores abort", async () => {
+  const items = [file("once.txt")];
+  const { context: p, get } = page(items);
+  const normal = p.fetch;
+  let release;
+  p.fetch = () => new Promise(resolve => { release = resolve; });
+  await p.load(null, { items, max_downloads: 1, download_count: 0, size: 3 });
+  const opening = p.openPreview(0);
+  p.closePreview();
+  get("status-0").children[1].onclick();
+  await opening;
+  assert.equal(get("download-0").disabled, false);
+  p.fetch = normal;
+  p.window.receiveLanShare = async () => new Blob(["abc"]);
+  await p.openPreview(0);
+  release(Response.json({ grant: "late", expires_in: 7200 }));
+  await settle();
+  assert.equal(vm.runInContext('grants.get("once.txt").grant', p), "test-1");
+  assert.equal(get("preview-body").child.textContent, "abc");
 });

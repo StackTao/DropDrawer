@@ -63,6 +63,7 @@
   button:hover, a.btn:hover, button.mini-btn:hover { opacity: 0.88; }
   button:disabled { opacity: .55; cursor: wait; }
   .download-status { color: var(--muted); font-size: 12px; margin-top: 6px; }
+  .download-status .mini-btn { margin: 4px 0 0 6px; }
   .download-status:empty { display: none; }
   pre.text-box {
     background: var(--field); border: 1px solid var(--line);
@@ -245,9 +246,8 @@
   <div id="preview-message" class="preview-note" role="status"></div>
   <div id="preview-body"></div>
 </dialog>
-<script src="/api/share-peer.js?v=4"></script>
+<script async src="/api/share-peer.js?v=5"></script>
 <script type="application/json" id="preview-config">__PREVIEW_CONFIG__</script>
-<script src="/api/preview/docs/__DOC_VERSION__/share-viewer.js"></script>
 <script>
 const code = "__SHARE_CODE__";
 const EN = document.documentElement.lang === "en";
@@ -307,7 +307,10 @@ const T = EN ? {
   updatedViewer: "The viewer was updated. Save the original here before refreshing.",
   builtin: "Use built-in viewer",
   cancelRead: "Stop transfer",
-  stopped: "Transfer stopped. Retry here with the same authorization before it expires.",
+  stopped: "Transfer stopped. You can retry on this page.",
+  stalled: "No progress for 60 seconds. Retry here or save the original.",
+  retryRead: "Retry preview",
+  viewerLoading: "Loading preview tools. Download is available.",
   expiring: "Less than five minutes left. Save now.",
   ended: "Preview authorization expired. A new read may count again.",
   previewError: "Cannot display this file. Try downloading the original.",
@@ -377,7 +380,10 @@ const T = EN ? {
   updatedViewer: "预览组件已更新，请先在本页保存原文件，再刷新。",
   builtin: "内置预览",
   cancelRead: "停止传输",
-  stopped: "已停止传输。授权到期前可在本页重试。",
+  stopped: "已停止传输，可在本页重试。",
+  stalled: "传输已超过 60 秒没有进展，请在本页重试或保存原件。",
+  retryRead: "重试预览",
+  viewerLoading: "正在加载预览组件，可先下载原件。",
   expiring: "授权不足五分钟，请尽快保存。",
   ended: "预览授权已到期，重新读取可能再次计次。",
   previewError: "无法显示此文件，请尝试下载原文件。",
@@ -445,11 +451,11 @@ function fetchMeta(passcode) {
 }
 
 // Exchanges the passcode for a short-lived ticket, so it never appears in a URL.
-async function shareTicket() {
+async function shareTicket(signal) {
   const resp = await fetch(shareApi + "/ticket", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ passcode: currentPasscode }),
+    body: JSON.stringify({ passcode: currentPasscode }), signal,
   });
   if (!resp.ok) throw new Error((await resp.text()) || resp.statusText);
   return (await resp.json()).ticket;
@@ -464,7 +470,8 @@ async function buildDlUrl(itemId, session) {
 }
 
 // Grants and pending requests belong to this page only. The first data read counts.
-const viewerAvailable = typeof setupNavigation === "function" && typeof AbortController === "function";
+let viewerAvailable = typeof setupNavigation === "function" && typeof AbortController === "function";
+let viewerNotice = typeof AbortController === "function" ? T.viewerLoading : T.unavailableViewer;
 const grants = new Map();
 function liveGrant(item) {
   const grant = grants.get(item.id);
@@ -473,7 +480,8 @@ function liveGrant(item) {
 const pendingGrants = new Map();
 function previewGrant(item, signal) {
   if (pendingGrants.has(item.id)) return pendingGrants.get(item.id);
-  const pending = requestGrant(item, signal).finally(() => pendingGrants.delete(item.id));
+  const pending = withIdleLimit(signal, request => requestGrant(item, request))
+    .finally(() => pendingGrants.delete(item.id));
   pendingGrants.set(item.id, pending);
   return pending;
 }
@@ -482,7 +490,8 @@ async function requestGrant(item, signal) {
   if (live) return live;
   if (grants.has(item.id) && !window.confirm(T.expiredGrant)) throw new Error(T.expiredGrant);
   const request = { item_id: item.id };
-  if (currentPasscode) request.ticket = await shareTicket();
+  if (currentPasscode) request.ticket = await shareTicket(signal);
+  if (signal.aborted) throw new Error(T.stopped);
   const started = Date.now();
   const resp = await fetch(shareApi + "/preview-grant", {
     method: "POST",
@@ -520,7 +529,7 @@ function cloudLink(item, url) {
 }
 async function load(errMsg, preloaded) {
   const el = document.getElementById("app");
-  if (code === "preview-check") return viewerAvailable ? checkPreviewSite(el) : (el.textContent = T.unavailableViewer);
+  if (code === "preview-check") return viewerAvailable ? checkPreviewSite(el) : (el.textContent = viewerNotice);
   // Opening a text share with a download limit counts as a download, so the
   // response of a successful unlock is rendered as is instead of fetched again.
   let d = preloaded;
@@ -563,8 +572,9 @@ async function load(errMsg, preloaded) {
   }
 
   window._bundleItems = items;
-  const notice = !viewerAvailable ? `<p class="preview-note">${T.unavailableViewer}</p>` : d.max_downloads && items.some(previewType)
-    ? `<p class="preview-note">${T.counted}</p>` : "";
+  const hint = viewerAvailable ? (d.max_downloads && items.some(previewType) ? T.counted : "") : viewerNotice;
+  const notice = items.some(item => item.kind === "file")
+    ? `<p id="viewer-notice" class="preview-note" ${hint ? "" : "hidden"}>${hint}</p>` : "";
   if (items.length > 1) {
     const fileItems = items.filter(it => it.kind === "file");
     const rowsHtml = items.map((it, idx) => {
@@ -670,7 +680,7 @@ let usage, objectUrl, active;
 let currentIndex = null;
 // Closing a viewer must not discard an in-flight last download. Keep the
 // transfer alive until it reaches the page cache, or the page itself is left.
-const pageLifetime = viewerAvailable ? new AbortController() : null;
+const pageLifetime = typeof AbortController === "function" ? new AbortController() : null;
 function isOpen() { return dialog.hasAttribute("open"); }
 function closePreview() {
   if (typeof dialog.close === "function") dialog.close();
@@ -711,7 +721,40 @@ window.addEventListener("pagehide", () => { if (pageLifetime) pageLifetime.abort
 window.addEventListener("pageshow", event => {
   if (event.persisted) location.reload();
 });
+// Upgrade only the preview controls. Re-fetching metadata can spend a text
+// share, and rebuilding the page would clear typed passcodes or download state.
+function loadViewer() {
+  const script = document.createElement("script");
+  function updateNotice(text) {
+    viewerNotice = text;
+    const note = document.getElementById("viewer-notice");
+    if (note) {
+      note.textContent = text;
+      note.hidden = !text;
+    }
+    if (code === "preview-check") document.getElementById("app").textContent = text;
+  }
+  const timer = setTimeout(() => updateNotice(T.unavailableViewer), 15000);
+  script.onerror = () => { clearTimeout(timer); updateNotice(T.unavailableViewer); };
+  script.onload = () => {
+    clearTimeout(timer);
+    if (typeof setupNavigation !== "function") return updateNotice(T.unavailableViewer);
+    setupNavigation();
+    viewerAvailable = true;
+    if (code === "preview-check") return checkPreviewSite(document.getElementById("app"));
+    const items = window._bundleItems || [];
+    updateNotice(usage && usage.max && items.some(previewType) ? T.counted : "");
+    items.forEach((item, idx) => {
+      const download = document.getElementById("download-" + idx);
+      if (download) download.insertAdjacentHTML("beforebegin",
+        previewButton(item, idx, items.length > 1 ? "mini-btn" : "preview-single"));
+    });
+  };
+  script.src = "/api/preview/docs/__DOC_VERSION__/share-viewer.js";
+  document.head.append(script);
+}
 if (viewerAvailable) setupNavigation();
+else if (pageLifetime) loadViewer();
 
 function savePreview(item, blob) {
   // Never expose uploaded HTML as a same-origin navigable HTML blob.
@@ -725,23 +768,27 @@ function savePreview(item, blob) {
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
-async function readPreview(item, signal, url) {
+async function readPreview(item, signal, url, progress = text => { message.textContent = text; }) {
   if (!embedded || !item.cloud_ready) {
     try {
       return await window.receiveLanShare(shareApi, item, currentPasscode,
-        n => { if (!signal.aborted) message.textContent = T.transferring(n); },
+        n => { if (!signal.aborted) progress(T.transferring(n)); },
         {}, true, signal, grants.get(item.id).grant);
     } catch (error) {
       if (signal.aborted || error.accessDenied) throw error;
       if (!item.cloud_ready) throw new Error(T.waiting);
     }
   }
-  message.textContent = T.cloud;
-  return readCloudBlob(item, url, signal);
+  progress(T.cloud);
+  return readCloudBlob(item, url, signal, progress);
 }
 
-async function readCloudBlob(item, url, signal) {
+async function readCloudBlob(item, url, signal, progress) {
   const response = await fetch(url, { signal, cache: "no-store" });
+  if (signal.aborted) {
+    if (response.body && response.body.cancel) response.body.cancel().catch(() => {});
+    throw new Error(T.stopped);
+  }
   if (!response.ok) throw new Error(await response.text());
   if (!response.body || !response.body.getReader) {
     const blob = await response.blob();
@@ -753,6 +800,10 @@ async function readCloudBlob(item, url, signal) {
   let size = 0;
   while (true) {
     const { done, value } = await reader.read();
+    if (signal.aborted) {
+      reader.cancel().catch(() => {});
+      throw new Error(T.stopped);
+    }
     if (done) break;
     size += value.byteLength;
     if (size > item.size) {
@@ -760,7 +811,7 @@ async function readCloudBlob(item, url, signal) {
       throw new Error(T.previewError);
     }
     chunks.push(value);
-    if (item.size) message.textContent = T.cloud + " · " + Math.floor(size * 100 / item.size) + "%";
+    if (item.size) progress(T.cloud + " · " + Math.floor(size * 100 / item.size) + "%");
   }
   if (size !== item.size) throw new Error(T.previewError);
   return new Blob(chunks);
@@ -788,6 +839,68 @@ async function checkViewerVersion(signal) {
       { method: "HEAD", cache: "no-store", signal });
     if (!signal.aborted && response.status === 404) message.textContent = T.updatedViewer;
   } catch { /* Keep the original error when offline. */ }
+}
+
+// Some embedded browsers do not settle a pending read promptly on abort.
+// Release the controls independently, and ignore any late progress or bytes.
+async function withIdleLimit(parent, run) {
+  const controller = new AbortController();
+  let timer, rejectStop;
+  const stopped = new Promise((_, reject) => { rejectStop = reject; });
+  function stop(reason = T.stopped) {
+    if (controller.signal.aborted) return;
+    rejectStop(new Error(reason));
+    controller.abort();
+  }
+  const cancel = () => stop();
+  function reset() {
+    clearTimeout(timer);
+    timer = setTimeout(() => stop(T.stalled), 60000);
+  }
+  if (parent.aborted) throw new Error(T.stopped);
+  parent.addEventListener("abort", cancel, { once: true });
+  reset();
+  try {
+    return await Promise.race([run(controller.signal, reset, cancel), stopped]);
+  } finally {
+    clearTimeout(timer);
+    parent.removeEventListener("abort", cancel);
+  }
+}
+
+async function receivePreview(idx, item, viewerSignal) {
+  const status = document.getElementById("status-" + idx);
+  const label = document.createElement("span");
+  const stop = document.createElement("button");
+  stop.className = "mini-btn";
+  stop.textContent = T.cancelRead;
+  status.replaceChildren(label, stop);
+  try {
+    return await withIdleLimit(pageLifetime.signal, async (signal, reset, cancel) => {
+      stop.onclick = mode.onclick = cancel;
+      mode.hidden = false;
+      mode.textContent = T.cancelRead;
+      const progress = text => {
+        if (signal.aborted) return;
+        reset();
+        if (label.textContent === text) return;
+        label.textContent = text;
+        if (!viewerSignal.aborted) message.textContent = text;
+      };
+      progress(T.loading);
+      const url = await previewGrant(item, signal);
+      if (signal.aborted) throw new Error(T.stopped);
+      reset();
+      const blob = await readPreview(item, signal, url, progress);
+      if (blob.size !== item.size) throw new Error(T.previewError);
+      return blob;
+    });
+  } finally {
+    status.replaceChildren();
+    if (!viewerSignal.aborted) { mode.hidden = true; mode.onclick = null; }
+    const url = liveGrant(item);
+    if (url && !pageLifetime.signal.aborted) refreshUsage(url);
+  }
 }
 
 async function openPreview(idx, external = false) {
@@ -819,21 +932,26 @@ async function openPreview(idx, external = false) {
   const buttons = [...document.querySelectorAll("[data-preview]"), download, ...navigation.filter(b => !b.disabled)];
   if (all) buttons.push(all);
   buttons.forEach(b => b.disabled = true);
+  // Once the original is available, a stalled renderer must not keep the list
+  // locked after closing. A late completion must not unlock a newer operation.
+  function releaseButtons() {
+    buttons.splice(0).forEach(b => b.disabled = false);
+  }
   const media = type === "video" || type === "audio";
   // Ranged reads of the cloud copy: no waiting for the whole file, and seeking
   // works. External services read the same grant URL from their servers.
   const ranged = type === "external"
     || ((media || type === "pdf" || type === "archive") && item.cloud_ready && !previews.has(item.id));
   let url = null;
-  let stopped = false;
+  let receiving = false;
   try {
     if (media && !mediaPlayable(type, item.name)) throw new Error(T.mediaUnsupported);
     if (ranged) {
       message.textContent = T.loading;
-      url = await previewGrant(item, pageLifetime.signal);
+      url = await previewGrant(item, signal);
       if (signal.aborted) return;
       if ((type === "archive" && item.size > LAN_ARCHIVE_LIMIT) || (media && item.size > LAN_MEDIA_LIMIT)) {
-        const head = await fetch(url, { method: "HEAD", signal, cache: "no-store" });
+        const head = await withIdleLimit(signal, request => fetch(url, { method: "HEAD", signal: request, cache: "no-store" }));
         if (!head.ok) throw new Error(T.previewError);
         if (head.headers.get("accept-ranges") === "none") throw new Error(T.wholeTooLarge);
       }
@@ -843,26 +961,11 @@ async function openPreview(idx, external = false) {
       const fits = () => bytes <= 64 * 1024 * 1024 && previews.size < 16;
       if (usage.max && item.size > 64 * 1024 * 1024) throw new Error(T.tooLarge);
       if (usage.max && !fits()) throw new Error(T.cacheFull);
-      url = await previewGrant(item, pageLifetime.signal);
-      if (signal.aborted) return;
-      // Closing preserves the last transfer. Explicit cancellation is safe because
-      // the next attempt reuses the grant even if the first bytes already arrived.
-      const transfer = new AbortController();
-      const stop = () => transfer.abort();
-      pageLifetime.signal.addEventListener("abort", stop, { once: true });
-      mode.hidden = false;
-      mode.textContent = T.cancelRead;
-      mode.onclick = () => { stopped = true; stop(); };
-      let received;
-      try {
-        received = await readPreview(item, transfer.signal, url);
-      } finally {
-        pageLifetime.signal.removeEventListener("abort", stop);
-        if (!signal.aborted) { mode.hidden = true; mode.onclick = null; }
-        if (!pageLifetime.signal.aborted) refreshUsage(url);
-      }
+      // Closing the dialog keeps this transfer and its cancellation button on the page.
+      receiving = true;
+      const received = await receivePreview(idx, item, signal);
+      receiving = false;
       if (pageLifetime.signal.aborted) return;
-      if (received.size !== item.size) throw new Error(T.previewError);
       for (const [key, old] of previews) {
         if (fits()) break;
         previews.delete(key);
@@ -871,6 +974,7 @@ async function openPreview(idx, external = false) {
       previews.set(item.id, received);
     }
     if (signal.aborted || !isOpen()) return;
+    signal.addEventListener("abort", releaseButtons, { once: true });
     if (ranged) showExpiry(item);
     const blob = ranged ? null : previews.get(item.id);
     document.getElementById("status-" + idx).textContent = "";
@@ -971,16 +1075,31 @@ async function openPreview(idx, external = false) {
       }
     }
   } catch (error) {
+    if (receiving && !pageLifetime.signal.aborted) {
+      const status = document.getElementById("status-" + idx);
+      status.textContent = error.message || T.previewError;
+      const retry = document.createElement("button");
+      retry.className = "mini-btn";
+      retry.textContent = T.retryRead;
+      retry.onclick = () => openPreview(idx);
+      status.append(retry);
+      if (!signal.aborted) {
+        mode.hidden = false;
+        mode.textContent = T.retryRead;
+        mode.onclick = retry.onclick;
+      }
+    }
     if (signal.aborted) return;
-    message.textContent = stopped ? T.stopped : error.name === "PasswordException" ? T.passwordDoc :
+    message.textContent = error.name === "PasswordException" ? T.passwordDoc :
       save.disabled ? error.message || T.previewError : T.previewError;
     if (!save.disabled) checkViewerVersion(signal);
     save.onclick = () => downloadFile(idx, true);
     save.disabled = false;
     if (liveGrant(item) && !previews.has(item.id)) showExpiry(item);
-    document.getElementById("status-" + idx).textContent = message.textContent;
+    if (!receiving) document.getElementById("status-" + idx).textContent = message.textContent;
   } finally {
-    buttons.forEach(b => b.disabled = false);
+    signal.removeEventListener("abort", releaseButtons);
+    releaseButtons();
   }
 }
 
