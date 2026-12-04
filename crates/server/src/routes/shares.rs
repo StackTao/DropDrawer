@@ -534,6 +534,11 @@ pub(super) async fn public_share_page(Path(code): Path<String>) -> impl IntoResp
     (
         [
             (header::VARY, "Accept-Language"),
+            (header::CACHE_CONTROL, "private, no-store"),
+            (header::HeaderName::from_static("cross-origin-opener-policy"), "same-origin"),
+            // Keep clipboard writes available to the share page's copy buttons only.
+            (header::HeaderName::from_static("permissions-policy"),
+             "camera=(), microphone=(), geolocation=(), display-capture=(), clipboard-read=(), clipboard-write=(self), payment=(), usb=(), serial=(), hid=(), fullscreen=()"),
             (header::REFERRER_POLICY, "no-referrer"),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
             (header::X_FRAME_OPTIONS, "DENY"),

@@ -11,6 +11,8 @@ function page(items = []) {
   const elements = new Map();
   const saved = [];
   const element = () => ({
+    sandbox: "",
+    close() { this.open = false; },
     querySelector: () => ({}),
     showModal() { this.open = true; },
     setAttribute(key, value) { this[key] = value; },
@@ -28,7 +30,7 @@ function page(items = []) {
     },
   };
   const context = vm.createContext({
-    document, window: { _bundleItems: items }, location: { search: "" },
+    document, window: { _bundleItems: items, addEventListener(name, fn) { this[name] = fn; } }, location: { search: "" },
     URLSearchParams, Blob, setTimeout: fn => fn(),
     URL: { createObjectURL: () => "blob:test", revokeObjectURL() {} },
   });
@@ -112,6 +114,10 @@ test("interactive HTML runs only in a separate script-only sandbox with policy b
   const policy = doc.slice(0, -source.length);
   assert.match(policy, /default-src 'none'/);
   assert.match(policy, /script-src 'unsafe-inline'/);
+  for (const directive of ["connect-src", "frame-src", "worker-src", "object-src"]) {
+    assert.ok(policy.includes(directive + " 'none'"));
+  }
+  assert.match(frame.allow, /clipboard-write 'none'/);
   assert.match(policy, /form-action 'none'/);
 });
 
@@ -123,6 +129,23 @@ test("a script-only document starts with an explicit action instead of an empty 
       querySelectorAll: () => [],
       childNodes: [{ nodeType: 3, textContent: "\n" }],
     },
-  } : { setAttribute(key, value) { this[key] = value; } };
+  } : { sandbox: "", setAttribute(key, value) { this[key] = value; } };
   assert.equal(p.htmlFrame("<script>draw()</script>", "index.html", false), null);
+});
+
+test("HTML preview requires browser sandbox support", () => {
+  const { context: p } = page();
+  p.document.createElement = () => ({});
+  assert.throws(() => p.htmlFrame("example", "index.html", true), /Cannot display/);
+});
+
+test("leaving the share removes the running frame and its controls", () => {
+  const { context: p, get } = page();
+  get("preview").showModal();
+  get("preview-body").replaceChildren(p.htmlFrame("example", "index.html", true));
+  get("preview-mode").onclick = () => {};
+  p.window.pagehide();
+  assert.equal(get("preview").open, false);
+  assert.equal(get("preview-body").child, undefined);
+  assert.equal(get("preview-mode").onclick, null);
 });

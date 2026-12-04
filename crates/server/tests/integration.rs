@@ -1419,6 +1419,13 @@ async fn test_public_share_link_passcode_limit_and_revoke() {
         .await
         .unwrap();
     assert_eq!(html_resp.status(), StatusCode::OK);
+    let headers = html_resp.headers();
+    assert_eq!(headers["cache-control"], "private, no-store");
+    assert_eq!(headers["cross-origin-opener-policy"], "same-origin");
+    assert_eq!(headers["referrer-policy"], "no-referrer");
+    let permissions = headers["permissions-policy"].to_str().unwrap();
+    assert!(permissions.contains("camera=()"));
+    assert!(permissions.contains("clipboard-write=(self)"));
     let html = String::from_utf8(
         axum::body::to_bytes(html_resp.into_body(), 1024 * 1024)
             .await
