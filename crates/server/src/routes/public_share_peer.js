@@ -1,5 +1,5 @@
 // Download data comes directly from the sender's WebRTC data channel.
-window.receiveLanShare = async function (base, item, passcode, progress, attempt) {
+window.receiveLanShare = async function (base, item, passcode, progress, attempt, preview = false) {
   if (!window.RTCPeerConnection) throw new Error("WebRTC is unavailable");
   const peer = new RTCPeerConnection({ iceServers: [] });
   let disk;
@@ -115,6 +115,12 @@ window.receiveLanShare = async function (base, item, passcode, progress, attempt
       progress(0);
       channel.send("start:" + grant.start_token);
     });
+    // Previews are below the disk spooling threshold. Keep the receipt alive
+    // just as for a regular download, but let the page display the bytes.
+    if (preview) {
+      saved = true;
+      return blob;
+    }
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;

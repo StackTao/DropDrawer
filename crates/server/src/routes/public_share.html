@@ -84,6 +84,24 @@
   }
   .bundle-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
   .err { color: var(--error); font-size: 12.5px; margin-top: 8px; }
+  .preview-single { margin-bottom: 10px; background: var(--button); color: var(--ink); }
+  .preview-note { font-size: 12px; line-height: 1.5; color: var(--muted); margin: 0 0 12px; }
+  dialog { width: min(1000px, 96vw); max-width: 96vw; padding: 16px; border: 1px solid var(--line);
+    border-radius: 16px; background: var(--base); color: var(--ink); }
+  dialog::backdrop { background: #0009; }
+  .preview-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+  #preview-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #preview-body { overflow: auto; max-height: 68vh; }
+  #preview-body img { display: block; margin: auto; max-width: 100%; max-height: 66vh; object-fit: contain; }
+  #preview-body iframe { display: block; width: 100%; height: 66vh; border: 0; background: white; }
+  #preview-body pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
+  @media (max-width: 480px) {
+    .bundle-row { flex-wrap: wrap; gap: 6px; }
+    .bundle-info { flex-basis: 100%; }
+    button.mini-btn { min-height: 40px; }
+    .preview-bar { flex-wrap: wrap; }
+    #preview-name { flex-basis: 100%; }
+  }
 </style>
 </head>
 <body>
@@ -91,7 +109,16 @@
   <div class="brand"><img class="logo" src="/admin/assets/logo.svg" alt="" /><span>__BRAND__</span></div>
   <div id="app">__LOADING__</div>
 </div>
-<script src="/api/share-peer.js"></script>
+<dialog id="preview" aria-labelledby="preview-name">
+  <div class="preview-bar">
+    <strong id="preview-name"></strong>
+    <button class="mini-btn" id="preview-save" disabled></button>
+    <button class="mini-btn" id="preview-close" autofocus></button>
+  </div>
+  <div id="preview-message" class="preview-note" role="status"></div>
+  <div id="preview-body"></div>
+</dialog>
+<script src="/api/share-peer.js?v=2"></script>
 <script>
 const code = "__SHARE_CODE__";
 const EN = document.documentElement.lang === "en";
@@ -107,6 +134,10 @@ const T = EN ? {
   textSnippet: "Text",
   file: "File",
   copyText: "Copy text",
+  preview: "Preview", close: "Close", loading: "Loading preview…",
+  counted: "Opening a new preview counts as one download. Save from the preview to avoid using another.",
+  staticHtml: "Static preview. Scripts, links and external resources are disabled.",
+  previewError: "Cannot display this file. Try downloading the original.",
   download: "Download",
   downloadAll: n => `Download all (${n} file${n === 1 ? "" : "s"})`,
   copyAllText: "Copy all text",
@@ -129,6 +160,10 @@ const T = EN ? {
   textSnippet: "文本片段",
   file: "文件",
   copyText: "复制文本",
+  preview: "预览", close: "关闭", loading: "正在加载预览…",
+  counted: "每次重新读取文件预览会占用一次下载额度。在预览中保存不重复计次。",
+  staticHtml: "静态预览，脚本、链接和外部资源已停用。",
+  previewError: "无法显示此文件，请尝试下载原文件。",
   download: "下载",
   downloadAll: n => `全部下载 (${n} 个文件)`,
   copyAllText: "复制全部文本",
@@ -194,7 +229,8 @@ async function load(errMsg, preloaded) {
   }
   const items = Array.isArray(d.items) ? d.items : [];
   const countInfo = d.item_count > 1 ? T.count(d.item_count) : "";
-  const limitInfo = T.downloads(d.download_count, d.max_downloads);
+  const limitInfo = `<span id="usage">${T.downloads(d.download_count, d.max_downloads)}</span>`;
+  usage = { count: d.download_count, max: d.max_downloads };
   const expInfo = d.expires_at ? T.expires(new Date(d.expires_at).toLocaleString(LOCALE, { dateStyle: "medium", timeStyle: "short" })) : "";
 
   if (d.locked) {
@@ -212,6 +248,8 @@ async function load(errMsg, preloaded) {
   }
 
   window._bundleItems = items;
+  const notice = d.max_downloads && items.some(previewType)
+    ? `<p class="preview-note">${T.counted}</p>` : "";
   if (items.length > 1) {
     const fileItems = items.filter(it => it.kind === "file");
     const rowsHtml = items.map((it, idx) => {
@@ -233,6 +271,7 @@ async function load(errMsg, preloaded) {
             <div class="bundle-sub">${T.file} · ${fmtBytes(it.size)}</div>
             <div class="download-status" id="status-${idx}" role="status"></div>
           </div>
+          ${previewButton(it, idx, "mini-btn")}
           <button class="mini-btn" id="download-${idx}" onclick="downloadFile(${idx})">${T.download}</button>
         </div>
       `;
@@ -241,8 +280,9 @@ async function load(errMsg, preloaded) {
     el.innerHTML = `
       <p class="name">${esc(d.name)}</p>
       <p class="meta">${countInfo}${fmtBytes(d.size)}${limitInfo}${expInfo}</p>
+      ${notice}
       <div class="bundle-list">${rowsHtml}</div>
-      ${fileItems.length > 0 ? `<button onclick="downloadAllFiles(this)">${T.downloadAll(fileItems.length)}</button>` : ""}
+      ${fileItems.length > 0 ? `<button data-download-all onclick="downloadAllFiles(this)">${T.downloadAll(fileItems.length)}</button>` : ""}
     `;
     return;
   }
@@ -261,6 +301,8 @@ async function load(errMsg, preloaded) {
   el.innerHTML = `
     <p class="name">${esc(d.name)}</p>
     <p class="meta">${fmtBytes(d.size)}${limitInfo}${expInfo}</p>
+    ${notice}
+    ${previewButton(items[0], 0, "preview-single")}
     <button id="download-0" onclick="downloadFile(0)">${T.downloadFile}</button>
     <div class="download-status" id="status-0" role="status"></div>
   `;
@@ -298,11 +340,163 @@ function copyBundleText(idx, btn) {
   if (btn) btn.textContent = T.copied;
 }
 
+const dialog = document.getElementById("preview");
+const body = document.getElementById("preview-body");
+const message = document.getElementById("preview-message");
+const save = document.getElementById("preview-save");
+const closeButton = document.getElementById("preview-close");
+// Bound retained bytes while allowing a bundle recipient to save recently
+// previewed originals without spending another download.
+const previews = new Map();
+let usage, imageUrl;
+closeButton.textContent = T.close;
+closeButton.onclick = () => dialog.close();
+save.textContent = T.download;
+
+dialog.onclose = () => {
+  if (dialog.open) return;
+  body.replaceChildren();
+  if (imageUrl) URL.revokeObjectURL(imageUrl);
+  imageUrl = null;
+};
+
+function previewType(item) {
+  if (item?.kind !== "file") return null;
+  if (!item.name.includes(".")) return null;
+  const ext = item.name.toLowerCase().split(".").pop();
+  if (item.size <= 20 * 1024 * 1024 && /^(png|jpe?g|gif|webp|avif|bmp)$/.test(ext))
+    return "image/" + (ext === "jpg" ? "jpeg" : ext);
+  if (item.size > 2 * 1024 * 1024) return null;
+  if (/^html?$/.test(ext)) return "html";
+  return /^(txt|md|markdown|json|csv|log|xml|yaml|yml|toml|css|js|ts|py|rs|go|java|swift|dart|sql|sh)$/.test(ext) ? "text" : null;
+}
+
+function previewButton(item, idx, style) {
+  return previewType(item) && typeof dialog.showModal === "function"
+    ? `<button class="${style}" data-preview aria-label="${T.preview} ${esc(item.name)}" onclick="openPreview(${idx})">${T.preview}</button>` : "";
+}
+
+function savePreview(item) {
+  // Never expose uploaded HTML as a same-origin navigable HTML blob.
+  const url = URL.createObjectURL(previews.get(item).slice(0, undefined, "application/octet-stream"));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = item.name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+async function readPreview(item) {
+  const attempt = {};
+  try {
+    return await window.receiveLanShare(shareApi, item, currentPasscode,
+      n => { message.textContent = T.transferring(n); }, attempt, true);
+  } catch (error) {
+    if (error.accessDenied) throw error;
+    if (!item.cloud_ready) throw new Error(T.waiting);
+  }
+  message.textContent = T.cloud;
+  const response = await fetch(await buildDlUrl(item.id, attempt.session));
+  if (!response.ok) throw new Error(await response.text());
+  const reader = response.body.getReader();
+  const chunks = [];
+  let size = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > item.size) {
+      await reader.cancel();
+      throw new Error(T.previewError);
+    }
+    chunks.push(value);
+  }
+  if (size !== item.size) throw new Error(T.previewError);
+  return new Blob(chunks);
+}
+
+function htmlFrame(text, name) {
+  // Parse in an inert template. Strip navigation before displaying the document
+  // in an opaque origin with no scripts, forms, nested frames or network loads.
+  const template = document.createElement("template");
+  template.innerHTML = text;
+  template.content.querySelectorAll("meta,base,link,script,iframe,object,embed,template").forEach(el => el.remove());
+  template.content.querySelectorAll("a,area").forEach(el => {
+    el.removeAttribute("href");
+    el.removeAttribute("xlink:href");
+  });
+  const frame = document.createElement("iframe");
+  frame.title = name;
+  frame.setAttribute("sandbox", "");
+  frame.referrerPolicy = "no-referrer";
+  frame.srcdoc = `<!doctype html><meta http-equiv="Content-Security-Policy"
+    content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'">
+    <meta name="viewport" content="width=device-width,initial-scale=1"><style>img{max-width:100%}</style>` + template.innerHTML;
+  return frame;
+}
+
+async function openPreview(idx) {
+  const item = window._bundleItems[idx];
+  const type = previewType(item);
+  const download = document.getElementById("download-" + idx);
+  const all = document.querySelector("[data-download-all]");
+  if (!type || download.disabled || all?.disabled) return;
+  document.getElementById("preview-name").textContent = item.name;
+  message.textContent = T.loading;
+  save.disabled = true;
+  dialog.showModal();
+  const buttons = [...document.querySelectorAll("[data-preview]"), download];
+  if (all) buttons.push(all);
+  buttons.forEach(b => b.disabled = true);
+  try {
+    if (!previews.has(item)) {
+      const blob = await readPreview(item);
+      let bytes = blob.size;
+      for (const old of previews.values()) bytes += old.size;
+      for (const [key, old] of previews) {
+        if (bytes <= 40 * 1024 * 1024 && previews.size < 16) break;
+        previews.delete(key);
+        bytes -= old.size;
+      }
+      previews.set(item, blob);
+      document.getElementById("usage").textContent = T.downloads(++usage.count, usage.max);
+    }
+    document.getElementById("status-" + idx).textContent = "";
+    if (!dialog.open) return;
+    save.onclick = () => savePreview(item);
+    save.disabled = false;
+    message.textContent = type === "html" ? T.staticHtml : "";
+    if (type.startsWith("image/")) {
+      const img = new Image();
+      img.alt = item.name;
+      img.onerror = () => { if (img.isConnected) message.textContent = T.previewError; };
+      imageUrl = URL.createObjectURL(previews.get(item).slice(0, undefined, type));
+      img.src = imageUrl;
+      body.replaceChildren(img);
+    } else {
+      const text = await previews.get(item).text();
+      if (!dialog.open) return;
+      if (type === "html") body.replaceChildren(htmlFrame(text, item.name));
+      else {
+        const pre = document.createElement("pre");
+        pre.textContent = text;
+        body.replaceChildren(pre);
+      }
+    }
+  } catch (error) {
+    message.textContent = error.message || T.previewError;
+    document.getElementById("status-" + idx).textContent = message.textContent;
+  } finally {
+    buttons.forEach(b => b.disabled = false);
+  }
+}
+
 async function downloadFile(idx) {
   const item = window._bundleItems[idx];
   const button = document.getElementById("download-" + idx);
   const status = document.getElementById("status-" + idx);
   if (!item || button.disabled) return;
+  if (previews.has(item)) return savePreview(item);
   button.disabled = true;
   status.textContent = T.connecting;
   const attempt = {};
