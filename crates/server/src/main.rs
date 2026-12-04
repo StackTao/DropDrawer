@@ -156,13 +156,12 @@ async fn main() -> anyhow::Result<()> {
     let trust_proxy = get("DROPDRAWER_TRUST_PROXY")
         .is_some_and(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "true" | "1"));
     let ws_shutdown = state.ws_shutdown.clone();
-    let app = build_router_with_cors(state, cors_origins.as_deref())
+    let app = build_router_with_cors(state.clone(), cors_origins.as_deref())
         .layer(axum::Extension(TrustProxy(trust_proxy)));
     if let Some(preview_bind) = preview_bind {
-        // Same app: requests are told apart by their Host header.
         let preview_listener = tokio::net::TcpListener::bind(preview_bind.trim()).await?;
         tracing::info!("preview origin listening on http://{}", preview_bind.trim());
-        let preview_app = app.clone().into_make_service_with_connect_info::<std::net::SocketAddr>();
+        let preview_app = dropdrawer_server::routes::preview_router(state).into_make_service();
         tokio::spawn(async move {
             if let Err(err) = axum::serve(preview_listener, preview_app).await {
                 tracing::error!(%err, "preview listener stopped");

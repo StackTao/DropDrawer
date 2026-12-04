@@ -1,77 +1,10 @@
-//! Preview grants: one download pays for a file's preview, then the page may
-//! read any part of it (video seeking, PDF pages) and save it until the grant
-//! expires. Grants live in memory and only cover files with a cloud copy.
-
-use std::{
-    collections::HashMap,
-    time::{Duration as StdDuration, Instant},
-};
-
-use tokio::sync::Mutex;
-
+//! One opaque grant per page and cloud file. Only a successful first read
+//! spends a download. The same grant covers seeking, reopening and saving.
 use super::*;
 use crate::storage::ByteRange;
+use futures_util::StreamExt;
 
 const GRANT_TTL: StdDuration = StdDuration::from_secs(2 * 60 * 60);
-const MAX_GRANTS: usize = 8192;
-const MAX_GRANTS_PER_CLIENT: usize = 64;
-
-struct Grant {
-    code: String,
-    item_id: String,
-    client: String,
-    expires: Instant,
-}
-
-#[derive(Default)]
-pub(crate) struct Grants(Mutex<HashMap<String, Grant>>);
-
-impl Grants {
-    /// Reuses a live grant for the same visitor and file, so asking twice
-    /// never costs a second download.
-    async fn existing(&self, client: &str, code: &str, item_id: &str) -> Option<(String, StdDuration)> {
-        let mut grants = self.0.lock().await;
-        let now = Instant::now();
-        grants.retain(|_, grant| grant.expires > now);
-        grants
-            .iter()
-            .find(|(_, g)| g.client == client && g.code == code && g.item_id == item_id)
-            .map(|(id, g)| (id.clone(), g.expires - now))
-    }
-
-    async fn has_room(&self, client: &str) -> bool {
-        let grants = self.0.lock().await;
-        grants.len() < MAX_GRANTS
-            && grants.values().filter(|g| g.client == client).count() < MAX_GRANTS_PER_CLIENT
-    }
-
-    async fn insert(&self, code: &str, item_id: &str, client: &str) -> String {
-        let id = random_token();
-        self.0.lock().await.insert(
-            id.clone(),
-            Grant {
-                code: code.to_owned(),
-                item_id: item_id.to_owned(),
-                client: client.to_owned(),
-                expires: Instant::now() + GRANT_TTL,
-            },
-        );
-        id
-    }
-
-    /// Time left on a grant for this share's file. Reads are not tied to the
-    /// visitor's address: phones change networks mid-video, and external
-    /// preview services fetch from their own servers.
-    pub(super) async fn remaining(&self, id: &str, code: &str, item_id: &str) -> Option<StdDuration> {
-        let now = Instant::now();
-        self.0
-            .lock()
-            .await
-            .get(id)
-            .filter(|g| g.code == code && g.item_id == item_id && g.expires > now)
-            .map(|g| g.expires - now)
-    }
-}
 
 fn random_token() -> String {
     use rand::{RngCore, rngs::OsRng};
@@ -138,19 +71,13 @@ pub(super) async fn create_preview_grant(
     if !item.cloud_ready || item.storage_backend_id.is_none() || item.storage_path.is_none() {
         return Err(unavailable());
     }
-    let (grant, ttl) = match state.preview_grants.existing(&ip, &share.code, &item.id).await {
-        Some(found) => found,
-        None => {
-            validate_share_terms(&share, true)?;
-            if !state.preview_grants.has_room(&ip).await {
-                return Err((StatusCode::TOO_MANY_REQUESTS, t!("预览请求过多，请稍后再试", "Too many previews. Try again later").to_string()));
-            }
-            if !state.db.increment_share_download(&share.code).map_err(internal_err)? {
-                return Err(limit_reached());
-            }
-            (state.preview_grants.insert(&share.code, &item.id, &ip).await, GRANT_TTL)
-        }
-    };
+    validate_share_terms(&share, true)?;
+    let grant = random_token();
+    let ttl = GRANT_TTL;
+    let expires = Utc::now().timestamp() + ttl.as_secs() as i64;
+    if !state.db.issue_preview(&grant, &share.code, &item.id, &ip, expires).map_err(internal_err)? {
+        return Err((StatusCode::TOO_MANY_REQUESTS, t!("预览请求过多，请稍后再试", "Too many previews. Try again later").to_string()));
+    }
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
         Json(serde_json::json!({ "grant": grant, "expires_in": ttl.as_secs() })),
@@ -227,13 +154,13 @@ pub(super) async fn granted_item(
     grant: &str,
 ) -> Result<(crate::db::ShareLinkRow, DrawerItemRow, StdDuration), (StatusCode, String)> {
     let share = lookup_public_share(state, ip, code)?;
-    let Some(remaining) = state.preview_grants.remaining(grant, &share.code, item_id).await else {
+    let Some((remaining, paid)) = state.db.preview_status(grant, &share.code, item_id).map_err(internal_err)? else {
         return Err((StatusCode::FORBIDDEN, t!("预览已过期，请重新打开预览", "This preview has expired. Open it again").to_string()));
     };
     policy::ensure_share_access(state, &share.user_id)?;
-    validate_share_terms(&share, false)?;
+    validate_share_terms(&share, !paid)?;
     let item = previewable_item(state, &share, item_id)?;
-    Ok((share, item, remaining))
+    Ok((share, item, StdDuration::from_secs(remaining)))
 }
 
 /// The storage holding a file's cloud copy, and its key there.
@@ -268,19 +195,47 @@ pub(super) async fn whole_file(state: &AppState, item: &DrawerItemRow) -> Result
     }
 }
 
+// Wait for the first nonempty chunk, without buffering the rest of the file.
+// A missing object, empty/truncated first read or failed upstream costs nothing.
+pub(super) async fn readable_body(
+    item: &DrawerItemRow, body: Body,
+) -> Result<Body, (StatusCode, String)> {
+    let mut stream = body.into_data_stream();
+    let first = loop {
+        match stream.next().await {
+            Some(Ok(bytes)) if bytes.is_empty() => continue,
+            Some(Ok(bytes)) => break Some(Ok::<_, axum::Error>(bytes)),
+            None if item.size == 0 => break None,
+            _ => return Err(storage_error(anyhow::anyhow!("no file data"))),
+        }
+    };
+    Ok(Body::from_stream(futures_util::stream::iter(first).chain(stream)))
+}
+
+pub(super) async fn paid_body(
+    state: &AppState, code: &str, item: &DrawerItemRow, token: &str, body: Body,
+) -> Result<Body, (StatusCode, String)> {
+    let body = readable_body(item, body).await?;
+    if !state.db.charge_preview(token, code, &item.id).map_err(internal_err)? {
+        return Err(limit_reached());
+    }
+    Ok(body)
+}
+
 pub(super) async fn read_preview(
+    method: axum::http::Method,
     State(state): State<Arc<AppState>>,
     ClientIp(ip): ClientIp,
     Path((code, item_id)): Path<(String, String)>,
     Query(query): Query<PreviewQuery>,
     headers: axum::http::HeaderMap,
 ) -> Result<Response, (StatusCode, String)> {
-    let (_, item, _) = granted_item(&state, &ip, &code, &item_id, &query.grant).await?;
+    let (share, item, _) = granted_item(&state, &ip, &code, &item_id, &query.grant).await?;
     let (provider, storage_path) = cloud_copy(&state, &item).await?;
     let storage_path = storage_path.as_str();
 
     let requested = headers.get(header::RANGE).and_then(|value| value.to_str().ok());
-    let range = match parse_range(requested, item.size) {
+    let mut range = match parse_range(requested, item.size) {
         Ok(range) => range.filter(|_| provider.supports_ranges()),
         Err(()) => {
             return Response::builder()
@@ -290,10 +245,19 @@ pub(super) async fn read_preview(
                 .map_err(internal_err);
         }
     };
+    let head = method == axum::http::Method::HEAD;
     let (status, body, length) = match range {
-        Some(range) => match provider.resolve_share_range(storage_path, range).await.map_err(storage_error)? {
-            Some(stream) => (StatusCode::PARTIAL_CONTENT, Body::from_stream(stream), range.len()),
-            None => return Err(storage_error(anyhow::anyhow!("ranges unsupported"))),
+        Some(range) if head => (StatusCode::PARTIAL_CONTENT, Body::empty(), range.len()),
+        None if head => (StatusCode::OK, Body::empty(), item.size),
+        Some(part) => match provider.resolve_share_range(storage_path, part).await.map_err(storage_error)? {
+            Some(stream) => (StatusCode::PARTIAL_CONTENT, Body::from_stream(stream), part.len()),
+            None => {
+                if query.download.is_none() && item.size > 200 * 1024 * 1024 && item.name.to_ascii_lowercase().ends_with(".zip") {
+                    return Err((StatusCode::UNPROCESSABLE_ENTITY, t!("存储不支持分段读取，请直接下载压缩包", "Storage cannot read ranges. Download the archive instead").into()));
+                }
+                range = None;
+                (StatusCode::OK, whole_file(&state, &item).await?, item.size)
+            }
         },
         None => (StatusCode::OK, whole_file(&state, &item).await?, item.size),
     };
@@ -304,7 +268,7 @@ pub(super) async fn read_preview(
         .status(status)
         .header(header::CONTENT_TYPE, if download { "application/octet-stream" } else { inline_type(&item.name) })
         .header(header::CONTENT_LENGTH, length.to_string())
-        .header(header::ACCEPT_RANGES, if provider.supports_ranges() { "bytes" } else { "none" })
+        .header(header::ACCEPT_RANGES, if provider.supports_ranges() && (requested.is_none() || range.is_some()) { "bytes" } else { "none" })
         .header(
             header::CONTENT_DISPOSITION,
             format!("{disposition}; filename*=UTF-8''{}", urlencoding::encode(&item.name)),
@@ -321,6 +285,12 @@ pub(super) async fn read_preview(
     if !download {
         builder = builder.header(header::HeaderName::from_static("cross-origin-resource-policy"), "same-origin");
     }
+    let body = if head {
+        builder = builder.header("x-share-download-count", share.download_count.to_string());
+        body
+    } else {
+        paid_body(&state, &code, &item, &query.grant, body).await?
+    };
     builder.body(body).map_err(internal_err)
 }
 

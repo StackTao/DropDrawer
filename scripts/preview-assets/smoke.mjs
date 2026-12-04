@@ -203,6 +203,7 @@ for (const engine of [chromium, webkit]) {
     await close();
     assert.equal(grants, 2);
     // A URL-template service gets the grant URL of exactly this file.
+    page.on("dialog", dialog => dialog.accept());
     await open("plan.odt");
     const viewer = page.locator("#preview-body iframe");
     await page.frameLocator("#preview-body iframe").getByText("fake viewer").waitFor();
@@ -214,7 +215,7 @@ for (const engine of [chromium, webkit]) {
     assert.ok(await page.getByText("由「Viewer」提供预览").isVisible());
     await close();
     // OnlyOffice gets the server-signed config for the file's grant.
-    await open("deck.pptx");
+    await page.getByLabel("外部预览 deck.pptx").click();
     await page.waitForFunction(() => window.docsConfig);
     assert.deepEqual(sessions, [{ item_id: "deck.pptx", grant: "g1", provider_id: "Docs", mobile: true }]);
     assert.equal(await page.evaluate(() => window.docsConfig.token), "signed");
@@ -346,16 +347,55 @@ for (const engine of [chromium, webkit]) {
     const popup = page.waitForEvent("popup");
     await page.getByRole("button", { name: "在新标签页运行" }).click();
     const tab = await popup;
-    await tab.getByText(`160|${previewOrigin}|true`).waitFor();
+    const scene = tab.frameLocator("iframe").getByText("160|null|true");
+    await scene.waitFor();
+    await tab.getByText(/请勿输入密码/).waitFor();
+    await tab.getByRole("button", { name: "重载" }).click();
+    await scene.waitFor();
+    const original = tab.waitForEvent("download");
+    await tab.getByRole("button", { name: "下载原件" }).click();
+    assert.deepEqual(readFileSync(await (await original).path()), files.get("scene.html"));
     assert.equal(new URL(tab.url()).hash, "", "the nonce leaves the address bar");
-    await page.locator("#preview-message", { hasText: "新标签页中运行" }).waitFor();
+    await page.locator("#preview-message", { hasText: "网页已发送" }).waitFor();
     await shot(tab, "interactive-tab");
-    await tab.close();
+    await tab.frameLocator("iframe").locator("body").evaluate(() => window.dispatchEvent(new Event("webglcontextcreationerror")));
+    await tab.locator("#status", { hasText: "WebGL" }).waitFor();
+    await tab.getByRole("button", { name: "重载" }).click();
+    await scene.waitFor();
+    await tab.frameLocator("iframe").locator("body").evaluate(() => window.dispatchEvent(new ErrorEvent("error")));
+    await tab.locator("#status", { hasText: "运行出错" }).waitFor();
+    await tab.getByRole("button", { name: "返回" }).click();
+    await close();
+    await page.goto(origin + "/s/preview-check");
+    const check = page.waitForEvent("popup");
+    await page.getByRole("button", { name: /测试预览站点/ }).click();
+    const diagnostic = await check;
+    await diagnostic.frameLocator("iframe").getByText(/模块加载成功.*160/).waitFor();
+    await diagnostic.close();
     // The preview origin serves nothing else.
     const direct = await context.newPage();
     assert.equal((await direct.goto(previewOrigin + "/s/abcdefgh")).status(), 404);
     await direct.close();
-    await close();
+    // Exercise the embedded-browser prompt before any limited file is read.
+    // These UA checks do not emulate the native apps' popup policies.
+    for (const ua of ["MicroMessenger/8.0", "Mobile QQ/9.1"]) {
+      const mobile = await context.newPage();
+      await mobile.addInitScript(value => Object.defineProperty(navigator, "userAgent", { value }), ua);
+      let reads = 0;
+      mobile.on("request", request => {
+        if (/\/(download|preview-grant)(\?|$)/.test(request.url())) reads++;
+      });
+      await mobile.goto(origin + "/s/abcdefgh");
+      await mobile.locator("#browser-help").waitFor();
+      const prompt = mobile.waitForEvent("dialog").then(async dialog => {
+        assert.match(dialog.message(), /系统浏览器/);
+        await dialog.dismiss();
+      });
+      await mobile.getByLabel("预览 scene.html").click();
+      await prompt;
+      assert.equal(reads, 0);
+      await mobile.close();
+    }
     assert.deepEqual(external, []);
   } finally {
     await browser.close();

@@ -1,7 +1,7 @@
 //! The separate origin interactive HTML previews run on. Requests are told
 //! apart by their `Host` header: on the preview origin this server serves the
-//! preview page and the pinned Three.js module, and nothing else, so shared
-//! scripts there can never reach the API, share pages or the admin console.
+//! preview shell and the pinned Three.js module. The shell renders the shared
+//! document in an opaque sandbox and keeps the controls outside that frame.
 
 use axum::{extract::Request, http::Method, middleware::Next};
 
@@ -9,13 +9,32 @@ use super::*;
 use crate::preview_providers::host_matches;
 
 const SHELL_HTML: &str = include_str!("preview/shell.html");
-const THREE_MODULE: &str = "/api/preview/three-0.160.0.js";
+pub(super) const THREE_MODULE: &str = "/api/preview/three-0.160.0.js";
 
-/// Shared scripts may run inline code and load the local Three.js module.
-/// They cannot fetch, open sockets, frame pages, start workers or submit forms.
+/// The shell and its srcdoc frame inherit this policy. The frame further
+/// restricts script loading to inline code and the pinned module.
 const SHELL_CSP: &str = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; \
 img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; \
 worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+pub(super) async fn three_module() -> Response {
+    ([
+        // The independent viewer runs the file in an opaque sandbox.
+        (header::ACCESS_CONTROL_ALLOW_ORIGIN, "*"),
+        (header::CONTENT_TYPE, "text/javascript; charset=utf-8"),
+        (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+    ], concat!("/*\n", include_str!("vendor/three-0.160.0/LICENSE"), "*/\n",
+        include_str!("vendor/three-0.160.0/three.module.min.js"))).into_response()
+}
+
+// The optional second listener never falls through to the main application,
+// even while an administrator changes or disables the preview origin.
+pub fn preview_router(state: Arc<AppState>) -> Router {
+    Router::new()
+        .layer(axum::middleware::from_fn_with_state(state, guard))
+        .layer(axum::middleware::from_fn(crate::i18n::scope_language))
+}
 
 pub(crate) async fn guard(State(state): State<Arc<AppState>>, request: Request, next: Next) -> Response {
     let preview = state.runtime_settings().preview;
@@ -29,7 +48,7 @@ pub(crate) async fn guard(State(state): State<Arc<AppState>>, request: Request, 
     }
     match (request.method(), request.uri().path()) {
         (&Method::GET, "/") => shell(&preview.public_origin),
-        (&Method::GET, THREE_MODULE) => next.run(request).await,
+        (&Method::GET, THREE_MODULE) => three_module().await,
         _ => StatusCode::NOT_FOUND.into_response(),
     }
 }
@@ -38,6 +57,7 @@ fn shell(share_origin: &str) -> Response {
     let config = serde_json::json!({
         // With a public address set, only share pages there may hand over pages.
         "share_origin": share_origin,
+        "loading": t!("正在启动网页…", "Starting the page…"),
         "direct": t!("请从 DropDrawer 分享页打开交互预览。", "Open interactive previews from a DropDrawer share page."),
     })
     .to_string()

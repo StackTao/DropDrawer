@@ -92,7 +92,7 @@ pub struct PreviewSettings {
     pub builtin: Vec<BuiltinFormat>,
     #[serde(default)]
     pub interactive_html: InteractiveHtml,
-    /// External services, tried in order before the built-in viewers.
+    /// Optional external viewers, in order of preference for the external action.
     #[serde(default)]
     pub providers: Vec<ExternalProvider>,
     /// How external services reach this server, e.g. `https://drop.example.com`.
@@ -223,17 +223,18 @@ impl PreviewSettings {
         None
     }
 
-    /// How `name` at `size` is previewed: the first external service that
-    /// claims it (only with a cloud copy, which services fetch), else the
-    /// built-in viewer.
+    /// Prefer local rendering. A configured external viewer remains an explicit choice.
     pub fn target_for(&self, name: &str, size: u64, cloud_copy: bool) -> Option<PreviewTarget> {
         if !self.enabled {
             return None;
         }
+        if let Some(category) = self.category_for(name, size) {
+            return Some(PreviewTarget::Builtin(category));
+        }
         if cloud_copy && let Some(provider) = self.providers.iter().find(|p| p.claims(name, size)) {
             return Some(PreviewTarget::External(provider.clone()));
         }
-        self.category_for(name, size).map(PreviewTarget::Builtin)
+        None
     }
 
     /// An enabled external service by ID that claims `name` at `size`.
@@ -417,7 +418,7 @@ mod provider_tests {
     use crate::preview_providers::KIND_KKFILEVIEW;
 
     #[test]
-    fn external_services_come_first_but_only_for_cloud_copies() {
+    fn external_services_are_optional_for_cloud_copies() {
         let mut settings = PreviewSettings {
             public_origin: "https://drop.example".into(),
             ..PreviewSettings::default()
@@ -435,7 +436,8 @@ mod provider_tests {
             open_mode: String::new(),
         });
         let settings = settings.normalized(&PreviewSettings::default()).unwrap();
-        assert!(matches!(settings.target_for("a.docx", 10, true), Some(PreviewTarget::External(p)) if p.id == "kk"));
+        assert_eq!(settings.target_for("a.docx", 10, true), Some(PreviewTarget::Builtin("office".into())));
+        assert!(matches!(settings.target_for("a.dwg", 10, true), Some(PreviewTarget::External(p)) if p.id == "kk"));
         assert_eq!(settings.target_for("a.docx", 10, false), Some(PreviewTarget::Builtin("office".into())));
         assert_eq!(settings.target_for("a.docx", 4096, true), Some(PreviewTarget::Builtin("office".into())));
         assert_eq!(settings.target_for("a.dwg", 10, false), None);

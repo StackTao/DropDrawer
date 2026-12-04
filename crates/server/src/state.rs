@@ -99,7 +99,6 @@ pub struct AppState {
     pub(crate) browser_share_devices: DashSet<(String, String)>,
     pub(crate) background_push_devices: DashSet<(String, String)>,
     pub(crate) browser_shares: crate::routes::browser_share::Sessions,
-    pub(crate) preview_grants: crate::routes::preview_grants::Grants,
     pub(crate) wopi_discovery: crate::routes::preview_external::Discovery,
     // Order connection replacement, removal and the corresponding presence events.
     pub(crate) presence_changes: Mutex<()>,
@@ -335,7 +334,6 @@ impl AppState {
             browser_share_devices: DashSet::new(),
             background_push_devices: DashSet::new(),
             browser_shares: Default::default(),
-            preview_grants: Default::default(),
             wopi_discovery: Default::default(),
             presence_changes: Mutex::new(()),
             item_mutations: DashMap::new(),

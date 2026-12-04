@@ -110,6 +110,8 @@
   .preview-bar button:disabled { opacity: .4; }
   #preview-name { flex: 1; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #preview-mode { color: var(--focus); }
+  #preview-expiry { margin: 0; padding: 5px 12px; text-align: center; }
+  #preview-expiry:empty { display: none; }
   #preview-message { margin: auto; padding: 24px; text-align: center; overflow-wrap: anywhere; }
   #preview-message:empty, #preview-body:empty { display: none; }
   #preview-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
@@ -238,6 +240,7 @@
     <button id="preview-save" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span></span></button>
   </div>
   <input class="manual-link" id="preview-url" readonly hidden>
+  <div id="preview-expiry" class="preview-note"></div>
   <div id="preview-message" class="preview-note" role="status"></div>
   <div id="preview-body"></div>
 </dialog>
@@ -260,7 +263,15 @@ const T = EN ? {
   file: "File",
   copyText: "Copy text",
   preview: "Preview", loading: "Loading preview…",
-  counted: "Each retrieval uses one download. Reopen or save previews here without using another. When storage is full, new previews pause. Save before leaving or refreshing.",
+  counted: "The first read counts once. Reopen or save on this page. Streaming and external previews have a two-hour window. Save before expiry, refresh or leaving.",
+  external: "External viewer", consent: name => name + " will be able to retrieve the original file. Continue?",
+  limitedBrowser: "This browser may block the interactive tab. Switching browsers later may use another download. Cancel to open in your system browser first, or continue here.",
+  wholeTooLarge: "This file needs a full transfer and is too large to preview. Download it instead.",
+  tooLarge: "This file exceeds the 64 MiB limit for a local preview on a limited share. Download it directly.",
+  grantUntil: time => "Save before " + time + " or before leaving this page.",
+  expiredGrant: "This two-hour preview has expired. Reading again may use another download. Continue?",
+  checkConfig: "Save and enable a separate HTTPS preview site first.",
+  checkSite: "Test preview site", checkOk: "Preview, messaging and module loading succeeded. Three.js r",
   cacheFull: "Preview storage is full. Your previous previews are still available. Save them before refreshing, or download this file directly. A new retrieval uses one download.",
   webTitle: "Interactive page", needsScript: "Only run files you trust. The page opens in a new tab on a separate preview site and runs the sender’s scripts there. Never enter passwords, passcodes or other private information.",
   pageNumber: "Page number", previous: "Prev", next: "Next", zoomIn: "Zoom in", zoomOut: "Zoom out", document: "Document preview",
@@ -271,7 +282,7 @@ const T = EN ? {
   copyLink: "Copy link", manualCopy: "Copy this link into your browser",
   runInTab: "Run in new tab", back: "Back",
   popupBlocked: "The browser blocked the new tab. Allow pop-ups for this page and try again.",
-  tabOpened: "The page is running in the new tab.",
+  tabOpened: "Page sent. Check the new tab for the result.",
   tabFailed: "The preview tab did not respond. Check the preview site address in the admin console, or try your system browser.",
   scriptsOff: "This page needs scripts to display. Download it and open it in your browser.",
   previousFile: "Previous file", nextFile: "Next file", position: (n, total) => `${n} / ${total}`,
@@ -314,7 +325,15 @@ const T = EN ? {
   file: "文件",
   copyText: "复制文本",
   preview: "预览", loading: "正在加载预览…",
-  counted: "每次读取文件占用一次下载额度。本页可重复预览和保存，缓存满后暂停新预览。离开或刷新前请先保存。",
+  counted: "首次读取占用一次额度，本页可重复预览和保存。流式及外部预览授权有效期为两小时，请在到期、刷新或离开前保存。",
+  external: "外部预览", consent: name => "「" + name + "」将获得原文件的读取权限。是否继续？",
+  limitedBrowser: "当前浏览器可能拦截交互网页。读取后再换浏览器可能需要额外额度。取消后可先从右上角用系统浏览器打开，或确认继续。",
+  wholeTooLarge: "当前存储需要整份读取，文件超过预览上限，请直接下载。",
+  tooLarge: "此文件超过限次分享的本页缓存上限（64 MiB），请直接下载。",
+  grantUntil: time => "请在 " + time + " 或离开本页前保存。",
+  expiredGrant: "两小时预览授权已到期。重新读取可能占用一次下载额度，是否继续？",
+  checkConfig: "请先保存并启用独立的 HTTPS 预览站点。",
+  checkSite: "测试预览站点", checkOk: "预览站点通信、隔离渲染及模块加载成功。Three.js r",
   cacheFull: "预览缓存已满，已预览的文件仍可保存。请先保存再刷新，或直接下载新文件。重新读取会占用下载额度。",
   webTitle: "交互式网页", needsScript: "仅运行可信文件。页面会在独立预览站点的新标签页中打开，并在那里执行发送者提供的脚本。请勿输入密码、提取码或其他隐私信息。",
   pageNumber: "页码", previous: "上一页", next: "下一页", zoomIn: "放大", zoomOut: "缩小", document: "文档预览",
@@ -325,7 +344,7 @@ const T = EN ? {
   copyLink: "复制链接", manualCopy: "请复制此链接到系统浏览器",
   runInTab: "在新标签页运行", back: "返回",
   popupBlocked: "浏览器拦截了新标签页，请允许本页弹出窗口后重试。",
-  tabOpened: "网页已在新标签页中运行。",
+  tabOpened: "网页已发送，请在新标签页查看运行结果。",
   tabFailed: "预览标签页没有响应。请检查管理端的预览站点地址，或改用系统浏览器。",
   scriptsOff: "这个网页需要运行脚本才能显示，请下载后用浏览器打开。",
   previousFile: "上一个文件", nextFile: "下一个文件", position: (n, total) => `${n} / ${total}`,
@@ -427,16 +446,23 @@ async function buildDlUrl(itemId, session) {
   return shareApi + "/download?" + params.toString();
 }
 
-// A preview grant costs one download, then covers every ranged read (seeking,
-// PDF pages) and saving the file until it expires. Keyed by item ID.
+// Grants and pending requests belong to this page only. The first data read counts.
 const grants = new Map();
 function liveGrant(item) {
   const grant = grants.get(item.id);
-  return grant && grant.expires > Date.now() + 60000 ? grant.url : null;
+  return grant && grant.expires > Date.now() ? grant.url : null;
 }
-async function previewGrant(item, signal) {
+const pendingGrants = new Map();
+function previewGrant(item, signal) {
+  if (pendingGrants.has(item.id)) return pendingGrants.get(item.id);
+  const pending = requestGrant(item, signal).finally(() => pendingGrants.delete(item.id));
+  pendingGrants.set(item.id, pending);
+  return pending;
+}
+async function requestGrant(item, signal) {
   const live = liveGrant(item);
   if (live) return live;
+  if (grants.has(item.id) && !window.confirm(T.expiredGrant)) throw new Error(T.expiredGrant);
   const request = { item_id: item.id };
   if (currentPasscode) request.ticket = await shareTicket();
   const resp = await fetch(shareApi + "/preview-grant", {
@@ -448,14 +474,21 @@ async function previewGrant(item, signal) {
   if (!resp.ok) throw new Error((await resp.text()) || T.previewError);
   const { grant, expires_in: expiresIn } = await resp.json();
   const url = shareApi + "/preview/" + encodeURIComponent(item.id) + "?grant=" + encodeURIComponent(grant);
-  // The server hands back the same grant when asked twice; only a new one counts.
-  if (!grants.has(item.id) || grants.get(item.id).url !== url) {
-    document.getElementById("usage").textContent = T.downloads(++usage.count, usage.max);
-  }
+  if (signal.aborted) throw new Error(T.previewError);
   grants.set(item.id, { url, grant, expires: Date.now() + expiresIn * 1000 });
   return url;
 }
 
+async function refreshUsage(url) {
+  try {
+    const response = await fetch(url, { method: "HEAD", cache: "no-store", signal: pageLifetime.signal });
+    const count = response.headers.get("x-share-download-count");
+    if (response.ok && count !== null) {
+      usage.count = Math.max(usage.count, Number(count));
+      document.getElementById("usage").textContent = T.downloads(usage.count, usage.max);
+    }
+  } catch { /* A count refresh must never start another transfer. */ }
+}
 function saveFromUrl(item, url) {
   const link = document.createElement("a");
   link.href = url + "&download=1";
@@ -467,6 +500,7 @@ function saveFromUrl(item, url) {
 
 async function load(errMsg, preloaded) {
   const el = document.getElementById("app");
+  if (code === "preview-check") return checkPreviewSite(el);
   // Opening a text share with a download limit counts as a download, so the
   // response of a successful unlock is rendered as is instead of fetched again.
   let d = preloaded;
@@ -631,7 +665,11 @@ save.setAttribute("aria-label", T.download);
 save.querySelector("span").textContent = T.download;
 
 function clearPreview() {
+  stopHandoff();
+  const item = (window._bundleItems || [])[currentIndex];
+  if (item && liveGrant(item)) refreshUsage(liveGrant(item));
   currentIndex = null;
+  document.getElementById("preview-expiry").textContent = "";
   copyLink.hidden = true;
   document.getElementById("preview-url").hidden = true;
   if (active) active.abort();
@@ -680,7 +718,11 @@ async function readPreview(item, signal) {
     }
   }
   message.textContent = T.cloud;
-  const response = await fetch(await buildDlUrl(item.id, attempt.session), { signal, cache: "no-store" });
+  return readCloudBlob(item, await buildDlUrl(item.id, attempt.session), signal);
+}
+
+async function readCloudBlob(item, url, signal) {
+  const response = await fetch(url, { signal, cache: "no-store" });
   if (!response.ok) throw new Error(await response.text());
   if (!response.body || !response.body.getReader) {
     const blob = await response.blob();
@@ -705,12 +747,17 @@ async function readPreview(item, signal) {
   return new Blob(chunks);
 }
 
-async function openPreview(idx) {
+async function openPreview(idx, external = false) {
   const item = window._bundleItems[idx];
-  const type = previewType(item);
+  const provider = previewProvider(item);
+  const type = external && provider ? "external" : previewType(item);
   const download = document.getElementById("download-" + idx);
   const all = document.querySelector("[data-download-all]");
   if (!type || download.disabled || (all && all.disabled)) return;
+  if (type === "external" && !window.confirm(T.consent(provider.name))) return;
+  if (type === "html" && embedded && usage.max && PREVIEW_CONFIG.interactive_html &&
+      !previews.has(item.id) && !window.confirm(T.limitedBrowser)) return;
+  if (currentIndex !== null) clearPreview();
   document.getElementById("preview-name").textContent = item.name;
   message.textContent = T.loading;
   copyLink.textContent = T.copyLink;
@@ -744,8 +791,12 @@ async function openPreview(idx) {
       let bytes = item.size;
       for (const old of previews.values()) bytes += old.size;
       const fits = () => bytes <= 64 * 1024 * 1024 && previews.size < 16;
+      if (usage.max && item.size > 64 * 1024 * 1024) throw new Error(T.tooLarge);
       if (usage.max && !fits()) throw new Error(T.cacheFull);
-      const received = await readPreview(item, pageLifetime.signal);
+      // Both viewer choices must use the same paid read.
+      const received = provider
+        ? await readCloudBlob(item, await previewGrant(item, pageLifetime.signal), pageLifetime.signal)
+        : await readPreview(item, pageLifetime.signal);
       if (pageLifetime.signal.aborted) return;
       if (received.size !== item.size) throw new Error(T.previewError);
       for (const [key, old] of previews) {
@@ -754,12 +805,16 @@ async function openPreview(idx) {
         bytes -= old.size;
       }
       previews.set(item.id, received);
-      document.getElementById("usage").textContent = T.downloads(++usage.count, usage.max);
+      if (!provider) document.getElementById("usage").textContent = T.downloads(++usage.count, usage.max);
     }
     if (signal.aborted || !isOpen()) return;
+    if (ranged) {
+      const expires = new Date(grants.get(item.id).expires);
+      document.getElementById("preview-expiry").textContent = T.grantUntil(expires.toLocaleString(LOCALE));
+    }
     const blob = ranged ? null : previews.get(item.id);
     document.getElementById("status-" + idx).textContent = "";
-    save.onclick = () => ranged ? saveFromUrl(item, url) : savePreview(item, blob);
+    save.onclick = () => downloadFile(idx, true);
     save.disabled = false;
     message.textContent = "";
     if (type === "external") {
@@ -823,7 +878,7 @@ async function openPreview(idx) {
     } else {
       const text = await decodeText(blob);
       if (signal.aborted || !isOpen()) return;
-      if (type === "html") showHtml(text, item.name);
+      if (type === "html") showHtml(text, item.name, blob);
       else if (PLAIN_TEXT.has(ext)) {
         const pre = document.createElement("pre");
         pre.textContent = text;
@@ -844,13 +899,21 @@ async function openPreview(idx) {
   }
 }
 
-async function downloadFile(idx) {
+async function downloadFile(idx, fromViewer = false) {
   const item = window._bundleItems[idx];
   const button = document.getElementById("download-" + idx);
   const status = document.getElementById("status-" + idx);
-  if (!item || button.disabled) return;
+  if (!item || (button.disabled && !fromViewer)) return;
   if (previews.has(item.id)) return savePreview(item, previews.get(item.id));
-  if (liveGrant(item)) return saveFromUrl(item, liveGrant(item));
+  if (grants.has(item.id)) {
+    try {
+      const url = liveGrant(item) || await previewGrant(item, pageLifetime.signal);
+      saveFromUrl(item, url);
+    } catch (error) {
+      (fromViewer ? message : status).textContent = error.message || T.cantOpen;
+    }
+    return;
+  }
   button.disabled = true;
   status.textContent = T.connecting;
   const attempt = {};

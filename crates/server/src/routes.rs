@@ -6,6 +6,7 @@ mod items;
 pub(crate) mod preview_external;
 pub(crate) mod preview_grants;
 mod preview_origin;
+pub use preview_origin::preview_router;
 mod share_ticket;
 mod shares;
 mod storage_backends;
@@ -178,16 +179,7 @@ pub fn build_router_with_cors(state: Arc<AppState>, allowed_origins: Option<&[St
         // Real-time WebSocket
         .route("/ws", get(ws_upgrade))
         .layer(cors)
-        // The pinned Three.js module interactive previews import; it is also
-        // served on the preview origin.
-        .route("/api/preview/three-0.160.0.js", get(|| async {
-            ([
-                (header::CONTENT_TYPE, "text/javascript; charset=utf-8"),
-                (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
-                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-            ], concat!("/*\n", include_str!("routes/vendor/three-0.160.0/LICENSE"), "*/\n",
-                include_str!("routes/vendor/three-0.160.0/three.module.min.js")))
-        }))
+        .route(preview_origin::THREE_MODULE, get(preview_origin::three_module))
         // The admin console is same-origin only, so it is merged after the CORS layer.
         .merge(crate::admin::router())
         .with_state(state.clone())

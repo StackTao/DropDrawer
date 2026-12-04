@@ -349,6 +349,7 @@ pub(super) async fn public_share_meta(
     // A passcode protects the file list too: before unlocking, visitors see only
     // the share's title, item count and total size.
     let visible_items: &[DrawerItemRow] = if locked { &[] } else { &items };
+    let range_backends = state.db.range_backends(&share.user_id).map_err(internal_err)?;
     let serialized_items: Vec<serde_json::Value> = visible_items
         .iter()
         .map(|it| {
@@ -358,6 +359,7 @@ pub(super) async fn public_share_meta(
                 "kind": it.kind,
                 "size": it.size,
                 "cloud_ready": it.cloud_ready,
+                "ranges": it.cloud_ready && it.storage_backend_id.as_ref().is_some_and(|id| range_backends.contains(id)),
                 "text_content": if !locked && it.kind == DrawerItemKind::Text {
                     it.text_content.clone()
                 } else {
@@ -465,6 +467,7 @@ pub(super) async fn public_share_download(
     let DownloadResolution::Stream { stream, content_length, content_type } = resolved else {
         return Err((StatusCode::BAD_GATEWAY, t!("云盘下载暂时不可用", "Storage download is temporarily unavailable").into()));
     };
+    let body = super::preview_grants::readable_body(&item, Body::from_stream(stream)).await?;
     let reserved = match retry_session {
         Some(session) => state.browser_shares.take_fallback(session, &code, &item.id).await,
         None => false,
@@ -495,7 +498,6 @@ pub(super) async fn public_share_download(
         .header(header::CACHE_CONTROL, "private, no-store")
         .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
         .header(header::CONTENT_SECURITY_POLICY, "sandbox");
-    let body = Body::from_stream(stream);
     builder.body(body).map_err(internal_err)
 }
 

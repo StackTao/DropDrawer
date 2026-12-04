@@ -396,10 +396,13 @@ async fn one_preview_grant_pays_for_every_ranged_read() {
     assert_eq!(status, StatusCode::OK, "{first}");
     assert!(first["expires_in"].as_u64().unwrap() > 3600);
     let (_, again) = grant(&app, &base, json!({"item_id": item_id})).await;
-    assert_eq!(again["grant"], first["grant"], "asking twice reuses the grant");
-    assert_eq!(download_count(&state, &base), 1);
+    assert_ne!(again["grant"], first["grant"], "two pages behind one IP are independent");
+    assert_eq!(download_count(&state, &base), 0);
 
     let url = format!("{base}/preview/{item_id}?grant={}", first["grant"].as_str().unwrap());
+    assert_eq!(request(&app, "HEAD", &url, None, &[], None).await.0, StatusCode::OK);
+    assert_eq!(request(&app, "GET", &url, None, &[("range", "bytes=99-")], None).await.0, StatusCode::RANGE_NOT_SATISFIABLE);
+    assert_eq!(download_count(&state, &base), 0);
     let (status, headers, body) = request(&app, "GET", &url, None, &[("range", "bytes=2-5")], None).await;
     assert_eq!(status, StatusCode::PARTIAL_CONTENT);
     assert_eq!(body, b"2345");
@@ -434,13 +437,48 @@ async fn one_preview_grant_pays_for_every_ranged_read() {
 }
 
 #[tokio::test]
+async fn failed_storage_read_costs_nothing_and_paid_ranges_survive_restart() {
+    let (app, state, tmp) = test_server();
+    let (_, base, id) = shared_clip(&app, json!({"max_downloads": 1})).await;
+    let (_, issued) = grant(&app, &base, json!({"item_id": id})).await;
+    let url = format!("{base}/preview/{id}?grant={}", issued["grant"].as_str().unwrap());
+    let root = tmp.path().join("local_blobs");
+    let item = state.db.get_drawer_item_by_id(&id).unwrap().unwrap();
+    let (_, _, meta) = request(&app, "GET", &format!("{base}/meta"), None, &[], None).await;
+    assert_eq!(serde_json::from_slice::<Value>(&meta).unwrap()["items"][0]["ranges"], true);
+    let file = state.user_local_storage_dir(&item.user_id).join(item.storage_path.unwrap());
+    let offline = tmp.path().join("offline");
+    std::fs::rename(&file, &offline).unwrap();
+    let failed = request(&app, "GET", &url, None, &[], None).await.0;
+    assert!(!failed.is_success());
+    assert_eq!(download_count(&state, &base), 0);
+    std::fs::rename(&offline, &file).unwrap();
+    let (a, b) = tokio::join!(
+        request(&app, "GET", &url, None, &[("range", "bytes=0-1")], None),
+        request(&app, "GET", &url, None, &[("range", "bytes=2-3")], None)
+    );
+    assert_eq!((a.0, b.0), (StatusCode::PARTIAL_CONTENT, StatusCode::PARTIAL_CONTENT));
+    assert_eq!(download_count(&state, &base), 1);
+    drop(app);
+    drop(state);
+    let db = Database::open(tmp.path().join("test.db")).unwrap();
+    let restarted = build_router(AppState::new(db, "test-jwt-secret".into(), root));
+    let saved = request(&restarted, "GET", &format!("{url}&download=1"), None, &[], None).await;
+    assert_eq!(saved.0, StatusCode::OK);
+    assert_eq!(saved.2, CLIP);
+}
+
+#[tokio::test]
 async fn grants_end_with_the_share_and_respect_settings() {
     let (app, state, _tmp) = test_server();
     let (token, base, item_id) = shared_clip(&app, json!({"max_downloads": 1})).await;
     let (_, granted) = grant(&app, &base, json!({"item_id": item_id})).await;
     let url = format!("{base}/preview/{item_id}?grant={}", granted["grant"].as_str().unwrap());
-    // The grant took the last download. It still reads; a new visitor cannot.
+    let (_, other_page) = grant(&app, &base, json!({"item_id": item_id})).await;
+    // Only the first page that reads data gets the last download.
     assert_eq!(request(&app, "GET", &url, None, &[("range", "bytes=0-1")], None).await.0, StatusCode::PARTIAL_CONTENT);
+    let other_url = format!("{base}/preview/{item_id}?grant={}", other_page["grant"].as_str().unwrap());
+    assert_eq!(request(&app, "GET", &other_url, None, &[], None).await.0, StatusCode::GONE);
     let mut other = Request::post(format!("{base}/preview-grant"))
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from(json!({"item_id": item_id}).to_string()))
@@ -477,5 +515,5 @@ async fn passcode_shares_grant_previews_only_with_a_ticket() {
     assert_eq!(status, StatusCode::OK);
     let (status, granted) = grant(&app, &base, json!({"item_id": item_id, "ticket": ticket["ticket"]})).await;
     assert_eq!(status, StatusCode::OK, "{granted}");
-    assert_eq!(download_count(&state, &base), 1);
+    assert_eq!(download_count(&state, &base), 0);
 }

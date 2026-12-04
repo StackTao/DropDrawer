@@ -90,7 +90,7 @@ DropDrawer 将**控制面**与**数据面**解耦：
 ### 分享页预览
 管理端「文件预览」页面决定分享页怎么预览文件，设置存在 `RuntimeSettings.preview`，保存后立即生效。
 
-- **选择顺序**：总开关关闭时不预览。否则按列表顺序找第一个认领该扩展名且未超过大小上限的外部服务，外部服务只用于有云端副本的文件（服务要自己下载文件）；找不到时用内置预览；再没有就只提供下载。
+- **选择顺序**　内置预览优先。对有云端副本的文件，另列第一个匹配格式及大小的外部服务。访客确认后，该服务可以读取原件。没有匹配查看器时仍可下载。
 - **内置预览**：都在访客浏览器里解析，资源经 `/api/preview/docs/{version}/{name}` 按需加载（第三方库在 `scripts/preview-assets` 里固定版本打包，许可证汇总在 `LICENSES.txt`）。
   - **图片**（`preview/images.mjs`）：可以缩放和拖动（Panzoom）。SVG 用 data: 地址当图片显示，不运行脚本也不加载外部资源；TIFF 用 UTIF 解出第一页；HEIC/HEIF 先试浏览器原生显示（Safari），画不出像素时在 Worker 里用 libheif（LGPL，`libheif.js` / `libheif.wasm` 原样单独分发）解码。只有 `heic_worker.js` 的响应 CSP 允许 `'wasm-unsafe-eval'`。
   - **文本**（`preview/text.mjs`）：先按 BOM → UTF-8 → GB18030 解码。Markdown 用 markdown-it（不接受原始 HTML）渲染后再经 DOMPurify 过滤，放进 `sandbox=""` 的 frame，网络图片不加载；CSV/TSV 用 Papa Parse 显示成表格（表头固定、按需追加行）；JSON 显示成可折叠的树；常见源代码用 highlight.js 高亮（超过 512 KB 不高亮）。都可以切换到源码。`txt`、`log` 直接显示。
@@ -101,13 +101,15 @@ DropDrawer 将**控制面**与**数据面**解耦：
   - **3D 模型**（`preview/model.mjs`）：glTF/GLB/STL/OBJ，复用 Three.js 0.160.0 模块，可旋转缩放；glTF 只用文件内嵌的资源，外部引用一律替换为空。分享页 CSP 的 `connect-src` 因此放行 `blob:` 和 `data:`。
   - **字体**（`preview/font.mjs`）：用 `FontFace` 加载后显示可编辑的样张，关闭时卸载。
   - **HTML、视频和音频**：见下文。
-- **预览授权**：`POST /api/s/{code}/preview-grant` 扣一次下载次数，换一个 2 小时有效的授权；`GET /api/s/{code}/preview/{item}?grant=…` 支持单段 Range（206 / 416），`&download=1` 以附件形式返回。授权读取不绑定 IP，每次都重新检查分享和预览设置。
+- **预览授权**　流式预览和外部查看器通过 `POST /api/s/{code}/preview-grant` 获取两小时授权。页面按文件复用正在申请或已取得的授权，刷新后不保留。不同页面独立，IP 只用于限制申请数量。SQLite 保存授权摘要、有效期和扣次状态，重启后仍可使用。签发时清理过期记录。授权地址在有效期内可读取原件，应避免记录查询参数或转发地址。
+- **计数**　授权申请、HEAD 和未取得数据的失败读取不扣次。首次取得数据（空文件为成功打开）后，在同一事务内检查额度、扣次并标记，之后中断仍计一次。并发分段、保存和 WOPI 内容读取共享该状态。撤销、到期和关闭预览仍会阻止新的授权读取。已交付的本地副本无法撤回。授权到期后再次读取需确认，可能已无额度。
+- **分段与缓存**　`GET /api/s/{code}/preview/{item}?grant=…` 支持单段 Range，追加 `&download=1` 保存原件。本地、Google Drive 和 S3 支持分段，WebDAV 取决于上游，百度和夸克按整份读取。无法分段时 ZIP 上限为 200 MiB，音视频按整份读取可能无法拖动。限次分享的本页文件缓存最多 16 项、合计 64 MiB，满后保留已有文件并暂停新缓存。流式授权不占这个缓存。
 - **外部服务**：都通过授权地址 `{公网地址}/api/s/{code}/preview/{item}?grant=…&download=1` 取文件，所以必须填写「DropDrawer 公网地址」，并且服务所在的机器要能访问到它。只有超级管理员能修改服务列表和公网地址，OnlyOffice 密钥只在服务器上加密保存。分享页的 CSP 按启用的服务动态放行 `frame-src`、`script-src`（OnlyOffice）和 `form-action`（WOPI）。
   - **kkFileView**：填服务地址（如 `http://kkfileview:8012`）。分享页内嵌 `{地址}/onlinePreview?url=<Base64(文件地址&fullfilename=文件名)>`。
   - **OnlyOffice Docs**：填服务地址和 JWT 密钥（未开启 JWT 时留空）。服务端经 `POST /api/s/{code}/preview-session/onlyoffice` 签发只读配置（`mode: view`、`edit: false`），访客改不了；分享页加载 `{地址}/web-apps/apps/api/documents/api.js`。
   - **WOPI（Collabora Online、Office Online Server）**：填 discovery 地址（如 `https://collabora.example.com/hosting/discovery`）。服务端缓存 discovery 1 小时，`POST /api/s/{code}/preview-session/wopi` 返回 `view` 动作地址，分享页用表单 POST `access_token` 打开。DropDrawer 只实现只读宿主：`GET /wopi/files/{code}_{item}`（CheckFileInfo，`ReadOnly`、不支持锁）和 `GET /wopi/files/{id}/contents`，不校验 proof key，靠授权码限制访问。动作地址必须与 discovery 地址同源。Collabora 需要在 `coolwsd.xml` 的 `storage.wopi.host` 里允许 DropDrawer 的域名。
   - **网址模板**：占位符 `{url}`、`{url_base64}`、`{name}`、`{ext}`、`{size}` 都会编码后填入，模板里的协议和域名必须是固定文字。例如微软在线查看器 `https://view.officeapps.live.com/op/embed.aspx?src={url}`（文件会发给微软，DropDrawer 必须能从公网访问）。kkFileView 和网址模板也可以设成在新标签页打开。
-- **交互网页**：默认只显示静态内容（去掉脚本、表单、链接和外部资源，放进 `sandbox=""` 的 frame）。管理员开启「允许运行网页脚本」并填写独立的预览站点后，访客可以点「在新标签页运行」：分享页打开 `{预览站点}/#随机数`，外壳页通过 `postMessage` 回报就绪，分享页校验来源后把网页文本交过去，外壳页断开 `opener` 再写入。预览站点由 `routes/preview_origin.rs` 按 `Host` 分流，只提供外壳页和 Three.js 模块，CSP 禁止联网、嵌套页面和 Worker。部署方式见[交互网页预览](CONFIGURATION.md#交互网页预览)。
+- **交互网页**　HTML 默认静态展示。用户主动运行后，分享页校验新窗口来源和随机标识，再传递内容及原始 Blob。独立站点断开 opener，保留工具栏，在仅允许脚本的沙箱内渲染。重载和保存复用原件。启动超时、脚本报错和 WebGL 初始化失败会提示，无法自动判断任意网页是否正确绘制。详见[配置与迁移](CONFIGURATION.md#交互网页预览)。
 
 ### 管理控制台 (`/admin`)
 - **启用与登录**：设置 `DROPDRAWER_ADMIN_ENABLED=true` 并通过本机命令创建管理员。账号可使用密码或已启用的 Google 登录，可配置 RFC 6238 TOTP；验证码一次性使用。会话为 12 小时 JWT，浏览器使用 `HttpOnly` 和 `SameSite=Strict` cookie。账号会话在退出、改密、停用或改角色后失效。同一 IP 的失败阈值为 15 分钟内 8 次，全站阈值为 60 次。开启 Turnstile 后，密码登录和 Google 授权启动都需要服务端验证挑战。配置与恢复方式见[服务端环境变量](CONFIGURATION.md#登录与管理控制台)。

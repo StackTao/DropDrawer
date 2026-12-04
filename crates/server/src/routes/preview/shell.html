@@ -2,24 +2,33 @@
 <html lang="__LANG__">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <title>__TITLE__</title>
 <style>
-  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; box-sizing: border-box;
-    font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #595962; background: #f5f5f7; text-align: center; }
-  @media (prefers-color-scheme: dark) { body { color: #a1a1aa; background: #101115; } }
+  :root { color-scheme: light dark; font: 14px/1.45 system-ui,sans-serif; }
+  body { margin: 0; height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
+  header { padding: max(8px,env(safe-area-inset-top)) 12px 8px; border-bottom: 1px solid GrayText; }
+  nav { display: flex; align-items: center; gap: 6px; }
+  strong { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  button { min-height: 44px; padding: 0 10px; font: inherit; border-radius: 9px; border: 1px solid GrayText; background: Canvas; color: CanvasText; cursor: pointer; }
+  small { display: block; margin-top: 6px; }
+  #status:not(:empty) { padding: 12px; text-align: center; }
+  iframe { flex: 1; min-height: 0; width: 100%; border: 0; background: white; color-scheme: light; }
 </style>
 </head>
 <body>
-<p id="status">__WAITING__</p>
+<header hidden>
+  <nav><button id="back"></button><strong></strong><button id="retry"></button><button id="save"></button></nav>
+  <small></small>
+</header>
+<div id="status" role="status">__WAITING__</div>
 <script type="application/json" id="shell-config">__SHELL_CONFIG__</script>
 <script>
-// The share page opens this tab and hands over the shared HTML by message.
-// The tab drops its opener before the shared scripts run, so they can never
-// reach or navigate the share page.
 (() => {
   const config = JSON.parse(document.getElementById("shell-config").textContent);
+  const en = document.documentElement.lang === "en";
+  const t = (zh, english) => en ? english : zh;
   const status = document.getElementById("status");
   const nonce = location.hash.slice(1);
   history.replaceState(null, "", location.pathname);
@@ -28,16 +37,89 @@
     status.textContent = config.direct;
     return;
   }
-  const allowed = origin => !config.share_origin || origin === config.share_origin;
+  const errors = {
+    timeout: t("网页启动超时，请重试或使用系统浏览器。", "Startup timed out. Retry or use your system browser."),
+    runtime: t("网页运行出错，可能缺少资源。请重试或下载原件。", "The page reported an error or missing resource. Retry or download the original."),
+    graphics: t("当前浏览器无法启动 WebGL，请换用系统浏览器。", "WebGL is unavailable. Try your system browser."),
+  };
+  let timer = setTimeout(() => status.textContent = errors.timeout, 20000);
+  let frame;
+  window.addEventListener("message", event => {
+    if (!frame || event.source !== frame.contentWindow || event.origin !== "null") return;
+    const kind = event.data;
+    if (!["ready", "runtime", "graphics"].includes(kind)) return;
+    clearTimeout(timer);
+    if (kind === "ready") {
+      if (status.textContent === config.loading) status.textContent = "";
+    } else if (status.textContent !== errors.graphics) status.textContent = errors[kind];
+  });
+  function run(html, name) {
+    clearTimeout(timer);
+    status.textContent = config.loading;
+    timer = setTimeout(() => status.textContent = errors.timeout, 15000);
+    if (frame) frame.remove();
+    frame = document.createElement("iframe");
+    if (!("sandbox" in frame) || !("srcdoc" in frame)) {
+      clearTimeout(timer);
+      status.textContent = errors.runtime;
+      return;
+    }
+    frame.title = name;
+    frame.setAttribute("sandbox", "allow-scripts");
+    frame.referrerPolicy = "no-referrer";
+    // Keep the toolbar outside the untrusted, opaque-origin document. Only
+    // the bundled module may be loaded as a script alongside inline code.
+    const module = location.origin + "/api/preview/three-0.160.0.js";
+    const policy = "default-src 'none'; script-src 'unsafe-inline' " + module +
+      "; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'";
+    const source = JSON.stringify(html).replace(/</g, "\\u003c");
+    frame.srcdoc = `<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer">
+      <meta http-equiv="x-dns-prefetch-control" content="off">
+      <meta http-equiv="Content-Security-Policy" content="${policy}">
+      <script>
+        addEventListener("error", e => {
+          if (e.target === window || e.target.tagName === "SCRIPT") parent.postMessage("runtime", "*");
+        }, true);
+        addEventListener("unhandledrejection", () => parent.postMessage("runtime", "*"));
+        addEventListener("webglcontextcreationerror", () => parent.postMessage("graphics", "*"), true);
+        addEventListener("DOMContentLoaded", () => parent.postMessage("ready", "*"));
+        for (const key of ["RTCPeerConnection", "webkitRTCPeerConnection", "mozRTCPeerConnection", "RTCDataChannel"]) {
+          Object.defineProperty(window, key, { value: undefined, writable: false, configurable: false });
+        }
+        document.write(${source});
+      <\/script>`;
+    document.body.append(frame);
+  }
   addEventListener("message", function receive(event) {
     const data = event.data;
-    if (event.source !== opener || !allowed(event.origin) || !data
+    if (event.source !== opener || (config.share_origin && event.origin !== config.share_origin) || !data
       || data.type !== "dropdrawer-preview-content" || data.nonce !== nonce || typeof data.html !== "string") return;
     removeEventListener("message", receive);
     window.opener = null;
-    document.open();
-    document.write(data.html);
-    document.close();
+    const name = data.name || "preview.html";
+    document.querySelector("strong").textContent = name;
+    document.querySelector("small").textContent = t("分享者提供的网页，请勿输入密码、提取码或其他隐私信息。", "Shared page. Never enter passwords, passcodes or private information.");
+    const button = (id, label, action) => {
+      const el = document.getElementById(id);
+      el.textContent = label;
+      el.onclick = action;
+    };
+    button("back", t("返回", "Back"), () => window.close());
+    button("retry", t("重载", "Reload"), () => run(data.html, name));
+    const original = data.original;
+    document.getElementById("save").hidden = !(original instanceof Blob);
+    button("save", t("下载原件", "Download"), () => {
+      const link = document.createElement("a");
+      const url = URL.createObjectURL(original.slice(0, undefined, "application/octet-stream"));
+      link.href = url;
+      link.download = name;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    });
+    document.querySelector("header").hidden = false;
+    run(data.html, name);
   });
   opener.postMessage({ type: "dropdrawer-preview-ready", nonce }, config.share_origin || "*");
 })();

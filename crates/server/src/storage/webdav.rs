@@ -148,6 +148,10 @@ impl StorageProvider for WebDavProvider {
             .header(reqwest::header::RANGE, range.header_value())
             .send()
             .await?;
+        // Some WebDAV servers ignore Range. Never label their full body 206.
+        if response.status() == reqwest::StatusCode::OK {
+            return Ok(None);
+        }
         partial_content(response, range).map(Some)
     }
 

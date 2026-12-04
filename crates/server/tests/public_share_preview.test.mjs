@@ -44,6 +44,7 @@ function page(items = [], userAgent = "", config = defaultConfig) {
     remove() {},
     showModal() { this.open = true; },
     setAttribute(key, value) { this[key] = value; },
+    append() {},
     replaceChildren(child) { this.child = child; },
     click() { saved.push(this.download); },
   });
@@ -226,7 +227,7 @@ test("interactive pages go only to the preview tab that answers with its nonce",
     data: { type: "dropdrawer-preview-content", nonce, html: "<p>scene</p>" }, origin: PREVIEW_ORIGIN,
   }]);
   assert.equal(p.window.message, undefined);
-  assert.match(get("preview-message").textContent, /running in the new tab/);
+  assert.match(get("preview-message").textContent, /Check the new tab/);
 });
 
 test("a blocked or silent preview tab says what went wrong", () => {
@@ -469,6 +470,7 @@ test("cloud media plays from one preview grant that also covers saving", async (
     calls.push(url);
     assert.ok(!url.includes("example"), "the passcode never appears in a URL");
     if (url.endsWith("/ticket")) return Response.json({ ticket: "temporary" });
+    if (options.method === "HEAD") return new Response(null, { headers: { "x-share-download-count": "1" } });
     assert.ok(url.endsWith("/preview-grant"));
     assert.deepEqual(JSON.parse(options.body), { item_id: "clip.mp4", ticket: "temporary" });
     return Response.json({ grant: "g/1", expires_in: 7200 });
@@ -479,8 +481,8 @@ test("cloud media plays from one preview grant that also covers saving", async (
   const player = get("preview-body").child;
   assert.equal(player.src, "/api/s/__SHARE_CODE__/preview/clip.mp4?grant=g%2F1");
   assert.equal(player.controls, true);
-  assert.match(get("usage").textContent, /1\/3/);
   p.closePreview();
+  await settle();
   await p.openPreview(0);
   await p.downloadFile(0);
   assert.equal(calls.filter(url => url.endsWith("/preview-grant")).length, 1);
@@ -518,7 +520,7 @@ test("kkFileView and URL templates receive the encoded grant URL and nothing els
   assert.equal(external.base64("中"), "5Lit");
 });
 
-test("external services take cloud copies first and leave other files to built-in viewers", () => {
+test("built-in previews remain available alongside optional external services", () => {
   const config = {
     ...defaultConfig, public_origin: "https://drop.example",
     providers: [
@@ -527,7 +529,7 @@ test("external services take cloud copies first and leave other files to built-i
     ],
   };
   const { context: p } = page([], "", config);
-  assert.equal(p.previewType(file("plan.docx", 50)), "external");
+  assert.equal(p.previewType(file("plan.docx", 50)), "office");
   assert.equal(p.previewProvider(file("plan.docx", 50)).id, "kk");
   assert.equal(p.previewProvider(file("plan.docx", 500)).id, "ms", "the next service takes larger files");
   assert.equal(p.previewType({ ...file("plan.docx", 50), cloud_ready: false }), "office");
@@ -652,4 +654,43 @@ test("archives without a cloud copy preview only up to the LAN limit", () => {
   assert.equal(p.innerKind("photo.png", 10), "image");
   assert.equal(p.innerKind("notes.md", 10), "text");
   assert.equal(p.innerKind("tool.exe", 10), null);
+});
+
+test("whole-only storage does not advertise oversized archives or media", () => {
+  const { context: p } = page();
+  for (const name of ["large.zip", "large.mp4"]) {
+    const item = { ...file(name, 400 * MB), ranges: false };
+    assert.equal(p.previewType(item), null);
+    assert.match(p.previewButton(item, 0, "mini-btn"), /full transfer/);
+    assert.ok(p.previewType({ ...item, size: MB }));
+  }
+});
+
+test("concurrent calls share one page grant and expiry requires an explicit decision", async () => {
+  const item = file("clip.mp4");
+  const { context: p } = page([item]);
+  let reads = 0;
+  p.fetch = async () => { reads++; return Response.json({ grant: "sample", expires_in: 7200 }); };
+  const signal = new AbortController().signal;
+  const urls = await Promise.all([p.previewGrant(item, signal), p.previewGrant(item, signal)]);
+  assert.equal(urls[0], urls[1]);
+  vm.runInContext('grants.get("clip.mp4").expires = 0', p);
+  p.window.confirm = () => false;
+  await assert.rejects(p.previewGrant(item, signal), /expired/);
+  assert.equal(reads, 1);
+});
+
+test("declining mobile handoff or external delivery does not start a transfer", async () => {
+  for (const name of ["page.html", "plan.dwg"]) {
+    const items = [file(name)];
+    const { context: p, get } = page(items, "MicroMessenger/8.0", {
+      ...scriptsOn, providers: [{ name: "Viewer", extensions: ["dwg"], max_bytes: MB }],
+    });
+    await p.load(null, { items, item_count: 1, download_count: 0, max_downloads: 1, size: 3 });
+    let prompts = 0;
+    p.window.confirm = () => { prompts++; return false; };
+    await p.openPreview(0);
+    assert.equal(prompts, 1);
+    assert.ok(!get("preview").open);
+  }
 });

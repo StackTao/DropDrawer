@@ -13,6 +13,7 @@ use crate::secret_box::{self, SecretBox};
 
 mod admin;
 mod admins;
+mod preview;
 mod push;
 mod system;
 
@@ -330,6 +331,17 @@ impl Database {
                  FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
                  FOREIGN KEY(item_id) REFERENCES drawer_items(id) ON DELETE CASCADE
              );
+
+             CREATE TABLE IF NOT EXISTS preview_grants (
+                 digest TEXT PRIMARY KEY,
+                 code TEXT NOT NULL REFERENCES share_links(code) ON DELETE CASCADE,
+                 item_id TEXT NOT NULL REFERENCES drawer_items(id) ON DELETE CASCADE,
+                 client TEXT NOT NULL,
+                 expires INTEGER NOT NULL,
+                 charged INTEGER NOT NULL DEFAULT 0
+             );
+             CREATE INDEX IF NOT EXISTS idx_preview_expiry ON preview_grants(expires);
+             CREATE INDEX IF NOT EXISTS idx_preview_client ON preview_grants(client);
 
              CREATE TABLE IF NOT EXISTS share_link_items (
                  share_code TEXT NOT NULL,

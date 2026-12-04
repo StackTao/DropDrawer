@@ -327,7 +327,7 @@ async fn wopi_item(
     file_id: &str,
     query: &WopiQuery,
     headers: &axum::http::HeaderMap,
-) -> Result<DrawerItemRow, (StatusCode, String)> {
+) -> Result<(DrawerItemRow, String), (StatusCode, String)> {
     let token = query.access_token.clone().or_else(|| {
         headers
             .get(header::AUTHORIZATION)
@@ -343,7 +343,7 @@ async fn wopi_item(
     if !settings.enabled || !settings.providers.iter().any(|p| p.kind == KIND_WOPI && p.claims(&item.name, item.size)) {
         return Err(refused());
     }
-    Ok(item)
+    Ok((item, token))
 }
 
 /// CheckFileInfo: a read-only file without locks.
@@ -354,7 +354,7 @@ pub(super) async fn wopi_check_file_info(
     Query(query): Query<WopiQuery>,
     headers: axum::http::HeaderMap,
 ) -> Result<Response, (StatusCode, String)> {
-    let item = wopi_item(&state, &ip, &file_id, &query, &headers).await?;
+    let (item, _) = wopi_item(&state, &ip, &file_id, &query, &headers).await?;
     let info = serde_json::json!({
         "BaseFileName": item.name,
         "Size": item.size,
@@ -379,14 +379,21 @@ pub(super) async fn wopi_check_file_info(
 
 /// GetFile: the whole file.
 pub(super) async fn wopi_get_file(
+    method: axum::http::Method,
     State(state): State<Arc<AppState>>,
     ClientIp(ip): ClientIp,
     Path(file_id): Path<String>,
     Query(query): Query<WopiQuery>,
     headers: axum::http::HeaderMap,
 ) -> Result<Response, (StatusCode, String)> {
-    let item = wopi_item(&state, &ip, &file_id, &query, &headers).await?;
-    let body = whole_file(&state, &item).await?;
+    let (item, token) = wopi_item(&state, &ip, &file_id, &query, &headers).await?;
+    let body = if method == axum::http::Method::HEAD {
+        Body::empty()
+    } else {
+        let body = whole_file(&state, &item).await?;
+        let code = file_id.split_once('_').ok_or_else(refused)?.0;
+        super::preview_grants::paid_body(&state, code, &item, &token, body).await?
+    };
     Response::builder()
         .header(header::CONTENT_TYPE, "application/octet-stream")
         .header(header::CONTENT_LENGTH, item.size.to_string())

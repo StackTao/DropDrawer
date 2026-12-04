@@ -187,11 +187,17 @@ async fn wopi_host_serves_read_only_info_and_contents_to_grant_holders() {
     assert_eq!(info["BaseFileName"], "plan.docx");
     assert_eq!(info["Size"], DOC.len());
     assert_eq!((info["ReadOnly"].clone(), info["UserCanWrite"].clone()), (json!(true), json!(false)));
+    let count = || state.db.get_share_link(&code).unwrap().unwrap().download_count;
+    let contents = format!("/wopi/files/{file_id}/contents?access_token={grant}");
+    assert_eq!(request(&app, "HEAD", &contents, &[], None).await.0, StatusCode::OK);
+    assert_eq!(count(), 0, "metadata and HEAD do not consume a download");
     let bearer = format!("Bearer {grant}");
     let (status, headers, body) = request(&app, "GET", &format!("/wopi/files/{file_id}/contents"),
         &[("authorization", bearer.as_str())], None).await;
     assert_eq!((status, body.as_slice()), (StatusCode::OK, DOC));
     assert_eq!(headers[header::CONTENT_SECURITY_POLICY], "sandbox");
+    assert_eq!(request(&app, "GET", &contents, &[], None).await.0, StatusCode::OK);
+    assert_eq!(count(), 1, "repeated WOPI reads share the same charge");
 
     assert_eq!(request(&app, "GET", &format!("/wopi/files/{file_id}?access_token=forged"), &[], None).await.0, StatusCode::FORBIDDEN);
     assert_eq!(request(&app, "GET", &format!("/wopi/files/{file_id}"), &[], None).await.0, StatusCode::UNAUTHORIZED);

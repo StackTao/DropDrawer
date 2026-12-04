@@ -818,7 +818,6 @@ async fn ranged_reads_accept_only_the_exact_partial_content() {
     let parts: Vec<Bytes> = stream.try_collect().await.unwrap();
     assert_eq!(parts.concat(), b"2345");
     assert_eq!(mock.requests()[0].headers["range"], "bytes=2-5");
-    for key in ["full", "shifted"] {
-        assert!(provider.resolve_share_range(key, range).await.is_err(), "{key}");
-    }
+    assert!(provider.resolve_share_range("full", range).await.unwrap().is_none());
+    assert!(provider.resolve_share_range("shifted", range).await.is_err());
 }

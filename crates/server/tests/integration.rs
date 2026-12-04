@@ -4963,6 +4963,12 @@ async fn interactive_previews_run_only_on_the_separate_preview_origin() {
     let page = get(app.clone(), "drawer.example", "GET", "/s/abcdefgh").await;
     assert_eq!(page.headers()["cross-origin-opener-policy"], "same-origin-allow-popups");
 
+    let dedicated = dropdrawer_server::routes::preview_router(_state.clone());
+    assert_eq!(get(dedicated.clone(), "preview.example.net", "GET", "/").await.status(), StatusCode::OK);
+    assert_eq!(get(dedicated.clone(), "drawer.example", "GET", "/health").await.status(), StatusCode::NOT_FOUND);
+    let module = get(dedicated, "preview.example.net", "GET", "/api/preview/three-0.160.0.js").await;
+    assert_eq!(module.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
+
     // On the preview origin only the preview page and Three.js exist.
     for host in ["preview.example.net", "PREVIEW.example.net:443"] {
         let shell = get(app.clone(), host, "GET", "/").await;

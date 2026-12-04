@@ -17,7 +17,7 @@
       html: { title: t("网页（HTML）"), desc: t("默认去掉脚本后静态显示。") },
       video: { title: t("视频"), desc: t("用浏览器自带的播放器播放，可以拖动进度。只在本机设备上的文件最多预览 300 MB。") },
       audio: { title: t("音频"), desc: t("用浏览器自带的播放器播放。浏览器不支持的编码会提示下载。") },
-      archive: { title: t("压缩包"), desc: t("只读取 ZIP 的目录就能浏览文件夹和文件，可以直接打开里面 20 MB 以内的图片和文本。只在本机设备上的压缩包最多预览 200 MB。") },
+      archive: { title: t("压缩包"), desc: t("支持分段读取时只读取 ZIP 目录和选中的条目。无法分段时最多读取 200 MiB。") },
       epub: { title: "EPUB", desc: t("按章节阅读电子书，图片和样式都在书里，不加载网络资源。") },
       model: { title: t("3D 模型"), desc: t("glTF/GLB、STL、OBJ，可以旋转和缩放。只显示单个文件里的内容，不读取它引用的其他文件。") },
       font: { title: t("字体"), desc: t("用字体文件显示示例文字，访客可以输入自己的文字。") },
@@ -262,7 +262,7 @@
     const interactive = h("div", { class: "group" },
       row({
         title: t("允许运行网页脚本"),
-        desc: t("访客可以在新标签页里运行分享网页的脚本（比如 three.js 演示）。网页在单独的预览站点上运行，拿不到分享页、接口和管理端，也不能联网，但仍可能伪装成登录框，只在信任分享者时开启。"),
+        desc: t("可信网页可在独立站点的隔离框中运行脚本。浏览器会限制网络访问，但不能保证完全离线。请勿输入敏感信息。"),
         disabled: !master,
         control: draftSwitch("preview.interactive_html.enabled", {
           disabled: !master, label: t("允许运行网页脚本"), id: "preview-interactive",
@@ -271,12 +271,21 @@
       h("div", { class: "row stack" + (master ? "" : " disabled") },
         h("div", { class: "fields" },
           ctx.field(t("预览站点地址"), previewOrigin)),
-        h("div", { class: "row-desc" }, t("必须和管理端、分享页不同源，最好用单独的域名，把它也解析到本服务（反向代理要转发 Host）。同一主机换端口时，用环境变量 DROPDRAWER_PREVIEW_BIND 再监听一个端口。不填则网页只显示静态内容。只有超级管理员可以修改。"))));
+        ctx.btn(t("测试已保存的预览站点"), { size: "sm", onclick: () => {
+          // Keep the admin opener isolated. The public test page performs
+          // exactly the same popup handoff as a recipient, using a sample.
+          const raw = ctx.S.draft.preview.public_origin || location.origin;
+          let url;
+          try { url = new URL("/s/preview-check", raw); } catch { return ctx.toast(t("请检查公网地址"), "err"); }
+          if (!["http:", "https:"].includes(url.protocol)) return ctx.toast(t("请检查公网地址"), "err");
+          window.open(url.href, "_blank", "noopener,noreferrer");
+        } }),
+        h("div", { class: "row-desc" }, t("建议使用独立注册域名和 HTTPS，反向代理须保留 Host 和非默认端口。保存并启用后，点击测试，在新页运行内置样例。未配置时仅显示静态内容。"))));
     return h("div", { class: "page" },
       sectionTitle(t("总开关")), general,
       sectionTitle(t("内置预览"), t("按类别设置扩展名和大小上限。超过上限或不在列表里的文件只提供下载。同一扩展名只能属于一个已启用的类别。")),
       builtinGroup(ctx, master),
-      sectionTitle(t("外部预览服务"), t("按列表顺序优先于内置预览，只对有云端副本的文件生效。没有云端副本或服务不认领的文件仍用内置预览。")),
+      sectionTitle(t("外部预览服务"), t("内置预览优先。云端文件可另选列表中首个匹配的外部服务，访客确认后该服务可读取原件。")),
       providerSection(ctx, master),
       sectionTitle(t("网页预览")), interactive);
   }

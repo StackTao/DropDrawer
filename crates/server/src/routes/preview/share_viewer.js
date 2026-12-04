@@ -48,23 +48,34 @@ function previewProvider(item) {
 
 /** Viewer for a drawer item, or null. */
 function previewType(item) {
+  return builtinType(item) || (previewProvider(item) ? "external" : null);
+}
+
+function builtinType(item) {
   if (!PREVIEW_CONFIG.enabled || !item || item.kind !== "file") return null;
-  if (previewProvider(item)) return "external";
   const ext = extensionOf(item.name);
   if (!ext) return null;
   const format = PREVIEW_CONFIG.formats.find(f => f.extensions.includes(ext));
   if (!format || item.size > format.max_bytes) return null;
   if (format.category === "video" || format.category === "audio") {
-    return MEDIA_TYPES[ext] && (item.cloud_ready || item.size <= LAN_MEDIA_LIMIT) ? format.category : null;
+    return MEDIA_TYPES[ext] && ((item.cloud_ready && item.ranges !== false) || item.size <= LAN_MEDIA_LIMIT) ? format.category : null;
   }
-  if (format.category === "archive") return item.cloud_ready || item.size <= LAN_ARCHIVE_LIMIT ? "archive" : null;
+  if (format.category === "archive") return (item.cloud_ready && item.ranges !== false) || item.size <= LAN_ARCHIVE_LIMIT ? "archive" : null;
   if (format.category !== "image") return format.category;
   return IMAGE_EXTENSIONS.has(ext) ? "image" : null;
 }
 
 function previewButton(item, idx, style) {
-  return previewType(item)
-    ? `<button class="${style}" data-preview aria-label="${T.preview} ${esc(item.name)}" onclick="openPreview(${idx})">${T.preview}</button>` : "";
+  const builtin = builtinType(item);
+  const ext = extensionOf(item.name);
+  const format = PREVIEW_CONFIG.formats.find(f => f.extensions.includes(ext));
+  if (!builtin && !previewProvider(item) && PREVIEW_CONFIG.enabled && format && item.size <= format.max_bytes &&
+      ["archive", "video", "audio"].includes(format.category)) {
+    return `<span class="preview-note">${T.wholeTooLarge}</span>`;
+  }
+  const provider = previewProvider(item);
+  const button = (label, external) => `<button class="${style}" data-preview aria-label="${esc(label)} ${esc(item.name)}" onclick="openPreview(${idx}, ${external})">${esc(label)}</button>`;
+  return (builtin ? button(T.preview, false) : "") + (provider ? button(T.external, true) : "");
 }
 
 /** Whether this browser can probably play the file. "" from canPlayType means no. */
@@ -126,6 +137,27 @@ function randomHex(bytes) {
 }
 
 let handoff = null;
+// The admin opens this page without an opener. Exercise the same HTTPS,
+// popup handshake, sandbox and local module as a real share, without a file.
+function checkPreviewSite(root) {
+  const origin = PREVIEW_CONFIG.preview_origin;
+  if (!PREVIEW_CONFIG.interactive_html || !origin || origin === location.origin ||
+      (!origin.startsWith("https://") && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin))) {
+    root.textContent = T.checkConfig;
+    return;
+  }
+  const button = document.createElement("button");
+  button.textContent = T.checkSite + " · " + origin;
+  const result = document.createElement("p");
+  result.id = "check-result";
+  button.onclick = () => {
+    const sample = '<script type="module">import { REVISION } from "https://unpkg.com/three@0.160.0/build/three.module.js";' +
+      'document.body.textContent = ' + JSON.stringify(T.checkOk) + ' + REVISION;</script>';
+    runInNewTab(sample, T.checkSite, null, result);
+  };
+  root.replaceChildren(button, result);
+}
+
 function stopHandoff() {
   if (!handoff) return;
   clearTimeout(handoff.timer);
@@ -138,13 +170,14 @@ function stopHandoff() {
  * is ready. Only that tab, on that origin, gets the page, and the tab drops
  * its link back to this page before the shared scripts run.
  */
-function runInNewTab(text) {
+function runInNewTab(text, name, original, output = message) {
   stopHandoff();
   const origin = PREVIEW_CONFIG.preview_origin;
   const nonce = randomHex(16);
   const tab = window.open(origin + "/#" + nonce, "_blank");
   if (!tab) {
-    message.textContent = T.popupBlocked;
+    copyLink.hidden = false;
+    output.textContent = T.popupBlocked + (embedded ? " " + T.embedded : "");
     return;
   }
   const html = interactiveCopy(text, origin);
@@ -153,16 +186,17 @@ function runInNewTab(text) {
     if (event.source !== tab || event.origin !== origin || !data
       || data.type !== "dropdrawer-preview-ready" || data.nonce !== nonce) return;
     stopHandoff();
-    tab.postMessage({ type: "dropdrawer-preview-content", nonce, html }, origin);
-    message.textContent = T.tabOpened;
+    tab.postMessage({ type: "dropdrawer-preview-content", nonce, html, name, original }, origin);
+    output.textContent = T.tabOpened;
   };
   window.addEventListener("message", listener);
   const timer = setTimeout(() => {
     stopHandoff();
-    message.textContent = T.tabFailed;
+    copyLink.hidden = false;
+    output.textContent = T.tabFailed;
   }, HANDOFF_TIMEOUT);
   handoff = { listener, timer };
-  message.textContent = "";
+  output.textContent = "";
 }
 
 /**
@@ -207,29 +241,29 @@ function scriptOnlyNotice() {
   return note;
 }
 
-function runCard(text) {
+function runCard(text, name, original) {
   const launch = document.createElement("section");
   launch.className = "launch";
   launch.innerHTML = `<svg aria-hidden="true" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
     <rect x="2" y="4" width="28" height="24" rx="4"/><path d="M2 10h28M14 15l7 4-7 4z"/></svg>
     <h2>${T.webTitle}</h2><p>${T.needsScript}</p><button>${T.runInTab}</button>`;
-  launch.querySelector("button").onclick = () => runInNewTab(text);
+  launch.querySelector("button").onclick = () => runInNewTab(text, name, original);
   return launch;
 }
 
 /** Shows the static copy, plus a way to run the page when the admin allows it. */
-function showHtml(text, name) {
+function showHtml(text, name, original) {
   copyLink.hidden = !embedded;
   message.textContent = "";
   const runs = Boolean(PREVIEW_CONFIG.interactive_html && PREVIEW_CONFIG.preview_origin);
   const frame = htmlFrame(text, name);
   if (!frame) {
     mode.hidden = true;
-    return body.replaceChildren(runs ? runCard(text) : scriptOnlyNotice());
+    return body.replaceChildren(runs ? runCard(text, name, original) : scriptOnlyNotice());
   }
   mode.hidden = !runs;
   mode.textContent = T.runInTab;
-  mode.onclick = () => runInNewTab(text);
+  mode.onclick = () => runInNewTab(text, name, original);
   body.replaceChildren(frame);
 }
 
@@ -307,7 +341,6 @@ function step(direction) {
   const button = document.getElementById(direction < 0 ? "preview-prev" : "preview-next");
   const target = neighbour(currentIndex, direction);
   if (target === null || button.disabled) return;
-  clearPreview();
   openPreview(target);
 }
 
