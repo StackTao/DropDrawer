@@ -1,7 +1,9 @@
 // Download data comes directly from the sender's WebRTC data channel.
-window.receiveLanShare = async function (base, item, passcode, progress, attempt, preview = false) {
+window.receiveLanShare = async function (base, item, passcode, progress, attempt, preview = false, signal) {
   if (!window.RTCPeerConnection) throw new Error("WebRTC is unavailable");
   const peer = new RTCPeerConnection({ iceServers: [] });
+  const cancel = () => peer.close();
+  if (signal) signal.addEventListener("abort", cancel);
   let disk;
   let tempName;
   let writer;
@@ -11,7 +13,10 @@ window.receiveLanShare = async function (base, item, passcode, progress, attempt
   const chunks = [];
   const windowSize = 512 * 1024;
   const request = async (path, body) => {
+    if (signal && signal.aborted) throw new Error("Cancelled");
     const controller = new AbortController();
+    const abort = () => controller.abort();
+    if (signal) signal.addEventListener("abort", abort);
     const timer = setTimeout(() => controller.abort(), 10000);
     try {
       const response = await fetch(base + path, {
@@ -27,6 +32,7 @@ window.receiveLanShare = async function (base, item, passcode, progress, attempt
       }
       return await response.json();
     } finally {
+      if (signal) signal.removeEventListener("abort", abort);
       clearTimeout(timer);
     }
   };
@@ -54,7 +60,7 @@ window.receiveLanShare = async function (base, item, passcode, progress, attempt
     }
 
     // Spool larger transfers to disk when supported by the browser.
-    if (item.size >= 32 * 1024 * 1024 && navigator.storage?.getDirectory) {
+    if (!preview && item.size >= 32 * 1024 * 1024 && navigator.storage && navigator.storage.getDirectory) {
       try {
         disk = await navigator.storage.getDirectory();
         tempName = "dropdrawer-share-" + reply.session;
@@ -115,8 +121,7 @@ window.receiveLanShare = async function (base, item, passcode, progress, attempt
       progress(0);
       channel.send("start:" + grant.start_token);
     });
-    // Previews are below the disk spooling threshold. Keep the receipt alive
-    // just as for a regular download, but let the page display the bytes.
+    // Previews stay in bounded page memory and never create a disk spool.
     if (preview) {
       saved = true;
       return blob;
@@ -134,6 +139,7 @@ window.receiveLanShare = async function (base, item, passcode, progress, attempt
       if (disk) disk.removeEntry(tempName).catch(() => {});
     }, 60000);
   } finally {
+    if (signal) signal.removeEventListener("abort", cancel);
     clearTimeout(idleTimer);
     if (saved) setTimeout(() => peer.close(), 1000);
     else peer.close();

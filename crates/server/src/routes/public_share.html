@@ -84,12 +84,18 @@
   }
   .bundle-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
   .err { color: var(--error); font-size: 12.5px; margin-top: 8px; }
+  .browser-help { font-size: 13px; line-height: 1.55; padding: 12px; margin-bottom: 16px;
+    border: 1px solid var(--line); border-radius: 10px; background: var(--row); }
+  .manual-link { width: 100%; margin: 8px 0; }
+  .browser-help button { margin-top: 8px; }
+  #preview-copy { font-size: 12px; padding-inline: 6px; }
   .preview-single { margin-bottom: 10px; background: var(--button); color: var(--ink); }
   .preview-note { font-size: 12px; line-height: 1.5; color: var(--muted); margin: 0 0 12px; }
   body:has(dialog[open]) { overflow: hidden; }
-  #preview { inset: 0; width: 100%; height: 100%; height: 100dvh; max-width: none; max-height: none;
+  #preview { top: 0; left: 0; inset: 0; width: 100%; height: 100%; height: 100dvh; max-width: none; max-height: none;
     margin: 0; padding: 0; border: 0; background: var(--base); color: var(--ink); }
-  #preview[open] { display: flex; flex-direction: column; }
+  #preview:not([open]) { display: none; }
+  #preview[open] { position: fixed; z-index: 10; display: flex; flex-direction: column; }
   #preview [hidden] { display: none; }
   .preview-bar { display: flex; align-items: center; gap: 8px; padding: 6px 14px;
     padding-top: max(6px, env(safe-area-inset-top)); border-bottom: 1px solid var(--line);
@@ -108,6 +114,17 @@
   #preview-body iframe { display: block; width: 100%; height: 100%; border: 0; background: white; }
   #preview-body pre { max-width: 88ch; margin: auto; padding: clamp(18px, 4vw, 48px);
     white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.65; }
+  #preview-body.document-view { display: flex; flex-direction: column; }
+  .pdf-bar, .office-note { display: flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 6px; background: var(--card); font-size: 13px; text-align: center; }
+  .pdf-bar button { width: auto; min-width: 40px; padding: 0 10px; background: var(--button); color: var(--ink); }
+  .pdf-bar button:disabled { cursor: default; }
+  .pdf-bar input { flex: none; width: 54px; padding: 6px 2px; text-align: center; }
+  .pdf-bar span { font-variant-numeric: tabular-nums; }
+  @media (max-width: 360px) { .pdf-bar { gap: 3px; } .pdf-bar button { padding: 0 5px; } }
+  .pdf-stage { flex: 1; overflow: auto; padding: 12px; }
+  .pdf-stage canvas { display: block; margin: auto; background: white; box-shadow: 0 2px 12px var(--shadow); }
+  .office-note + iframe { flex: 1; min-height: 0; }
   .launch { min-height: 100%; display: grid; place-content: center; justify-items: center;
     padding: 28px 24px 8vh; text-align: center; background: radial-gradient(ellipse at top, var(--top), var(--base) 75%); }
   .launch svg { width: 64px; height: 64px; color: var(--focus); background: var(--row);
@@ -127,19 +144,22 @@
 <body>
 <div class="card">
   <div class="brand"><img class="logo" src="/admin/assets/logo.svg" alt="" /><span>__BRAND__</span></div>
-  <div id="app">__LOADING__</div>
+  <div id="browser-help" class="browser-help" hidden></div>
+  <div id="app">__LOADING__<p class="preview-note">__BROWSER_HINT__</p></div>
 </div>
 <dialog id="preview" aria-labelledby="preview-name">
   <div class="preview-bar">
     <button id="preview-close" autofocus><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m14 5-7 7 7 7"/></svg></button>
     <strong id="preview-name"></strong>
+    <button id="preview-copy" hidden></button>
     <button id="preview-mode" hidden></button>
     <button id="preview-save" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span></span></button>
   </div>
+  <input class="manual-link" id="preview-url" readonly hidden>
   <div id="preview-message" class="preview-note" role="status"></div>
   <div id="preview-body"></div>
 </dialog>
-<script src="/api/share-peer.js?v=2"></script>
+<script src="/api/share-peer.js?v=3"></script>
 <script>
 const code = "__SHARE_CODE__";
 const EN = document.documentElement.lang === "en";
@@ -156,9 +176,17 @@ const T = EN ? {
   file: "File",
   copyText: "Copy text",
   preview: "Preview", loading: "Loading preview…",
-  counted: "Opening a new preview counts as one download. Save from the preview to avoid using another.",
+  counted: "Retrieving a file uses one download. While this page keeps a copy, you can reopen or save it. Refreshing clears the copy.",
   webTitle: "Interactive page", needsScript: "Only run files you trust. This page runs the sender’s scripts. Never enter passwords, passcodes or other private information.",
-  runtimeError: "The page could not run. It may need an unavailable library or browser feature. Try downloading the original.",
+  pageNumber: "Page number", previous: "Prev", next: "Next", zoomIn: "Zoom in", zoomOut: "Zoom out", document: "Document preview",
+  flow: "Reading view · Layout may differ from the original",
+  passwordDoc: "This document requires a password. Download it to open locally.",
+  embedded: "If the preview is blank in WeChat or QQ, use the top-right menu to open in a browser, or copy the link.",
+  switchFirst: "This link has a download limit. Switch browsers before previewing. A new browser cannot reuse this page’s copy.",
+  copyLink: "Copy link", manualCopy: "Copy this link into your browser",
+  runtimeError: "The page could not run. Try your system browser or save the original here if the download limit is used up.",
+  startupError: "The preview did not start. This browser may block embedded pages. Try your system browser.",
+  graphicsError: "3D graphics could not start. Try a browser with WebGL enabled, or save the original.",
   runHtml: "Run interactive preview", tryHtml: "Interactive mode", stopHtml: "Stop", back: "Back",
   previewError: "Cannot display this file. Try downloading the original.",
   download: "Download",
@@ -184,9 +212,17 @@ const T = EN ? {
   file: "文件",
   copyText: "复制文本",
   preview: "预览", loading: "正在加载预览…",
-  counted: "每次重新读取文件预览会占用一次下载额度。在预览中保存不重复计次。",
+  counted: "首次读取文件占用一次下载额度。本页缓存还在时，可重复预览和保存。刷新会清除缓存，建议先保存。",
   webTitle: "交互式网页", needsScript: "仅运行可信文件。页面会执行发送者提供的脚本，请勿输入密码、提取码或其他隐私信息。",
-  runtimeError: "页面运行出错，可能依赖尚未支持的外部库或浏览器功能。可下载原文件查看。",
+  pageNumber: "页码", previous: "上一页", next: "下一页", zoomIn: "放大", zoomOut: "缩小", document: "文档预览",
+  flow: "阅读模式 · 排版可能与原文件不同",
+  passwordDoc: "此文档需要密码，请下载后在本地打开。",
+  embedded: "微信或 QQ 中预览空白？点右上角菜单，选择「在浏览器打开」，也可以复制链接。",
+  switchFirst: "此链接限制下载次数，建议先切换浏览器再预览。换浏览器后不能复用本页缓存。",
+  copyLink: "复制链接", manualCopy: "请复制此链接到系统浏览器",
+  runtimeError: "页面运行出错，请尝试系统浏览器。如果额度已用完，请在当前页面保存原文件。",
+  startupError: "预览未能启动，当前浏览器可能限制了内嵌页面。请尝试用系统浏览器打开。",
+  graphicsError: "无法启动 3D 画面，请使用支持 WebGL 的系统浏览器，或在本页保存原文件。",
   runHtml: "运行交互预览", tryHtml: "交互模式", stopHtml: "停止运行", back: "返回",
   previewError: "无法显示此文件，请尝试下载原文件。",
   download: "下载",
@@ -203,6 +239,36 @@ const T = EN ? {
   waiting: "等待发送端。请让发送方保持 DropDrawer 在线，双方连接到同一局域网后重试。",
 };
 let currentPasscode = new URLSearchParams(location.search).get("p") || "";
+
+// A sandboxed srcdoc inherits its base URL. Keep legacy passcodes out of it.
+if (currentPasscode) history.replaceState(null, "", location.pathname);
+const embedded = /MicroMessenger|\bQQ\/|QQTheme|Qzone/i.test(window.navigator && window.navigator.userAgent || "");
+
+async function copyShareLink(button) {
+  const url = location.origin + "/s/" + encodeURIComponent(code);
+  try {
+    await navigator.clipboard.writeText(url);
+    button.textContent = T.copied;
+  } catch {
+    // Some in-app browsers do not expose the clipboard API.
+    let input = document.getElementById("preview-url");
+    if (button !== copyLink) {
+      input = button.parentElement.querySelector("input");
+      if (!input) {
+        input = document.createElement("input");
+        input.className = "manual-link";
+        input.readOnly = true;
+        button.after(input);
+      }
+    }
+    input.hidden = false;
+    input.value = url;
+    input.setAttribute("aria-label", T.manualCopy);
+    if (button !== copyLink) button.textContent = T.manualCopy;
+    input.focus();
+    input.select();
+  }
+}
 
 function fmtBytes(b) {
   if (b < 1024) return b + " B";
@@ -256,6 +322,15 @@ async function load(errMsg, preloaded) {
   const countInfo = d.item_count > 1 ? T.count(d.item_count) : "";
   const limitInfo = `<span id="usage">${T.downloads(d.download_count, d.max_downloads)}</span>`;
   usage = { count: d.download_count, max: d.max_downloads };
+  if (embedded) {
+    const help = document.getElementById("browser-help");
+    help.hidden = false;
+    help.textContent = T.embedded + (d.max_downloads ? " " + T.switchFirst : "");
+    const copy = document.createElement("button");
+    copy.textContent = T.copyLink;
+    copy.onclick = () => copyShareLink(copy);
+    help.append(copy);
+  }
   const expInfo = d.expires_at ? T.expires(new Date(d.expires_at).toLocaleString(LOCALE, { dateStyle: "medium", timeStyle: "short" })) : "";
 
   if (d.locked) {
@@ -368,21 +443,38 @@ function copyBundleText(idx, btn) {
 const dialog = document.getElementById("preview");
 const body = document.getElementById("preview-body");
 const message = document.getElementById("preview-message");
+const copyLink = document.getElementById("preview-copy");
+copyLink.onclick = () => copyShareLink(copyLink);
 const mode = document.getElementById("preview-mode");
 const save = document.getElementById("preview-save");
 const closeButton = document.getElementById("preview-close");
-// Bound retained bytes while allowing a bundle recipient to save recently
-// previewed originals without spending another download.
+// Quotas count delivery. Keep bounded copies in this page so the last recipient
+// can still save or reopen an already delivered file without another claim.
 const previews = new Map();
-let usage, imageUrl;
+let usage, imageUrl, active, startupTimer;
+// Closing a viewer must not discard an in-flight last download. Keep the
+// transfer alive until it reaches the page cache, or the page itself is left.
+const pageLifetime = new AbortController();
+function isOpen() { return dialog.hasAttribute("open"); }
+function closePreview() {
+  if (typeof dialog.close === "function") dialog.close();
+  else dialog.removeAttribute("open");
+  clearPreview();
+}
 closeButton.title = T.back;
 closeButton.setAttribute("aria-label", T.back);
-closeButton.onclick = () => dialog.close();
+closeButton.onclick = closePreview;
 save.title = T.download;
 save.setAttribute("aria-label", T.download);
 save.querySelector("span").textContent = T.download;
 
 function clearPreview() {
+  clearTimeout(startupTimer);
+  copyLink.hidden = true;
+  document.getElementById("preview-url").hidden = true;
+  if (active) active.abort();
+  active = null;
+  body.className = "";
   body.replaceChildren();
   mode.hidden = true;
   mode.onclick = null;
@@ -391,19 +483,20 @@ function clearPreview() {
   imageUrl = null;
 }
 dialog.onclose = () => {
-  if (!dialog.open) clearPreview();
+  if (!isOpen()) clearPreview();
 };
 // A page restored from browser history must never resume a shared script.
-window.addEventListener("pagehide", () => {
-  if (dialog.open) dialog.close();
-  clearPreview();
-  previews.clear();
+window.addEventListener("pagehide", () => { pageLifetime.abort(); closePreview(); previews.clear(); });
+window.addEventListener("pageshow", event => {
+  if (event.persisted) location.reload();
 });
 
 function previewType(item) {
-  if (item?.kind !== "file") return null;
+  if (!item || item.kind !== "file") return null;
   if (!item.name.includes(".")) return null;
   const ext = item.name.toLowerCase().split(".").pop();
+  if (ext === "pdf" && item.size <= 50 * 1024 * 1024) return "pdf";
+  if (/^(docx?|xlsx?|pptx?)$/.test(ext) && item.size <= 20 * 1024 * 1024) return "office";
   if (item.size <= 20 * 1024 * 1024 && /^(png|jpe?g|gif|webp|avif|bmp)$/.test(ext))
     return "image/" + (ext === "jpg" ? "jpeg" : ext);
   if (item.size > 2 * 1024 * 1024) return null;
@@ -412,32 +505,43 @@ function previewType(item) {
 }
 
 function previewButton(item, idx, style) {
-  return previewType(item) && typeof dialog.showModal === "function"
+  return previewType(item)
     ? `<button class="${style}" data-preview aria-label="${T.preview} ${esc(item.name)}" onclick="openPreview(${idx})">${T.preview}</button>` : "";
 }
 
-function savePreview(item) {
+function savePreview(item, blob) {
   // Never expose uploaded HTML as a same-origin navigable HTML blob.
-  const url = URL.createObjectURL(previews.get(item).slice(0, undefined, "application/octet-stream"));
+  const url = URL.createObjectURL(blob.slice(0, undefined, "application/octet-stream"));
   const link = document.createElement("a");
   link.href = url;
   link.download = item.name;
+  document.body.append(link);
   link.click();
+  link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
-async function readPreview(item) {
+async function readPreview(item, signal) {
   const attempt = {};
-  try {
-    return await window.receiveLanShare(shareApi, item, currentPasscode,
-      n => { message.textContent = T.transferring(n); }, attempt, true);
-  } catch (error) {
-    if (error.accessDenied) throw error;
-    if (!item.cloud_ready) throw new Error(T.waiting);
+  // Embedded browsers may expose WebRTC without completing negotiation.
+  // A cloud copy can be read directly with the same ticket and quota checks.
+  if (!embedded || !item.cloud_ready) {
+    try {
+      return await window.receiveLanShare(shareApi, item, currentPasscode,
+        n => { if (!signal || !signal.aborted) message.textContent = T.transferring(n); }, attempt, true, signal);
+    } catch (error) {
+      if ((signal && signal.aborted) || error.accessDenied) throw error;
+      if (!item.cloud_ready) throw new Error(T.waiting);
+    }
   }
   message.textContent = T.cloud;
-  const response = await fetch(await buildDlUrl(item.id, attempt.session));
+  const response = await fetch(await buildDlUrl(item.id, attempt.session), { signal, cache: "no-store" });
   if (!response.ok) throw new Error(await response.text());
+  if (!response.body || !response.body.getReader) {
+    const blob = await response.blob();
+    if (blob.size !== item.size) throw new Error(T.previewError);
+    return blob;
+  }
   const reader = response.body.getReader();
   const chunks = [];
   let size = 0;
@@ -450,6 +554,7 @@ async function readPreview(item) {
       throw new Error(T.previewError);
     }
     chunks.push(value);
+    if (item.size) message.textContent = T.cloud + " · " + Math.floor(size * 100 / item.size) + "%";
   }
   if (size !== item.size) throw new Error(T.previewError);
   return new Blob(chunks);
@@ -463,37 +568,53 @@ const threeModules = [
   "https://registry.npmmirror.com/three/0.160.0/files/build/three.module.js",
 ];
 
+function previewFailure(text) {
+  clearTimeout(startupTimer);
+  message.textContent = text;
+  copyLink.hidden = false;
+}
+
 window.addEventListener("message", event => {
-  if (event.data === "preview-runtime-error" && event.origin === "null" &&
-      event.source && event.source === body.querySelector("iframe")?.contentWindow) {
-    message.textContent = T.runtimeError;
-  }
+  const frame = body.querySelector("iframe");
+  if (event.origin !== "null" || !event.source || !frame || event.source !== frame.contentWindow) return;
+  if (event.data === "preview-ready") clearTimeout(startupTimer);
+  if (event.data === "preview-runtime-error") previewFailure(T.runtimeError);
+  if (event.data === "preview-graphics-error") previewFailure(T.graphicsError);
 });
 
 function htmlFrame(text, name, interactive) {
   const frame = document.createElement("iframe");
-  if (!("sandbox" in frame)) throw new Error(T.previewError);
+  if (!("sandbox" in frame) || !("srcdoc" in frame)) throw new Error(T.previewError);
   frame.title = name;
   frame.referrerPolicy = "no-referrer";
   frame.setAttribute("sandbox", interactive ? "allow-scripts" : "");
   frame.setAttribute("allow", "camera 'none'; microphone 'none'; geolocation 'none'; clipboard-read 'none'; clipboard-write 'none'; display-capture 'none'; fullscreen 'none'; payment 'none'");
   if (interactive) {
-    // Use an opaque data document so the share URL is not the document base.
+    // Avoid large data: navigations that embedded browsers may refuse.
     // Keep the original document structure and place restrictions before its scripts.
     const localModule = threeModules.some(url => text.includes(url))
       ? location.origin + "/api/preview/three-0.160.0.js" : "";
-    const imports = Object.fromEntries(threeModules.map(url => [url, localModule]));
-    const importMap = localModule
+    const imports = {};
+    for (const url of threeModules) imports[url] = localModule;
+    // Older Safari/WebViews support modules but lack import maps. Substitute
+    // only the same pinned URLs in the temporary preview, never in the download.
+    const mapsSupported = typeof HTMLScriptElement === "undefined" || (HTMLScriptElement.supports && HTMLScriptElement.supports("importmap"));
+    if (localModule && !mapsSupported) {
+      for (const url of threeModules) text = text.split(url).join(localModule);
+    }
+    const importMap = localModule && mapsSupported
       ? `<script type="importmap">${JSON.stringify({ imports })}<\/script>` : "";
     const policy = `default-src 'none'; script-src 'unsafe-inline' ${localModule}; style-src 'unsafe-inline'; ` +
       "connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; " +
       "img-src data: blob:; media-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'";
     const prefix = `<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="${policy}">`;
     const report = `<script type="text/javascript">
+      addEventListener("DOMContentLoaded", () => parent.postMessage("preview-ready", "*"));
+      addEventListener("webglcontextcreationerror", () => parent.postMessage("preview-graphics-error", "*"), true);
       addEventListener("error", () => parent.postMessage("preview-runtime-error", "*"));
       addEventListener("unhandledrejection", () => parent.postMessage("preview-runtime-error", "*"));
     <\/script>`;
-    frame.src = "data:text/html;charset=utf-8," + encodeURIComponent(prefix + report + importMap + text);
+    frame.srcdoc = prefix + report + importMap + text;
     return frame;
   }
   // Parse in an inert template. Strip navigation before displaying the document
@@ -522,7 +643,10 @@ function htmlFrame(text, name, interactive) {
 }
 
 function showHtml(text, name, interactive = false) {
+  clearTimeout(startupTimer);
+  copyLink.hidden = !embedded;
   message.textContent = "";
+  if (interactive) startupTimer = setTimeout(() => previewFailure(T.startupError), 12000);
   const frame = htmlFrame(text, name, interactive);
   function promptRun() {
     const launch = document.createElement("section");
@@ -548,42 +672,64 @@ async function openPreview(idx) {
   const type = previewType(item);
   const download = document.getElementById("download-" + idx);
   const all = document.querySelector("[data-download-all]");
-  if (!type || download.disabled || all?.disabled) return;
+  if (!type || download.disabled || (all && all.disabled)) return;
   document.getElementById("preview-name").textContent = item.name;
   message.textContent = T.loading;
+  copyLink.textContent = T.copyLink;
+  copyLink.hidden = !embedded;
   save.disabled = true;
-  dialog.showModal();
+  const session = new AbortController();
+  active = session;
+  const { signal } = session;
+  if (typeof dialog.showModal === "function") dialog.showModal();
+  else dialog.setAttribute("open", "");
   const buttons = [...document.querySelectorAll("[data-preview]"), download];
   if (all) buttons.push(all);
   buttons.forEach(b => b.disabled = true);
   try {
     if (!previews.has(item)) {
-      const blob = await readPreview(item);
-      let bytes = blob.size;
+      const received = await readPreview(item, pageLifetime.signal);
+      if (pageLifetime.signal.aborted) return;
+      let bytes = received.size;
       for (const old of previews.values()) bytes += old.size;
       for (const [key, old] of previews) {
-        if (bytes <= 40 * 1024 * 1024 && previews.size < 16) break;
+        if (bytes <= 64 * 1024 * 1024 && previews.size < 16) break;
         previews.delete(key);
         bytes -= old.size;
       }
-      previews.set(item, blob);
+      previews.set(item, received);
       document.getElementById("usage").textContent = T.downloads(++usage.count, usage.max);
     }
+    if (signal.aborted || !isOpen()) return;
+    const blob = previews.get(item);
     document.getElementById("status-" + idx).textContent = "";
-    if (!dialog.open) return;
-    save.onclick = () => savePreview(item);
+    save.onclick = () => savePreview(item, blob);
     save.disabled = false;
     message.textContent = "";
+    if (type === "pdf" || type === "office") {
+      message.textContent = T.loading;
+      const viewer = await import("/api/preview/docs/viewer.mjs");
+      if (signal.aborted) return;
+      const fail = error => {
+        if (!signal.aborted) message.textContent = error && error.name === "PasswordException" ? T.passwordDoc : T.previewError;
+      };
+      body.className = "document-view";
+      body.replaceChildren();
+      const render = type === "pdf" ? viewer.pdfViewer : viewer.officeViewer;
+      await render(body, blob, signal, T, fail);
+      if (!signal.aborted && message.textContent === T.loading) message.textContent = "";
+      return;
+    }
     if (type.startsWith("image/")) {
       const img = new Image();
       img.alt = item.name;
       img.onerror = () => { if (img.isConnected) message.textContent = T.previewError; };
-      imageUrl = URL.createObjectURL(previews.get(item).slice(0, undefined, type));
+      imageUrl = URL.createObjectURL(blob.slice(0, undefined, type));
       img.src = imageUrl;
       body.replaceChildren(img);
     } else {
-      const text = await previews.get(item).text();
-      if (!dialog.open) return;
+      const text = await blob.text();
+      if (signal.aborted || !isOpen()) return;
       if (type === "html") showHtml(text, item.name);
       else {
         const pre = document.createElement("pre");
@@ -592,7 +738,9 @@ async function openPreview(idx) {
       }
     }
   } catch (error) {
-    message.textContent = error.message || T.previewError;
+    if (signal.aborted) return;
+    message.textContent = error.name === "PasswordException" ? T.passwordDoc :
+      save.disabled ? error.message || T.previewError : T.previewError;
     document.getElementById("status-" + idx).textContent = message.textContent;
   } finally {
     buttons.forEach(b => b.disabled = false);
@@ -604,7 +752,7 @@ async function downloadFile(idx) {
   const button = document.getElementById("download-" + idx);
   const status = document.getElementById("status-" + idx);
   if (!item || button.disabled) return;
-  if (previews.has(item)) return savePreview(item);
+  if (previews.has(item)) return savePreview(item, previews.get(item));
   button.disabled = true;
   status.textContent = T.connecting;
   const attempt = {};

@@ -530,6 +530,7 @@ pub(super) async fn public_share_page(Path(code): Path<String>) -> impl IntoResp
         .replace("__TITLE__", t!("DropDrawer 外链提取", "DropDrawer shared files"))
         .replace("__BRAND__", t!("DropDrawer 外链分享", "DropDrawer share"))
         .replace("__LOADING__", t!("正在加载分享信息...", "Loading the share…"))
+        .replace("__BROWSER_HINT__", t!("若长时间没有显示，请从右上角菜单选择用系统浏览器打开。", "If the page stays blank, open the link in your system browser from the menu."))
         .replace("__SHARE_CODE__", &safe_code);
     (
         [
@@ -555,8 +556,28 @@ pub(super) fn generate_short_code() -> String {
 
 pub(super) const PUBLIC_SHARE_HTML: &str = include_str!("public_share.html");
 
-/// Interactive previews use sandboxed data frames. The share page itself
+/// Interactive previews use sandboxed srcdoc frames. The share page itself
 /// cannot be framed (clickjacking the download button).
 const SHARE_PAGE_CSP: &str = "default-src 'none'; script-src 'self' 'unsafe-inline'; \
-style-src 'unsafe-inline'; connect-src 'self'; frame-src data:; img-src 'self' data: blob:; \
+style-src 'unsafe-inline'; connect-src 'self'; worker-src 'self'; font-src blob: data:; frame-src 'none'; img-src 'self' data: blob:; \
 base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+/// Public, fixed assets only. Document bytes are parsed in the recipient's browser.
+pub(super) async fn document_asset(Path(name): Path<String>) -> Response {
+    let (mime, bytes): (&str, &'static [u8]) = match name.as_str() {
+        "viewer.mjs" => ("text/javascript", include_bytes!("public_documents.mjs")),
+        "pdf.min.mjs" => ("text/javascript", include_bytes!("vendor/documents/pdf.min.mjs")),
+        "pdf.worker.min.mjs" => ("text/javascript", include_bytes!("vendor/documents/pdf.worker.min.mjs")),
+        "office.js" => ("text/javascript", include_bytes!("vendor/documents/office.js")),
+        "cmaps.json" => ("application/json", include_bytes!("vendor/documents/cmaps.json")),
+        "standard_fonts.json" => ("application/json", include_bytes!("vendor/documents/standard_fonts.json")),
+        "LICENSES.txt" => ("text/plain; charset=utf-8", include_bytes!("vendor/documents/LICENSES.txt")),
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    };
+    ([
+        (header::CONTENT_TYPE, mime),
+        (header::CACHE_CONTROL, "public, max-age=0, must-revalidate"),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (header::CONTENT_SECURITY_POLICY, "default-src 'none'; script-src 'self'"),
+    ], bytes).into_response()
+}

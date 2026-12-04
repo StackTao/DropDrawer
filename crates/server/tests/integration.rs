@@ -1310,6 +1310,32 @@ async fn browser_share_without_upload_and_with_single_use_cloud_fallback() {
 }
 
 #[tokio::test]
+async fn document_preview_assets_are_embedded_and_typed() {
+    let (app, _, _tmp) = spawn_test_server().await;
+    for (name, mime) in [
+        ("viewer.mjs", "text/javascript"),
+        ("pdf.min.mjs", "text/javascript"),
+        ("pdf.worker.min.mjs", "text/javascript"),
+        ("office.js", "text/javascript"),
+        ("cmaps.json", "application/json"),
+        ("standard_fonts.json", "application/json"),
+        ("LICENSES.txt", "text/plain"),
+    ] {
+        let response = app.clone().oneshot(Request::builder()
+            .uri(format!("/api/preview/docs/{name}"))
+            .body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK, "{name}");
+        assert!(response.headers()["content-type"].to_str().unwrap().starts_with(mime));
+        assert_eq!(response.headers()["x-content-type-options"], "nosniff");
+        assert_eq!(response.headers()["content-security-policy"], "default-src 'none'; script-src 'self'");
+    }
+    let response = app.oneshot(Request::builder()
+        .uri("/api/preview/docs/unknown.js")
+        .body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
 async fn preview_module_is_public_and_versioned() {
     let (app, _, _tmp) = spawn_test_server().await;
     let response = app.oneshot(Request::builder()

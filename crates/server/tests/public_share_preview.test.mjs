@@ -7,19 +7,22 @@ import vm from "node:vm";
 const html = readFileSync(new URL("../src/routes/public_share.html", import.meta.url), "utf8");
 const script = html.split("<script>")[1].split("</script>")[0].replace(/load\(\);\s*$/, "");
 
-function page(items = []) {
+function page(items = [], userAgent = "") {
   const elements = new Map();
   const saved = [];
   const element = () => ({
-    sandbox: "",
+    sandbox: "", srcdoc: "",
     close() { this.open = false; },
     querySelector: () => ({}),
+    hasAttribute(name) { return !!this[name]; },
+    remove() {},
     showModal() { this.open = true; },
     setAttribute(key, value) { this[key] = value; },
     replaceChildren(child) { this.child = child; },
     click() { saved.push(this.download); },
   });
   const document = {
+    body: { append() {} },
     documentElement: { lang: "en" },
     createElement: element,
     querySelector: () => null,
@@ -30,8 +33,8 @@ function page(items = []) {
     },
   };
   const context = vm.createContext({
-    document, window: { _bundleItems: items, addEventListener(name, fn) { this[name] = fn; } }, location: { search: "", origin: "https://drawer.example" },
-    URLSearchParams, Blob, setTimeout: fn => fn(),
+    document, window: { navigator: { userAgent }, _bundleItems: items, addEventListener(name, fn) { this[name] = fn; } }, location: { search: "", origin: "https://drawer.example" },
+    URLSearchParams, Blob, AbortController, clearTimeout, setTimeout: fn => fn(),
     URL: { createObjectURL: () => "blob:test", revokeObjectURL() {} },
   });
   vm.runInContext(script, context);
@@ -108,8 +111,8 @@ test("interactive HTML runs only in a separate script-only sandbox with policy b
   const frame = p.htmlFrame(source, "index.html", true);
   assert.equal(frame.sandbox, "allow-scripts");
   assert.equal(frame.referrerPolicy, "no-referrer");
-  assert.match(frame.src, /^data:text\/html;charset=utf-8,/);
-  const doc = decodeURIComponent(frame.src.slice(frame.src.indexOf(",") + 1));
+  assert.equal(frame.src, undefined);
+  const doc = frame.srcdoc;
   assert.ok(doc.endsWith(source));
   const policy = doc.slice(0, -source.length);
   assert.match(policy, /default-src 'none'/);
@@ -129,7 +132,7 @@ test("a script-only document starts with an explicit action instead of an empty 
       querySelectorAll: () => [],
       childNodes: [{ nodeType: 3, textContent: "\n" }],
     },
-  } : { sandbox: "", setAttribute(key, value) { this[key] = value; } };
+  } : { sandbox: "", srcdoc: "", setAttribute(key, value) { this[key] = value; } };
   assert.equal(p.htmlFrame("<script>draw()</script>", "index.html", false), null);
 });
 
@@ -154,7 +157,7 @@ test("the pinned Three.js module resolves locally without allowing CDN scripts",
   const { context: p } = page();
   const url = "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
   const source = `<script type="module">await import("${url}")</script>`;
-  const render = text => decodeURIComponent(p.htmlFrame(text, "scene.html", true).src.split(",")[1]);
+  const render = text => p.htmlFrame(text, "scene.html", true).srcdoc;
   const doc = render(source);
   const local = "https://drawer.example/api/preview/three-0.160.0.js";
   const map = JSON.parse(doc.split('<script type="importmap">')[1].split("</script>")[0]);
@@ -170,7 +173,7 @@ test("the pinned Three.js module resolves locally without allowing CDN scripts",
 test("module pages with a loading overlay offer the run action before rendering", () => {
   const { context: p } = page();
   p.document.createElement = () => ({
-    sandbox: "", setAttribute() {},
+    sandbox: "", srcdoc: "", setAttribute() {},
     content: { querySelector: selector => selector.includes("module") || selector.includes("#loader") },
   });
   assert.equal(p.htmlFrame("scene", "scene.html", false), null);
@@ -185,4 +188,94 @@ test("only the active preview can display the fixed runtime error notice", () =>
   assert.equal(get("preview-message").textContent, undefined);
   notify(source);
   assert.match(get("preview-message").textContent, /could not run/);
+});
+
+test("PDF and Office use separate limits and accept uppercase extensions", () => {
+  const { context: p } = page();
+  const mib = 1024 ** 2;
+  assert.equal(p.previewType(file("report.PDF", 50 * mib)), "pdf");
+  assert.equal(p.previewType(file("report.pdf", 50 * mib + 1)), null);
+  for (const ext of ["doc", "DOCX", "xls", "xlsx", "ppt", "pptx"]) {
+    assert.equal(p.previewType(file("sample." + ext, 20 * mib)), "office");
+    assert.equal(p.previewType(file("sample." + ext, 20 * mib + 1)), null);
+  }
+});
+
+test("one delivery allows reopening and saving on this page, but leaving clears the copy", async () => {
+  const items = [file("once.txt")];
+  const { context: p, saved, get } = page(items);
+  let claims = 0;
+  p.window.receiveLanShare = async () => {
+    claims++;
+    return new Blob(["abc"]);
+  };
+  await p.load(null, { items, item_count: 1, download_count: 0, max_downloads: 1, size: 3 });
+  await p.openPreview(0);
+  get("preview-close").onclick();
+  await p.openPreview(0);
+  get("preview-save").onclick();
+  get("preview-close").onclick();
+  await p.downloadFile(0);
+  assert.deepEqual(saved, ["once.txt", "once.txt"]);
+  assert.equal(claims, 1);
+  assert.match(get("usage").textContent, /1\/1/);
+  p.window.pagehide();
+  assert.equal(vm.runInContext("previews.size", p), 0);
+});
+
+test("closing during the last transfer keeps the delivered copy without reopening the viewer", async () => {
+  const items = [file("once.txt")];
+  const { context: p, saved, get } = page(items);
+  let finish;
+  p.window.receiveLanShare = () => new Promise(resolve => { finish = resolve; });
+  await p.load(null, { items, item_count: 1, download_count: 0, max_downloads: 1, size: 3 });
+  const opening = p.openPreview(0);
+  get("preview-close").onclick();
+  finish(new Blob(["abc"]));
+  await opening;
+  assert.equal(get("preview").open, false);
+  await p.downloadFile(0);
+  assert.deepEqual(saved, ["once.txt"]);
+});
+
+test("browsers without import maps use the same local Three.js module", () => {
+  const { context: p } = page();
+  p.HTMLScriptElement = {};
+  const source = '<script type="module">import("https://unpkg.com/three@0.160.0/build/three.module.js")</script>';
+  const frame = p.htmlFrame(source, "scene.html", true);
+  const doc = frame.srcdoc;
+  assert.ok(doc.includes('import("https://drawer.example/api/preview/three-0.160.0.js")'));
+  assert.ok(!doc.includes("unpkg.com"));
+  assert.equal(frame.sandbox, "allow-scripts");
+});
+
+test("WeChat and QQ read cloud previews directly but still support LAN-only files", async () => {
+  for (const ua of ["Mobile MicroMessenger/8.0", "MQQBrowser/6.2 QQ/9.1"]) {
+    const { context: p } = page([], ua);
+    let peers = 0;
+    p.window.receiveLanShare = async () => { peers++; return new Blob(["lan"]); };
+    p.fetch = async () => new Response("web");
+    assert.equal(await (await p.readPreview(file("x.txt"))).text(), "web");
+    assert.equal(peers, 0);
+    assert.equal(await (await p.readPreview({ ...file("x.txt"), cloud_ready: false })).text(), "lan");
+    assert.equal(peers, 1);
+  }
+});
+
+test("copying a share link never includes the legacy passcode or a download ticket", async () => {
+  const { context: p } = page();
+  p.location.search = "?p=example&ticket=temporary";
+  let copied;
+  p.navigator = { clipboard: { writeText: async url => { copied = url; } } };
+  await p.copyShareLink({});
+  assert.equal(copied, "https://drawer.example/s/__SHARE_CODE__");
+});
+
+test("a WebGL startup failure offers a system-browser fallback", () => {
+  const { context: p, get } = page();
+  const source = {};
+  get("preview-body").querySelector = () => ({ contentWindow: source });
+  p.window.message({ data: "preview-graphics-error", origin: "null", source });
+  assert.match(get("preview-message").textContent, /WebGL/);
+  assert.equal(get("preview-copy").hidden, false);
 });

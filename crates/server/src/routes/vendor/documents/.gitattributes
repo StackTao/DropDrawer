@@ -1,0 +1,4 @@
+# Generated PDF record strings contain significant spaces before line breaks.
+office.js whitespace=-blank-at-eol linguist-generated=true
+*.min.mjs linguist-generated=true
+*.json linguist-generated=true
