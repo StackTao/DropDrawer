@@ -1310,6 +1310,22 @@ async fn browser_share_without_upload_and_with_single_use_cloud_fallback() {
 }
 
 #[tokio::test]
+async fn preview_module_is_public_and_versioned() {
+    let (app, _, _tmp) = spawn_test_server().await;
+    let response = app.oneshot(Request::builder()
+        .uri("/api/preview/three-0.160.0.js")
+        .header(header::ORIGIN, "null")
+        .body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["access-control-allow-origin"], "*");
+    assert_eq!(response.headers()["content-type"], "text/javascript; charset=utf-8");
+    let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+    let module = std::str::from_utf8(&bytes).unwrap();
+    assert!(module.contains("MIT License"));
+    assert!(module.contains("REVISION"));
+}
+
+#[tokio::test]
 async fn test_public_share_link_passcode_limit_and_revoke() {
     let (app, state, _tmp) = spawn_test_server().await;
 

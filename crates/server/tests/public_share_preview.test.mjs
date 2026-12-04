@@ -30,7 +30,7 @@ function page(items = []) {
     },
   };
   const context = vm.createContext({
-    document, window: { _bundleItems: items, addEventListener(name, fn) { this[name] = fn; } }, location: { search: "" },
+    document, window: { _bundleItems: items, addEventListener(name, fn) { this[name] = fn; } }, location: { search: "", origin: "https://drawer.example" },
     URLSearchParams, Blob, setTimeout: fn => fn(),
     URL: { createObjectURL: () => "blob:test", revokeObjectURL() {} },
   });
@@ -148,4 +148,41 @@ test("leaving the share removes the running frame and its controls", () => {
   assert.equal(get("preview").open, false);
   assert.equal(get("preview-body").child, undefined);
   assert.equal(get("preview-mode").onclick, null);
+});
+
+test("the pinned Three.js module resolves locally without allowing CDN scripts", () => {
+  const { context: p } = page();
+  const url = "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
+  const source = `<script type="module">await import("${url}")</script>`;
+  const render = text => decodeURIComponent(p.htmlFrame(text, "scene.html", true).src.split(",")[1]);
+  const doc = render(source);
+  const local = "https://drawer.example/api/preview/three-0.160.0.js";
+  const map = JSON.parse(doc.split('<script type="importmap">')[1].split("</script>")[0]);
+  assert.equal(map.imports[url], local);
+  assert.ok(Object.values(map.imports).every(value => value === local));
+  const policy = doc.split('content="default-src')[1].split('"')[0];
+  assert.ok(policy.includes("script-src 'unsafe-inline' " + local + ";"));
+  assert.ok(!policy.includes("jsdelivr"));
+  assert.ok(doc.endsWith(source));
+  assert.ok(!render(source.replace("0.160.0", "0.161.0")).includes(local));
+});
+
+test("module pages with a loading overlay offer the run action before rendering", () => {
+  const { context: p } = page();
+  p.document.createElement = () => ({
+    sandbox: "", setAttribute() {},
+    content: { querySelector: selector => selector.includes("module") || selector.includes("#loader") },
+  });
+  assert.equal(p.htmlFrame("scene", "scene.html", false), null);
+});
+
+test("only the active preview can display the fixed runtime error notice", () => {
+  const { context: p, get } = page();
+  const source = {};
+  get("preview-body").querySelector = () => ({ contentWindow: source });
+  const notify = from => p.window.message({ data: "preview-runtime-error", origin: "null", source: from });
+  notify({});
+  assert.equal(get("preview-message").textContent, undefined);
+  notify(source);
+  assert.match(get("preview-message").textContent, /could not run/);
 });

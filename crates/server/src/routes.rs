@@ -164,6 +164,16 @@ pub fn build_router_with_cors(state: Arc<AppState>, allowed_origins: Option<&[St
         // Real-time WebSocket
         .route("/ws", get(ws_upgrade))
         .layer(cors)
+        // Only this immutable public module accepts the sandbox's opaque origin.
+        .route("/api/preview/three-0.160.0.js", get(|| async {
+            ([
+                (header::CONTENT_TYPE, "text/javascript; charset=utf-8"),
+                (header::ACCESS_CONTROL_ALLOW_ORIGIN, "*"),
+                (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            ], concat!("/*\n", include_str!("routes/vendor/three-0.160.0/LICENSE"), "*/\n",
+                include_str!("routes/vendor/three-0.160.0/three.module.min.js")))
+        }))
         // The admin console is same-origin only, so it is merged after the CORS layer.
         .merge(crate::admin::router())
         .with_state(state)

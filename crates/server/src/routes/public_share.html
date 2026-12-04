@@ -158,6 +158,7 @@ const T = EN ? {
   preview: "Preview", loading: "Loading preview…",
   counted: "Opening a new preview counts as one download. Save from the preview to avoid using another.",
   webTitle: "Interactive page", needsScript: "Only run files you trust. This page runs the sender’s scripts. Never enter passwords, passcodes or other private information.",
+  runtimeError: "The page could not run. It may need an unavailable library or browser feature. Try downloading the original.",
   runHtml: "Run interactive preview", tryHtml: "Interactive mode", stopHtml: "Stop", back: "Back",
   previewError: "Cannot display this file. Try downloading the original.",
   download: "Download",
@@ -185,6 +186,7 @@ const T = EN ? {
   preview: "预览", loading: "正在加载预览…",
   counted: "每次重新读取文件预览会占用一次下载额度。在预览中保存不重复计次。",
   webTitle: "交互式网页", needsScript: "仅运行可信文件。页面会执行发送者提供的脚本，请勿输入密码、提取码或其他隐私信息。",
+  runtimeError: "页面运行出错，可能依赖尚未支持的外部库或浏览器功能。可下载原文件查看。",
   runHtml: "运行交互预览", tryHtml: "交互模式", stopHtml: "停止运行", back: "返回",
   previewError: "无法显示此文件，请尝试下载原文件。",
   download: "下载",
@@ -453,6 +455,21 @@ async function readPreview(item) {
   return new Blob(chunks);
 }
 
+// Resolve only exact, versioned module names. Never proxy a shared URL.
+const threeModules = [
+  "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "https://fastly.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "https://unpkg.com/three@0.160.0/build/three.module.js",
+  "https://registry.npmmirror.com/three/0.160.0/files/build/three.module.js",
+];
+
+window.addEventListener("message", event => {
+  if (event.data === "preview-runtime-error" && event.origin === "null" &&
+      event.source && event.source === body.querySelector("iframe")?.contentWindow) {
+    message.textContent = T.runtimeError;
+  }
+});
+
 function htmlFrame(text, name, interactive) {
   const frame = document.createElement("iframe");
   if (!("sandbox" in frame)) throw new Error(T.previewError);
@@ -463,17 +480,30 @@ function htmlFrame(text, name, interactive) {
   if (interactive) {
     // Use an opaque data document so the share URL is not the document base.
     // Keep the original document structure and place restrictions before its scripts.
-    const policy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " +
+    const localModule = threeModules.some(url => text.includes(url))
+      ? location.origin + "/api/preview/three-0.160.0.js" : "";
+    const imports = Object.fromEntries(threeModules.map(url => [url, localModule]));
+    const importMap = localModule
+      ? `<script type="importmap">${JSON.stringify({ imports })}<\/script>` : "";
+    const policy = `default-src 'none'; script-src 'unsafe-inline' ${localModule}; style-src 'unsafe-inline'; ` +
       "connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; " +
       "img-src data: blob:; media-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'";
     const prefix = `<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="${policy}">`;
-    frame.src = "data:text/html;charset=utf-8," + encodeURIComponent(prefix + text);
+    const report = `<script type="text/javascript">
+      addEventListener("error", () => parent.postMessage("preview-runtime-error", "*"));
+      addEventListener("unhandledrejection", () => parent.postMessage("preview-runtime-error", "*"));
+    <\/script>`;
+    frame.src = "data:text/html;charset=utf-8," + encodeURIComponent(prefix + report + importMap + text);
     return frame;
   }
   // Parse in an inert template. Strip navigation before displaying the document
   // in an opaque origin with no scripts, forms, nested frames or network loads.
   const template = document.createElement("template");
   template.innerHTML = text;
+  // Module-driven pages often contain a loading overlay that never disappears
+  // without JavaScript. Offer the explicit run action before showing that overlay.
+  if (template.content.querySelector('script[type="module" i]') &&
+      template.content.querySelector('#loader, #loading, .loader, .loading, [role="progressbar"]')) return null;
   const scripted = template.content.querySelector("script");
   template.content.querySelectorAll("meta,base,link,script,iframe,object,embed,template").forEach(el => el.remove());
   // A script-only canvas has no static picture. Show the action instead of a blank frame.
@@ -492,6 +522,7 @@ function htmlFrame(text, name, interactive) {
 }
 
 function showHtml(text, name, interactive = false) {
+  message.textContent = "";
   const frame = htmlFrame(text, name, interactive);
   function promptRun() {
     const launch = document.createElement("section");
