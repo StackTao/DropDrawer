@@ -61,14 +61,20 @@ function page(items = [], userAgent = "", config = defaultConfig) {
     },
   };
   document.getElementById("preview-config").textContent = JSON.stringify(config);
+  let issued = 0;
   const context = vm.createContext({
+    fetch: async (url, options) => {
+      if (url.endsWith("/preview-grant")) return Response.json({ grant: "test-" + ++issued, expires_in: 7200 });
+      if (options.method === "HEAD") return new Response(null, { headers: { "x-share-download-count": String(issued) } });
+      throw new Error("unexpected request");
+    },
     document, window: {
       navigator: { userAgent }, _bundleItems: items,
       addEventListener(name, fn) { this[name] = fn; },
       removeEventListener(name, fn) { if (this[name] === fn) delete this[name]; },
     },
     location: { search: "", origin: "https://drawer.example" },
-    crypto, URLSearchParams, Blob, AbortController, TextDecoder, clearTimeout, setTimeout: fn => fn(),
+    crypto, URLSearchParams, Blob, AbortController, TextDecoder, clearTimeout, setTimeout: () => 1,
     URL: { createObjectURL: () => "blob:test", revokeObjectURL() {} },
   });
   vm.runInContext(viewer, context);
@@ -111,7 +117,12 @@ test("LAN previews display literal text and save both originals without another 
   assert.match(get("usage").textContent, /2\/2/);
 });
 
-test("cloud fallback carries the claim and ticket, keeps the passcode out of URLs and checks size", async () => {
+async function read(p, item) {
+  const signal = new AbortController().signal;
+  return p.readPreview(item, signal, await p.previewGrant(item, signal));
+}
+
+test("cloud fallback reuses the LAN grant and ticket, keeps the passcode out of URLs and checks size", async () => {
   const { context: p } = page();
   p.location.search = "?p=example";
   vm.runInContext('currentPasscode = new URLSearchParams(location.search).get("p")', p);
@@ -125,28 +136,29 @@ test("cloud fallback carries the claim and ticket, keeps the passcode out of URL
       assert.equal(JSON.parse(options.body).passcode, "example");
       return Response.json({ ticket: "temporary" });
     }
-    const params = new URL(url, "https://example.org").searchParams;
-    assert.equal(params.get("ticket"), "temporary");
-    assert.equal(params.get("peer_session"), "claimed");
-    assert.equal(params.get("item_id"), "x.txt");
+    if (url.endsWith("/preview-grant")) {
+      assert.deepEqual(JSON.parse(options.body), { ticket: "temporary", item_id: "x.txt" });
+      return Response.json({ grant: "shared", expires_in: 7200 });
+    }
+    assert.match(url, /preview\/x.txt\?grant=shared$/);
     return new Response("abc");
   };
-  assert.equal(await (await p.readPreview(file("x.txt"))).text(), "abc");
-  await assert.rejects(p.readPreview(file("x.txt", 2)), /Cannot display/);
-  await assert.rejects(p.readPreview(file("x.txt", 4)), /Cannot display/);
+  assert.equal(await (await read(p, file("x.txt"))).text(), "abc");
+  await assert.rejects(read(p, file("x.txt", 2)), /Cannot display/);
+  await assert.rejects(read(p, file("x.txt", 4)), /Cannot display/);
 });
 
 test("denied access never triggers a second transfer", async () => {
   const { context: p } = page();
   p.window.receiveLanShare = async () => { throw Object.assign(new Error("expired"), { accessDenied: true }); };
-  await assert.rejects(p.readPreview(file("x.txt")), /expired/);
+  await assert.rejects(read(p, file("x.txt")), /expired/);
 });
 
 test("a script-only document starts with an explicit action instead of an empty frame", () => {
   const { context: p } = page();
   p.document.createElement = tag => tag === "template" ? {
     content: {
-      querySelector: selector => selector === "script",
+      cloneNode: () => ({ textContent: "", querySelector: () => null, querySelectorAll: () => [] }), querySelector: selector => selector === "script",
       querySelectorAll: () => [],
       childNodes: [{ nodeType: 3, textContent: "\n" }],
     },
@@ -249,7 +261,7 @@ test("script-only pages offer to run in a new tab when the admin allows it", () 
   const { context: p, get } = page([], "", scriptsOn);
   p.document.createElement = tag => tag === "template" ? {
     innerHTML: "",
-    content: { querySelector: selector => selector === "script" ? {} : null, querySelectorAll: () => [], childNodes: [] },
+    content: { cloneNode: () => ({ textContent: "", querySelector: () => null, querySelectorAll: () => [] }), querySelector: selector => selector === "script" ? {} : null, querySelectorAll: () => [], childNodes: [] },
   } : {
     sandbox: "", srcdoc: "", setAttribute(key, value) { this[key] = value; },
     querySelector() { return (this.button ??= {}); },
@@ -313,6 +325,7 @@ test("closing during the last transfer keeps the delivered copy without reopenin
   p.window.receiveLanShare = () => new Promise(resolve => { finish = resolve; });
   await p.load(null, { items, item_count: 1, download_count: 0, max_downloads: 1, size: 3 });
   const opening = p.openPreview(0);
+  await settle();
   get("preview-close").onclick();
   finish(new Blob(["abc"]));
   await opening;
@@ -326,10 +339,10 @@ test("WeChat and QQ read cloud previews directly but still support LAN-only file
     const { context: p } = page([], ua);
     let peers = 0;
     p.window.receiveLanShare = async () => { peers++; return new Blob(["lan"]); };
-    p.fetch = async () => new Response("web");
-    assert.equal(await (await p.readPreview(file("x.txt"))).text(), "web");
+    p.fetch = async url => url.endsWith("/preview-grant") ? Response.json({ grant: "mobile", expires_in: 7200 }) : new Response("web");
+    assert.equal(await (await read(p, file("x.txt"))).text(), "web");
     assert.equal(peers, 0);
-    assert.equal(await (await p.readPreview({ ...file("x.txt"), cloud_ready: false })).text(), "lan");
+    assert.equal(await (await read(p, { ...file("x.txt"), cloud_ready: false })).text(), "lan");
     assert.equal(peers, 1);
   }
 });
@@ -423,7 +436,7 @@ test("with page scripts disabled HTML stays static and offers no run action", ()
   p.document.createElement = tag => tag === "template" ? {
     innerHTML: "",
     content: {
-      querySelector: selector => selector === "script" ? {} : null,
+      cloneNode: () => ({ textContent: "", querySelector: () => null, querySelectorAll: () => [] }), querySelector: selector => selector === "script" ? {} : null,
       querySelectorAll: () => [],
       childNodes: [],
     },
@@ -693,4 +706,81 @@ test("declining mobile handoff or external delivery does not start a transfer", 
     assert.equal(prompts, 1);
     assert.ok(!get("preview").open);
   }
+});
+
+test("a truncated cloud preview can retry and save on the original one-use grant", async () => {
+  const items = [file("once.txt")];
+  const { context: p, get, saved } = page(items, "Mobile MicroMessenger/8.0");
+  let issued = 0;
+  const reads = [];
+  p.fetch = async (url, options) => {
+    if (url.endsWith("/preview-grant")) return Response.json({ grant: "once-" + ++issued, expires_in: 7200 });
+    if (options.method === "HEAD") return new Response(null, { headers: { "x-share-download-count": "1" } });
+    reads.push(url);
+    return new Response(reads.length === 1 ? "a" : "abc");
+  };
+  await p.load(null, { items, max_downloads: 1, download_count: 0, size: 3 });
+  await p.openPreview(0);
+  assert.equal(get("preview-save").disabled, false);
+  assert.match(get("preview-message").textContent, /Cannot display/);
+  await p.openPreview(0);
+  assert.equal(get("preview-body").child.textContent, "abc");
+  assert.equal(issued, 1);
+  assert.equal(reads.length, 2);
+  assert.equal(reads[0], reads[1]);
+  await get("preview-save").onclick();
+  assert.deepEqual(saved, ["once.txt"]);
+  assert.match(get("usage").textContent, /1\/1/);
+});
+
+test("failed cloud preview can save via LAN without starting an ordinary download", async () => {
+  const items = [file("lost.txt")];
+  const { context: p, get } = page(items, "Mobile MicroMessenger/8.0");
+  const transfers = [];
+  p.window.receiveLanShare = async (...args) => transfers.push([args[5], args[7]]);
+  p.fetch = async url => url.endsWith("/preview-grant")
+    ? Response.json({ grant: "same-file", expires_in: 7200 })
+    : new Response("offline", { status: 502 });
+  await p.load(null, { items, max_downloads: 1, download_count: 0, size: 3 });
+  await p.openPreview(0);
+  assert.equal(get("preview-save").disabled, false);
+  await get("preview-save").onclick();
+  assert.deepEqual(transfers, [[false, "same-file"]]);
+});
+
+test("explicit cancellation leaves the grant available for retry", async () => {
+  const items = [file("stop.txt")];
+  const { context: p, get } = page(items);
+  const tokens = [];
+  p.window.receiveLanShare = async (...args) => {
+    tokens.push(args[7]);
+    if (tokens.length === 1) await new Promise((_, reject) =>
+      args[6].addEventListener("abort", () => reject(new Error("cancelled"))));
+    return new Blob(["abc"]);
+  };
+  await p.load(null, { items, max_downloads: 1, download_count: 0, size: 3 });
+  const first = p.openPreview(0);
+  await settle();
+  get("preview-mode").onclick();
+  await first;
+  assert.match(get("preview-message").textContent, /stopped/);
+  await p.openPreview(0);
+  assert.deepEqual(tokens, ["test-1", "test-1"]);
+  assert.equal(get("preview-body").child.textContent, "abc");
+});
+
+test("large archives check actual range support before reading any bytes", async () => {
+  const items = [file("huge.zip", 250 * MB)];
+  const { context: p, get } = page(items);
+  const requests = [];
+  p.fetch = async (url, options) => {
+    requests.push(options.method);
+    return url.endsWith("/preview-grant") ? Response.json({ grant: "dav", expires_in: 7200 })
+      : new Response(null, { headers: { "accept-ranges": "none" } });
+  };
+  await p.load(null, { items, max_downloads: 1, download_count: 0, size: items[0].size });
+  await p.openPreview(0);
+  assert.deepEqual(requests, ["POST", "HEAD"]);
+  assert.match(get("preview-message").textContent, /full transfer/);
+  assert.equal(get("preview-save").disabled, false);
 });

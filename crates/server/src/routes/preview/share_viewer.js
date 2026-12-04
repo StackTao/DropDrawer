@@ -57,6 +57,8 @@ function builtinType(item) {
   if (!ext) return null;
   const format = PREVIEW_CONFIG.formats.find(f => f.extensions.includes(ext));
   if (!format || item.size > format.max_bytes) return null;
+  const streamed = item.cloud_ready && ["pdf", "archive", "video", "audio"].includes(format.category);
+  if (usage && usage.max && !streamed && item.size > 64 * 1024 * 1024) return null;
   if (format.category === "video" || format.category === "audio") {
     return MEDIA_TYPES[ext] && ((item.cloud_ready && item.ranges !== false) || item.size <= LAN_MEDIA_LIMIT) ? format.category : null;
   }
@@ -69,13 +71,14 @@ function previewButton(item, idx, style) {
   const builtin = builtinType(item);
   const ext = extensionOf(item.name);
   const format = PREVIEW_CONFIG.formats.find(f => f.extensions.includes(ext));
-  if (!builtin && !previewProvider(item) && PREVIEW_CONFIG.enabled && format && item.size <= format.max_bytes &&
+  const provider = previewProvider(item);
+  if (!builtin && !provider && PREVIEW_CONFIG.enabled && format && item.size <= format.max_bytes &&
       ["archive", "video", "audio"].includes(format.category)) {
     return `<span class="preview-note">${T.wholeTooLarge}</span>`;
   }
-  const provider = previewProvider(item);
   const button = (label, external) => `<button class="${style}" data-preview aria-label="${esc(label)} ${esc(item.name)}" onclick="openPreview(${idx}, ${external})">${esc(label)}</button>`;
-  return (builtin ? button(T.preview, false) : "") + (provider ? button(T.external, true) : "");
+  const limit = PREVIEW_CONFIG.enabled && !builtin && usage && usage.max && format && item.size <= format.max_bytes && item.size > 64 * 1024 * 1024;
+  return (builtin ? button(T.preview, false) : limit ? `<span class="preview-note">${T.tooLarge}</span>` : "") + (provider ? button(T.external, true) : "");
 }
 
 /** Whether this browser can probably play the file. "" from canPlayType means no. */
@@ -213,17 +216,21 @@ function htmlFrame(text, name) {
   // Parse in an inert template and strip navigation before display.
   const template = document.createElement("template");
   template.innerHTML = text;
-  // Module-driven pages often contain a loading overlay that never disappears
-  // without JavaScript. Offer the run action instead of showing that overlay.
   if (template.content.querySelector('script[type="module" i]') &&
       template.content.querySelector('#loader, #loading, .loader, .loading, [role="progressbar"]')) return null;
   const scripted = template.content.querySelector("script");
   template.content.querySelectorAll("meta,base,link,script,iframe,object,embed,template").forEach(el => el.remove());
-  // A script-only canvas has no static picture. Show the action instead of a blank frame.
-  if (scripted && !Array.from(template.content.childNodes).some(node =>
-    node.nodeType === 3 ? node.textContent.trim() :
-      node.nodeType === 1 && !node.matches("title,style,canvas,noscript")
-  )) return null;
+  if (scripted) {
+    // Inspect a detached copy so hiding placeholders never alters the original layout.
+    const visible = template.content.cloneNode(true);
+    visible.querySelectorAll('title,style,noscript,canvas,[hidden],[aria-hidden="true"],#loader,#loading,.loader,.loading,[role="progressbar"]').forEach(el => el.remove());
+    visible.querySelectorAll("[style]").forEach(el => {
+      if (el.style.display === "none" || el.style.visibility === "hidden") el.remove();
+    });
+    const label = visible.textContent.trim();
+    if (!visible.querySelector("img[src],svg > *,picture,video[poster],table td,[style*='background' i]") &&
+        (!label || /^(loading|please wait|加载中|正在加载|请稍候)[.。…\s]*$/i.test(label))) return null;
+  }
   template.content.querySelectorAll("a,area").forEach(el => {
     el.removeAttribute("href");
     el.removeAttribute("xlink:href");

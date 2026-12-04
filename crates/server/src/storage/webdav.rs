@@ -136,6 +136,10 @@ impl StorageProvider for WebDavProvider {
         true
     }
 
+    fn needs_range_probe(&self) -> bool {
+        true
+    }
+
     async fn resolve_share_range(
         &self,
         remote_key: &str,

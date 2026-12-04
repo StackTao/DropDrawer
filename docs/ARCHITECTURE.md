@@ -90,7 +90,7 @@ DropDrawer 将**控制面**与**数据面**解耦：
 ### 分享页预览
 管理端「文件预览」页面决定分享页怎么预览文件，设置存在 `RuntimeSettings.preview`，保存后立即生效。
 
-- **选择顺序**　内置预览优先。对有云端副本的文件，另列第一个匹配格式及大小的外部服务。访客确认后，该服务可以读取原件。没有匹配查看器时仍可下载。
+- **选择顺序**　内置预览优先。对有云端副本的文件，另列第一个匹配格式及大小的外部服务。访客确认后，该服务可以读取原件。外部查看器加载期间也可切换到可用的内置查看器。预览脚本缺失时仍可解锁和下载。升级导致旧版模块不可用时，请先在原页面保存，再刷新。
 - **内置预览**：都在访客浏览器里解析，资源经 `/api/preview/docs/{version}/{name}` 按需加载（第三方库在 `scripts/preview-assets` 里固定版本打包，许可证汇总在 `LICENSES.txt`）。
   - **图片**（`preview/images.mjs`）：可以缩放和拖动（Panzoom）。SVG 用 data: 地址当图片显示，不运行脚本也不加载外部资源；TIFF 用 UTIF 解出第一页；HEIC/HEIF 先试浏览器原生显示（Safari），画不出像素时在 Worker 里用 libheif（LGPL，`libheif.js` / `libheif.wasm` 原样单独分发）解码。只有 `heic_worker.js` 的响应 CSP 允许 `'wasm-unsafe-eval'`。
   - **文本**（`preview/text.mjs`）：先按 BOM → UTF-8 → GB18030 解码。Markdown 用 markdown-it（不接受原始 HTML）渲染后再经 DOMPurify 过滤，放进 `sandbox=""` 的 frame，网络图片不加载；CSV/TSV 用 Papa Parse 显示成表格（表头固定、按需追加行）；JSON 显示成可折叠的树；常见源代码用 highlight.js 高亮（超过 512 KB 不高亮）。都可以切换到源码。`txt`、`log` 直接显示。
@@ -101,9 +101,9 @@ DropDrawer 将**控制面**与**数据面**解耦：
   - **3D 模型**（`preview/model.mjs`）：glTF/GLB/STL/OBJ，复用 Three.js 0.160.0 模块，可旋转缩放；glTF 只用文件内嵌的资源，外部引用一律替换为空。分享页 CSP 的 `connect-src` 因此放行 `blob:` 和 `data:`。
   - **字体**（`preview/font.mjs`）：用 `FontFace` 加载后显示可编辑的样张，关闭时卸载。
   - **HTML、视频和音频**：见下文。
-- **预览授权**　流式预览和外部查看器通过 `POST /api/s/{code}/preview-grant` 获取两小时授权。页面按文件复用正在申请或已取得的授权，刷新后不保留。不同页面独立，IP 只用于限制申请数量。SQLite 保存授权摘要、有效期和扣次状态，重启后仍可使用。签发时清理过期记录。授权地址在有效期内可读取原件，应避免记录查询参数或转发地址。
-- **计数**　授权申请、HEAD 和未取得数据的失败读取不扣次。首次取得数据（空文件为成功打开）后，在同一事务内检查额度、扣次并标记，之后中断仍计一次。并发分段、保存和 WOPI 内容读取共享该状态。撤销、到期和关闭预览仍会阻止新的授权读取。已交付的本地副本无法撤回。授权到期后再次读取需确认，可能已无额度。
-- **分段与缓存**　`GET /api/s/{code}/preview/{item}?grant=…` 支持单段 Range，追加 `&download=1` 保存原件。本地、Google Drive 和 S3 支持分段，WebDAV 取决于上游，百度和夸克按整份读取。无法分段时 ZIP 上限为 200 MiB，音视频按整份读取可能无法拖动。限次分享的本页文件缓存最多 16 项、合计 64 MiB，满后保留已有文件并暂停新缓存。流式授权不占这个缓存。
+- **预览授权**　所有预览（含纯局域网文件）通过 `POST /api/s/{code}/preview-grant` 获取两小时授权。页面按文件复用正在申请或已取得的授权，刷新后不保留。不同页面独立，同一 IP 每滚动一分钟最多签发 64 份，全局最多保留 8192 份有效授权。达到上限时拒绝新申请，保留已发授权。SQLite 保存授权摘要、有效期和扣次状态，重启后仍可使用。签发时清理过期记录。授权地址在有效期内可读取原件，应避免记录查询参数或转发地址。
+- **计数**　授权申请、HEAD 和未取得数据的失败读取不扣次。云端首次取得数据（空文件为成功打开）或局域网批准发送时，在同一事务内检查额度、扣次并标记，之后中断仍计一次。同页重试、取消后重开、跨通道保存、并发分段和 WOPI 读取共享该状态。局域网预览不再同时发放旧式单次回退资格。未使用预览授权的普通下载仍沿用原流程。撤销、到期和关闭预览仍会阻止新的授权读取。已交付的本地副本无法撤回。授权到期后再次读取需确认，可能已无额度。
+- **分段与缓存**　`GET /api/s/{code}/preview/{item}?grant=…` 支持单段 Range，追加 `&download=1` 保存原件。本地、Google Drive 和 S3 支持分段，WebDAV 对需分段的对象试读首字节，按授权缓存结果，探测不扣次，百度和夸克按整份读取。无法分段时 ZIP 上限为 200 MiB，音视频上限为 300 MiB，按整份读取可能无法拖动。限次分享的本页文件缓存最多 16 项、合计 64 MiB，满后保留已有文件并暂停新缓存。流式授权不占这个缓存。
 - **外部服务**：都通过授权地址 `{公网地址}/api/s/{code}/preview/{item}?grant=…&download=1` 取文件，所以必须填写「DropDrawer 公网地址」，并且服务所在的机器要能访问到它。只有超级管理员能修改服务列表和公网地址，OnlyOffice 密钥只在服务器上加密保存。分享页的 CSP 按启用的服务动态放行 `frame-src`、`script-src`（OnlyOffice）和 `form-action`（WOPI）。
   - **kkFileView**：填服务地址（如 `http://kkfileview:8012`）。分享页内嵌 `{地址}/onlinePreview?url=<Base64(文件地址&fullfilename=文件名)>`。
   - **OnlyOffice Docs**：填服务地址和 JWT 密钥（未开启 JWT 时留空）。服务端经 `POST /api/s/{code}/preview-session/onlyoffice` 签发只读配置（`mode: view`、`edit: false`），访客改不了；分享页加载 `{地址}/web-apps/apps/api/documents/api.js`。

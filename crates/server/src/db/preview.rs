@@ -23,13 +23,26 @@ impl Database {
             [],
         )?;
         let inserted = tx.execute(
-            "INSERT INTO preview_grants(digest,code,item_id,client,expires)
-             SELECT ?1,?2,?3,?4,?5 WHERE (SELECT count(*) FROM preview_grants) < 8192
-             AND (SELECT count(*) FROM preview_grants WHERE client=?4) < 64",
+            "INSERT INTO preview_grants(digest,code,item_id,client,expires,issued)
+             SELECT ?1,?2,?3,?4,?5,unixepoch() WHERE (SELECT count(*) FROM preview_grants) < 8192
+             AND (SELECT count(*) FROM preview_grants WHERE client=?4 AND issued>unixepoch()-60) < 64",
             params![digest(token), code, item, digest(ip), expires],
         )?;
         tx.commit()?;
         Ok(inserted == 1)
+    }
+
+    pub(crate) fn preview_ranges(&self, token: &str) -> anyhow::Result<Option<bool>> {
+        Ok(self.lock_conn().query_row(
+            "SELECT ranges FROM preview_grants WHERE digest=?1", [digest(token)], |r| r.get(0),
+        ).optional()?.flatten())
+    }
+
+    pub(crate) fn set_preview_ranges(&self, token: &str, ranges: bool) -> anyhow::Result<()> {
+        self.lock_conn().execute(
+            "UPDATE preview_grants SET ranges=?2 WHERE digest=?1", params![digest(token), ranges],
+        )?;
+        Ok(())
     }
 
     pub(crate) fn preview_status(

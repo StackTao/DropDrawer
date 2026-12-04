@@ -133,7 +133,7 @@ for (const engine of [chromium, webkit]) {
       if (preview && url.searchParams.get("grant") === "g1") {
         const name = decodeURIComponent(preview[1]);
         const data = files.get(name);
-        const headers = { "Accept-Ranges": "bytes", "Content-Type": TYPES[name.split(".").pop()] };
+        const headers = { "Accept-Ranges": "bytes", "Content-Type": TYPES[name.split(".").pop()] || "application/octet-stream" };
         const range = /^bytes=(\d+)-(\d*)$/.exec(route.request().headers().range || "");
         if (!range) return route.fulfill({ status: 200, headers, body: data });
         const start = Number(range[1]);
@@ -201,7 +201,7 @@ for (const engine of [chromium, webkit]) {
     await page.locator("#preview-save").click();
     assert.equal((await saved).suggestedFilename(), "sample.pdf");
     await close();
-    assert.equal(grants, 2);
+    assert.equal(grants, 3);
     // A URL-template service gets the grant URL of exactly this file.
     page.on("dialog", dialog => dialog.accept());
     await open("plan.odt");
@@ -223,7 +223,26 @@ for (const engine of [chromium, webkit]) {
     assert.equal(await page.locator("#preview-message").textContent(), "");
     await close();
     assert.ok(await page.evaluate(() => window.docsDestroyed));
-    assert.equal(grants, 4);
+    assert.equal(grants, 5);
+    // A pending external session must leave the built-in action usable.
+    let release;
+    const pending = new Promise(resolve => { release = resolve; });
+    await page.route("**/preview-session/onlyoffice", async route => {
+      await pending;
+      await route.abort().catch(() => {});
+    });
+    const requested = page.waitForRequest("**/preview-session/onlyoffice");
+    await page.getByLabel("外部预览 deck.pptx").click();
+    await requested;
+    try {
+      await page.getByRole("button", { name: "内置预览" }).click();
+      await page.waitForFunction(() => document.querySelector("#preview-mode").hidden);
+      assert.equal(grants, 5);
+    } finally {
+      release();
+      await page.unroute("**/preview-session/onlyoffice");
+    }
+    await close();
     await open("sample.docx");
     await frame.getByText("DropDrawer 中文标题").waitFor();
     // docx-preview lays out real pages.
@@ -396,6 +415,43 @@ for (const engine of [chromium, webkit]) {
       assert.equal(reads, 0);
       await mobile.close();
     }
+    for (const markup of ["<div id=app></div>", "<main><div><canvas></canvas></div></main>", "<div>加载中…</div>"]) {
+      assert.equal(await page.evaluate(html => htmlFrame(html + "<script>draw()</script>", "app.html") === null, markup), true);
+    }
+    assert.equal(await page.evaluate(() => !!htmlFrame("<main>Readable</main><script>draw()</script>", "app.html")), true);
+    // A stale lazy import must leave the original available without a reload.
+    const stale = await context.newPage();
+    await stale.goto(origin + "/s/abcdefgh");
+    await stale.route("**/text.mjs", route => route.fulfill({ status: 404 }));
+    await stale.route("**/share-viewer.js", route => route.fulfill({ status: 404 }));
+    await stale.getByLabel("预览 notes.md").click();
+    await stale.getByText(/预览组件已更新/).waitFor();
+    const originalText = stale.waitForEvent("download");
+    await stale.locator("#preview-save").click();
+    assert.deepEqual(readFileSync(await (await originalText).path()), files.get("notes.md"));
+    await stale.close();
+
+    const degraded = await context.newPage();
+    await degraded.route("**/share-viewer.js", route => route.abort());
+    await degraded.goto(origin + "/s/abcdefgh");
+    await degraded.getByText(/预览组件加载失败/).waitFor();
+    assert.equal(await degraded.locator("[data-preview]").count(), 0);
+    const download = degraded.waitForEvent("download");
+    await degraded.locator("#download-0").click();
+    assert.equal((await download).suggestedFilename(), items[0].name);
+    let metaReads = 0;
+    await degraded.route("**/meta", route => {
+      metaReads++;
+      const unlocked = route.request().headers()["x-share-passcode"] === "1234";
+      return route.fulfill({ json: { locked: !unlocked, name: "note", kind: "text", size: 3,
+        max_downloads: 1, download_count: unlocked ? 1 : 0, text_content: unlocked ? "abc" : null } });
+    });
+    await degraded.reload();
+    await degraded.locator("#pw").fill("1234");
+    await degraded.locator("#pw").press("Enter");
+    await degraded.locator("#txt", { hasText: "abc" }).waitFor();
+    assert.equal(metaReads, 2);
+    await degraded.close();
     assert.deepEqual(external, []);
   } finally {
     await browser.close();

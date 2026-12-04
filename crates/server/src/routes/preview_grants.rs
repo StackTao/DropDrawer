@@ -1,5 +1,5 @@
-//! One opaque grant per page and cloud file. Only a successful first read
-//! spends a download. The same grant covers seeking, reopening and saving.
+//! One opaque grant per page and file. The first cloud bytes or LAN claim
+//! spend a download. The same grant covers seeking, reopening and saving.
 use super::*;
 use crate::storage::ByteRange;
 use futures_util::StreamExt;
@@ -68,9 +68,6 @@ pub(super) async fn create_preview_grant(
         validate_share_access(&state, &share, None, false).await?;
     }
     let item = previewable_item(&state, &share, &request.item_id)?;
-    if !item.cloud_ready || item.storage_backend_id.is_none() || item.storage_path.is_none() {
-        return Err(unavailable());
-    }
     validate_share_terms(&share, true)?;
     let grant = random_token();
     let ttl = GRANT_TTL;
@@ -90,6 +87,7 @@ pub(super) struct PreviewQuery {
     grant: String,
     #[serde(default)]
     download: Option<String>,
+    usage: Option<String>,
 }
 
 /// Single ranges only (`a-b`, `a-`, `-n`). `Ok(None)` means "send it all";
@@ -231,12 +229,18 @@ pub(super) async fn read_preview(
     headers: axum::http::HeaderMap,
 ) -> Result<Response, (StatusCode, String)> {
     let (share, item, _) = granted_item(&state, &ip, &code, &item_id, &query.grant).await?;
+    if method == axum::http::Method::HEAD && query.usage.is_some() {
+        return Response::builder()
+            .header(header::CACHE_CONTROL, "private, no-store")
+            .header("x-share-download-count", share.download_count.to_string())
+            .body(Body::empty()).map_err(internal_err);
+    }
     let (provider, storage_path) = cloud_copy(&state, &item).await?;
     let storage_path = storage_path.as_str();
 
     let requested = headers.get(header::RANGE).and_then(|value| value.to_str().ok());
     let mut range = match parse_range(requested, item.size) {
-        Ok(range) => range.filter(|_| provider.supports_ranges()),
+        Ok(range) => range,
         Err(()) => {
             return Response::builder()
                 .status(StatusCode::RANGE_NOT_SATISFIABLE)
@@ -246,14 +250,44 @@ pub(super) async fn read_preview(
         }
     };
     let head = method == axum::http::Method::HEAD;
+    let ext = item.name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    let media = inline_type(&item.name).starts_with("video/") || inline_type(&item.name).starts_with("audio/");
+    let seekable = media || matches!(ext.as_str(), "pdf" | "zip");
+    let mut ranges = provider.supports_ranges();
+    if provider.needs_range_probe() {
+        ranges = match state.db.preview_ranges(&query.grant).map_err(internal_err)? {
+            Some(value) => value,
+            None if item.size > 0 && (range.is_some() || (seekable && query.download.is_none())) => {
+                let supported = provider.resolve_share_range(storage_path, ByteRange { start: 0, end: 0 })
+                    .await.map_err(storage_error)?.is_some();
+                state.db.set_preview_ranges(&query.grant, supported).map_err(internal_err)?;
+                supported
+            }
+            None => false,
+        };
+    }
+    if !ranges {
+        range = None;
+    }
+    let too_large = (ext == "zip" && item.size > 200 * 1024 * 1024)
+        || (media && item.size > 300 * 1024 * 1024);
+    let require_ranges = || (StatusCode::UNPROCESSABLE_ENTITY,
+        t!("存储不支持分段读取，请直接下载原文件", "Storage cannot read ranges. Download the original instead").to_owned());
+    if !head && !ranges && too_large && query.download.is_none() {
+        return Err(require_ranges());
+    }
     let (status, body, length) = match range {
         Some(range) if head => (StatusCode::PARTIAL_CONTENT, Body::empty(), range.len()),
         None if head => (StatusCode::OK, Body::empty(), item.size),
         Some(part) => match provider.resolve_share_range(storage_path, part).await.map_err(storage_error)? {
             Some(stream) => (StatusCode::PARTIAL_CONTENT, Body::from_stream(stream), part.len()),
             None => {
-                if query.download.is_none() && item.size > 200 * 1024 * 1024 && item.name.to_ascii_lowercase().ends_with(".zip") {
-                    return Err((StatusCode::UNPROCESSABLE_ENTITY, t!("存储不支持分段读取，请直接下载压缩包", "Storage cannot read ranges. Download the archive instead").into()));
+                ranges = false;
+                if provider.needs_range_probe() {
+                    state.db.set_preview_ranges(&query.grant, false).map_err(internal_err)?;
+                }
+                if query.download.is_none() && too_large {
+                    return Err(require_ranges());
                 }
                 range = None;
                 (StatusCode::OK, whole_file(&state, &item).await?, item.size)
@@ -268,7 +302,7 @@ pub(super) async fn read_preview(
         .status(status)
         .header(header::CONTENT_TYPE, if download { "application/octet-stream" } else { inline_type(&item.name) })
         .header(header::CONTENT_LENGTH, length.to_string())
-        .header(header::ACCEPT_RANGES, if provider.supports_ranges() && (requested.is_none() || range.is_some()) { "bytes" } else { "none" })
+        .header(header::ACCEPT_RANGES, if ranges { "bytes" } else { "none" })
         .header(
             header::CONTENT_DISPOSITION,
             format!("{disposition}; filename*=UTF-8''{}", urlencoding::encode(&item.name)),

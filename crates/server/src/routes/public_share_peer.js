@@ -1,8 +1,12 @@
 // Download data comes directly from the sender's WebRTC data channel.
-window.receiveLanShare = async function (base, item, passcode, progress, attempt, preview = false, signal) {
+window.receiveLanShare = async function (base, item, passcode, progress, attempt, preview = false, signal, previewGrant) {
   if (!window.RTCPeerConnection) throw new Error("WebRTC is unavailable");
   const peer = new RTCPeerConnection({ iceServers: [] });
-  const cancel = () => peer.close();
+  let interrupt;
+  const cancel = () => {
+    peer.close();
+    if (interrupt) interrupt(new Error("Cancelled"));
+  };
   if (signal) signal.addEventListener("abort", cancel);
   let disk;
   let tempName;
@@ -22,12 +26,14 @@ window.receiveLanShare = async function (base, item, passcode, progress, attempt
       const response = await fetch(base + path, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ item_id: item.id, passcode: passcode || null, ...body }),
+        body: JSON.stringify({ item_id: item.id, passcode: passcode || null, preview_grant: previewGrant, ...body }),
         signal: controller.signal,
       });
       if (!response.ok) {
         const error = new Error(await response.text());
-        error.accessDenied = [401, 403, 404, 410, 429].includes(response.status);
+        // A busy LAN offer queue need not block a cloud read on the same grant.
+        error.accessDenied = [401, 403, 404, 410].includes(response.status) ||
+          (response.status === 429 && !previewGrant);
         throw error;
       }
       return await response.json();
@@ -50,6 +56,7 @@ window.receiveLanShare = async function (base, item, passcode, progress, attempt
           clearTimeout(timeout);
           reject(error);
         }
+        interrupt = fail;
         channel.onopen = () => {
           clearTimeout(timeout);
           resolve();
@@ -74,6 +81,7 @@ window.receiveLanShare = async function (base, item, passcode, progress, attempt
 
     attempt.session = reply.session;
     const grant = await request("/peer/" + encodeURIComponent(reply.session) + "/claim");
+    if (signal && signal.aborted) throw new Error("Cancelled");
     let received = 0;
     let lastProgress = -1;
     let failed = false;
@@ -86,6 +94,7 @@ window.receiveLanShare = async function (base, item, passcode, progress, attempt
         clearTimeout(idleTimer);
         idleTimer = setTimeout(() => fail(new Error("File transfer timed out")), 20000);
       };
+      interrupt = fail;
       channel.onerror = fail;
       channel.onclose = () => fail(new Error("The sender disconnected"));
       channel.onmessage = ({ data }) => {

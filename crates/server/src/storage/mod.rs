@@ -187,6 +187,11 @@ pub trait StorageProvider: Send + Sync {
         false
     }
 
+    /// Some servers decide range support per object.
+    fn needs_range_probe(&self) -> bool {
+        false
+    }
+
     /// Part of a stored object for previews (video seeking, PDF pages).
     /// `None` means the provider cannot read ranges and the caller should
     /// fall back to the whole object.

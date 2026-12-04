@@ -123,6 +123,7 @@ fn fallback_matches(s: &Session, code: &str, item: &str) -> bool {
 
 #[derive(Deserialize)]
 pub(super) struct Offer {
+    preview_grant: Option<String>,
     item_id: String,
     passcode: Option<String>,
     sdp: String,
@@ -220,6 +221,32 @@ fn unavailable() -> Error {
     )
 }
 
+async fn transfer_item(
+    state: &AppState, ip: &str, code: &str, item_id: &str, passcode: Option<&str>, grant: Option<&str>,
+) -> Result<(crate::db::ShareLinkRow, DrawerItemRow), Error> {
+    if let Some(token) = grant {
+        let (share, item, _) = super::preview_grants::granted_item(state, ip, code, item_id, token).await?;
+        validate_share_access(state, &share, passcode, false).await?;
+        return Ok((share, item));
+    }
+    let share = lookup_public_share(state, ip, code)?;
+    policy::ensure_share_access(state, &share.user_id)?;
+    validate_share_access(state, &share, passcode, true).await?;
+    let item = state
+        .db
+        .get_share_link_items(code, &share.item_id)
+        .map_err(internal_err)?
+        .into_iter()
+        .find(|item| item.id == item_id && item.kind == DrawerItemKind::File)
+        .ok_or_else(|| {
+            (
+                StatusCode::NOT_FOUND,
+                t!("文件不在此分享中", "The file isn't part of this share").to_owned(),
+            )
+        })?;
+    Ok((share, item))
+}
+
 pub(super) async fn offer(
     State(state): State<Arc<AppState>>,
     ClientIp(ip): ClientIp,
@@ -235,21 +262,9 @@ pub(super) async fn offer(
         ));
     }
     state.browser_share_offers_by_ip.record_failure(&ip);
-    let share = lookup_public_share(&state, &ip, &code)?;
-    policy::ensure_share_access(&state, &share.user_id)?;
-    validate_share_access(&state, &share, request.passcode.as_deref(), true).await?;
-    let item = state
-        .db
-        .get_share_link_items(&code, &share.item_id)
-        .map_err(internal_err)?
-        .into_iter()
-        .find(|item| item.id == request.item_id && item.kind == DrawerItemKind::File)
-        .ok_or_else(|| {
-            (
-                StatusCode::NOT_FOUND,
-                t!("文件不在此分享中", "The file isn't part of this share").to_owned(),
-            )
-        })?;
+    let (share, item) = transfer_item(
+        &state, &ip, &code, &request.item_id, request.passcode.as_deref(), request.preview_grant.as_deref(),
+    ).await?;
     let sdp = data_offer(&request.sdp).ok_or_else(|| {
         (
             StatusCode::BAD_REQUEST,
@@ -295,6 +310,7 @@ pub(super) async fn offer(
 
 #[derive(Deserialize)]
 pub(super) struct Claim {
+    preview_grant: Option<String>,
     item_id: String,
     passcode: Option<String>,
 }
@@ -310,21 +326,9 @@ pub(super) async fn claim(
     Path((code, id)): Path<(String, String)>,
     Json(request): Json<Claim>,
 ) -> Result<Json<Grant>, Error> {
-    let share = lookup_public_share(&state, &ip, &code)?;
-    policy::ensure_share_access(&state, &share.user_id)?;
-    validate_share_access(&state, &share, request.passcode.as_deref(), true).await?;
-    if !state
-        .db
-        .get_share_link_items(&code, &share.item_id)
-        .map_err(internal_err)?
-        .iter()
-        .any(|item| item.id == request.item_id && item.kind == DrawerItemKind::File)
-    {
-        return Err((
-            StatusCode::NOT_FOUND,
-            t!("文件不在此分享中", "The file isn't part of this share").to_owned(),
-        ));
-    }
+    transfer_item(
+        &state, &ip, &code, &request.item_id, request.passcode.as_deref(), request.preview_grant.as_deref(),
+    ).await?;
     let mut sessions = state.browser_shares.0.lock().await;
     let session = sessions
         .get_mut(&id)
@@ -340,11 +344,11 @@ pub(super) async fn claim(
         return Err(unavailable());
     }
     // The database treats the download limit atomically across HTTP and live shares.
-    if !state
-        .db
-        .increment_share_download(&code)
-        .map_err(internal_err)?
-    {
+    let charged = match request.preview_grant.as_deref() {
+        Some(token) => state.db.charge_preview(token, &code, &request.item_id),
+        None => state.db.increment_share_download(&code),
+    }.map_err(internal_err)?;
+    if !charged {
         return Err((
             StatusCode::GONE,
             t!(
@@ -357,5 +361,9 @@ pub(super) async fn claim(
     session.claimed = true;
     session.expires = Instant::now() + FALLBACK_WINDOW;
     let start_token = session.start_token.take().ok_or_else(unavailable)?;
+    // The page retries through the same grant. Do not also issue a legacy fallback.
+    if request.preview_grant.is_some() {
+        sessions.remove(&id);
+    }
     Ok(Json(Grant { start_token }))
 }

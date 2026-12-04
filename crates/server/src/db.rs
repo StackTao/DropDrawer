@@ -389,6 +389,15 @@ impl Database {
                  ON email_verifications(email, purpose, created_at DESC);
             ",
         )?;
+        // Keep outstanding grants valid across upgrades.
+        for (column, definition) in [("issued", "INTEGER NOT NULL DEFAULT 0"), ("ranges", "INTEGER")] {
+            if !conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('preview_grants') WHERE name=?1)",
+                [column], |r| r.get::<_, bool>(0),
+            )? {
+                conn.execute(&format!("ALTER TABLE preview_grants ADD COLUMN {column} {definition}"), [])?;
+            }
+        }
         // Idempotent migrations for databases created before newer columns were added.
         if !conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM pragma_table_info('storage_upload_plans') WHERE name = 'remote_key')",

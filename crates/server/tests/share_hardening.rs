@@ -245,6 +245,16 @@ async fn passcodes_stay_out_of_download_urls() {
 
 #[tokio::test]
 async fn delivered_browser_share_has_no_free_fallback() {
+    browser_transfer(false, false).await;
+}
+
+#[tokio::test]
+async fn one_use_preview_can_switch_between_lan_and_cloud_in_either_order() {
+    browser_transfer(true, false).await;
+    browser_transfer(true, true).await;
+}
+
+async fn browser_transfer(use_grant: bool, cloud_first: bool) {
     use tokio_tungstenite::{connect_async, tungstenite::Message};
 
     let (app, state, _tmp) = test_server();
@@ -261,12 +271,24 @@ async fn delivered_browser_share_has_no_free_fallback() {
         &app,
         &token,
         &device.id,
-        json!({"kind": "file", "name": "share.bin", "size": 4, "transfer_mode": "p2p_only"}),
+        json!({"kind": "file", "name": "share.txt", "size": 4, "transfer_mode": "p2p_only"}),
     )
     .await;
     upload_local(&app, &token, &item.id, b"test").await;
     let share = share(&app, &token, &item.id, json!({"max_downloads": 1})).await;
     let base = format!("/api/s/{}", share.code);
+
+    let preview = if use_grant {
+        let (status, issued) = grant(&app, &base, json!({"item_id": item.id})).await;
+        assert_eq!(status, StatusCode::OK);
+        issued["grant"].clone()
+    } else {
+        Value::Null
+    };
+    let url = format!("{base}/preview/{}?grant={}", item.id, preview.as_str().unwrap_or_default());
+    if cloud_first {
+        assert_eq!(request(&app, "GET", &url, None, &[], None).await.2, b"test");
+    }
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -300,7 +322,7 @@ async fn delivered_browser_share_has_no_free_fallback() {
             .await
             .unwrap();
         sync(&mut sender).await;
-        let offer = json!({"item_id": item.id,
+        let offer = json!({"item_id": item.id, "preview_grant": preview,
             "sdp": "v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n"});
         let answer = async {
             while let Some(Ok(Message::Text(text))) = sender.next().await {
@@ -339,10 +361,18 @@ async fn delivered_browser_share_has_no_free_fallback() {
         &format!("{base}/peer/{session}/claim"),
         None,
         &[],
-        Some(json!({"item_id": item.id})),
+        Some(json!({"item_id": item.id, "preview_grant": preview})),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
+
+    if use_grant {
+        let fallback = format!("{base}/download?item_id={}&peer_session={session}", item.id);
+        assert_eq!(request(&app, "GET", &fallback, None, &[], None).await.0, StatusCode::GONE);
+        for suffix in ["", "&download=1"] {
+            assert_eq!(request(&app, "GET", &format!("{url}{suffix}"), None, &[], None).await.2, b"test");
+        }
+    }
 
     // The source reports that every byte went out over the LAN.
     sender
@@ -461,6 +491,11 @@ async fn failed_storage_read_costs_nothing_and_paid_ranges_survive_restart() {
     assert_eq!(download_count(&state, &base), 1);
     drop(app);
     drop(state);
+    // Reopen the schema from before issuance timestamps and range hints.
+    let legacy = rusqlite::Connection::open(tmp.path().join("test.db")).unwrap();
+    legacy.execute_batch("ALTER TABLE preview_grants DROP COLUMN issued;
+                          ALTER TABLE preview_grants DROP COLUMN ranges;").unwrap();
+    drop(legacy);
     let db = Database::open(tmp.path().join("test.db")).unwrap();
     let restarted = build_router(AppState::new(db, "test-jwt-secret".into(), root));
     let saved = request(&restarted, "GET", &format!("{url}&download=1"), None, &[], None).await;
@@ -516,4 +551,60 @@ async fn passcode_shares_grant_previews_only_with_a_ticket() {
     let (status, granted) = grant(&app, &base, json!({"item_id": item_id, "ticket": ticket["ticket"]})).await;
     assert_eq!(status, StatusCode::OK, "{granted}");
     assert_eq!(download_count(&state, &base), 0);
+}
+
+#[tokio::test]
+async fn shared_network_has_a_short_issuance_window_and_preserves_paid_grants() {
+    let (app, state, tmp) = test_server();
+    let (_, base, id) = shared_clip(&app, json!({"max_downloads": 1})).await;
+    let body = json!({"item_id": id});
+    let (_, first) = grant(&app, &base, body.clone()).await;
+    for _ in 1..64 {
+        assert_eq!(grant(&app, &base, body.clone()).await.0, StatusCode::OK);
+    }
+    assert_eq!(grant(&app, &base, body.clone()).await.0, StatusCode::TOO_MANY_REQUESTS);
+    let db = rusqlite::Connection::open(tmp.path().join("test.db")).unwrap();
+    db.execute("UPDATE preview_grants SET issued=issued-61", []).unwrap();
+    assert_eq!(grant(&app, &base, body).await.0, StatusCode::OK);
+    let url = format!("{base}/preview/{id}?grant={}", first["grant"].as_str().unwrap());
+    assert_eq!(request(&app, "GET", &url, None, &[], None).await.2, CLIP);
+    assert_eq!(download_count(&state, &base), 1);
+}
+
+#[tokio::test]
+async fn webdav_ignoring_ranges_is_probed_once_without_spending_a_download() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let (app, state, tmp) = test_server();
+    let (_, base, id) = shared_clip(&app, json!({"max_downloads": 1})).await;
+    let item = state.db.get_drawer_item_by_id(&id).unwrap().unwrap();
+    let probes = Arc::new(AtomicUsize::new(0));
+    let seen = probes.clone();
+    let dav = Router::new().fallback(move |headers: HeaderMap| {
+        if headers.contains_key(header::RANGE) {
+            seen.fetch_add(1, Ordering::SeqCst);
+        }
+        async { CLIP }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base_url = format!("http://{}/dav", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move { axum::serve(listener, dav).await.unwrap() });
+    state.db.create_storage_backend("dav", &item.user_id, "DAV", &protocol::StorageBackendConfig::WebDav {
+        base_url, username: "test".into(), password: "test".into(),
+    }, false).unwrap();
+    let db = rusqlite::Connection::open(tmp.path().join("test.db")).unwrap();
+    db.execute("UPDATE drawer_items SET storage_backend_id='dav' WHERE id=?1", [&id]).unwrap();
+    let (_, issued) = grant(&app, &base, json!({"item_id": id})).await;
+    let url = format!("{base}/preview/{id}?grant={}", issued["grant"].as_str().unwrap());
+    let (status, headers, _) = request(&app, "HEAD", &url, None, &[], None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::ACCEPT_RANGES], "none");
+    assert_eq!(download_count(&state, &base), 0);
+    let (status, headers, bytes) = request(&app, "GET", &url, None, &[("range", "bytes=1-2")], None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::ACCEPT_RANGES], "none");
+    assert_eq!(bytes, CLIP);
+    assert_eq!(probes.load(Ordering::SeqCst), 1);
+    assert_eq!(download_count(&state, &base), 1);
+    server.abort();
+    let _ = server.await;
 }
