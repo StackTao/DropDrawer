@@ -40,7 +40,7 @@ async fn resolve(
     request: &ExternalRequest,
     kind: &str,
 ) -> Result<(String, DrawerItemRow, StdDuration, ExternalProvider, String), (StatusCode, String)> {
-    let (share, item, remaining) = granted_item(state, ip, code, &request.item_id, &request.grant).await?;
+    let (share, item, remaining) = granted_item(state, ip, code, &request.item_id, &request.grant, false).await?;
     let settings = state.runtime_settings().preview;
     let provider = settings
         .provider_for(&request.provider_id, &item.name, item.size)
@@ -338,7 +338,7 @@ async fn wopi_item(
     let (Some(token), Some((code, item_id))) = (token, file_id.split_once('_')) else {
         return Err((StatusCode::UNAUTHORIZED, String::new()));
     };
-    let (_, item, _) = granted_item(state, ip, code, item_id, &token).await?;
+    let (_, item, _) = granted_item(state, ip, code, item_id, &token, false).await?;
     let settings = state.runtime_settings().preview;
     if !settings.enabled || !settings.providers.iter().any(|p| p.kind == KIND_WOPI && p.claims(&item.name, item.size)) {
         return Err(refused());

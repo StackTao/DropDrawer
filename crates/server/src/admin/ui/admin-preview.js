@@ -262,7 +262,7 @@
     const interactive = h("div", { class: "group" },
       row({
         title: t("允许运行网页脚本"),
-        desc: t("可信网页可在独立站点的隔离框中运行脚本。浏览器会限制网络访问，但不能保证完全离线。请勿输入敏感信息。"),
+        desc: t("可信网页可在独立站点的隔离框中运行脚本。部分浏览器仍允许 WebRTC 联网，可能暴露访客 IP。请勿输入敏感信息。"),
         disabled: !master,
         control: draftSwitch("preview.interactive_html.enabled", {
           disabled: !master, label: t("允许运行网页脚本"), id: "preview-interactive",

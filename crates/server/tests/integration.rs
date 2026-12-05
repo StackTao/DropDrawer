@@ -4975,7 +4975,7 @@ async fn interactive_previews_run_only_on_the_separate_preview_origin() {
         assert_eq!(shell.status(), StatusCode::OK, "{host}");
         let headers = shell.headers().clone();
         let csp = headers["content-security-policy"].to_str().unwrap();
-        for directive in ["connect-src 'none'", "frame-ancestors 'none'", "form-action 'none'", "worker-src 'none'"] {
+        for directive in ["webrtc 'block'", "connect-src 'none'", "frame-ancestors 'none'", "form-action 'none'", "worker-src 'none'"] {
             assert!(csp.contains(directive), "{directive}");
         }
         assert_eq!(headers["clear-site-data"], "\"storage\"");

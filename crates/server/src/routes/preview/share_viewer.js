@@ -1,6 +1,6 @@
 // Share page viewer: which files preview, how text and HTML render, and moving
-// between files. Loaded as a classic script before the page script, so these
-// functions share its globals (T, body, message, mode, ...) at call time.
+// between files. Loaded asynchronously as a classic script. These
+// functions share the page globals (T, body, message, mode, ...) at call time.
 "use strict";
 
 // Set by the admin console. Missing or broken config means no previews.
@@ -72,14 +72,18 @@ function previewButton(item, idx, style) {
   const ext = extensionOf(item.name);
   const format = PREVIEW_CONFIG.formats.find(f => f.extensions.includes(ext));
   const provider = previewProvider(item);
-  if (!builtin && !provider && PREVIEW_CONFIG.enabled && format && item.size <= format.max_bytes &&
-      ["archive", "video", "audio"].includes(format.category)) {
-    return `<span class="preview-note">${T.wholeTooLarge}</span>`;
+  if (!builtin && !provider && PREVIEW_CONFIG.enabled && format && item.size <= format.max_bytes) {
+    const media = ["video", "audio"].includes(format.category);
+    const reason = media && !MEDIA_TYPES[ext] ? T.mediaUnsupported
+      : usage && usage.max && !item.cloud_ready && item.size > 64 * 1024 * 1024 ? T.tooLarge
+      : media || format.category === "archive" ? T.wholeTooLarge
+      : usage && usage.max && item.size > 64 * 1024 * 1024 ? T.tooLarge : "";
+    if (reason) return `<span class="preview-note">${reason}</span>`;
   }
   const button = (label, external, interactive = false) => `<button class="${style}" data-preview aria-label="${esc(label)} ${esc(item.name)}" onclick="openPreview(${idx}, ${external}, ${interactive})">${esc(label)}</button>`;
   const interactive = builtin === "html" && Boolean(PREVIEW_CONFIG.interactive_html && PREVIEW_CONFIG.preview_origin);
-  const limit = PREVIEW_CONFIG.enabled && !builtin && usage && usage.max && format && item.size <= format.max_bytes && item.size > 64 * 1024 * 1024;
-  return (builtin ? button(T.preview, false, interactive) : limit ? `<span class="preview-note">${T.tooLarge}</span>` : "") + (provider ? button(T.external, true) : "");
+  const warning = interactive ? `<span class="preview-note preview-trust">${T.trust}</span>` : "";
+  return warning + (builtin ? button(T.preview, false, interactive) : "") + (provider ? button(T.external, true) : "");
 }
 
 /** Whether this browser can probably play the file. "" from canPlayType means no. */
@@ -181,28 +185,33 @@ function canEmbedPreview() {
 function connectViewer(target, nonce, parentToolbar = false) {
   stopHandoff();
   const origin = PREVIEW_CONFIG.preview_origin;
-  let connected = false, deliver;
+  let connected = false, sent = false, deliver, accepted;
   const listener = event => {
     const data = event.data;
-    if (event.source !== target || event.origin !== origin || !data
-      || data.type !== "dropdrawer-preview-ready" || data.nonce !== nonce) return;
-    connected = true;
-    if (deliver) deliver();
+    if (event.source !== target || event.origin !== origin || !data || data.nonce !== nonce) return;
+    if (data.type === "dropdrawer-preview-ready") {
+      connected = true;
+      if (deliver) deliver();
+    } else if (sent && data.type === "dropdrawer-preview-accepted") {
+      stopHandoff();
+      accepted();
+    }
   };
   window.addEventListener("message", listener);
   handoff = { listener, timer: null };
   return (text, name, original, ready, failed) => {
+    accepted = ready;
+    const fail = () => { stopHandoff(); failed(); };
     deliver = () => {
-      stopHandoff();
       try {
-        if (target.closed) return failed();
+        if (target.closed) return fail();
         target.postMessage({ type: "dropdrawer-preview-content", nonce,
           html: interactiveCopy(text, origin), name, original, parentToolbar }, origin);
-      } catch { failed(); return; }
-      ready();
+        sent = true;
+      } catch { fail(); }
     };
+    handoff.timer = setTimeout(fail, HANDOFF_TIMEOUT);
     if (connected) deliver();
-    else handoff.timer = setTimeout(() => { stopHandoff(); failed(); }, HANDOFF_TIMEOUT);
   };
 }
 
@@ -214,46 +223,51 @@ function openViewerTab() {
   return tab && { send: connectViewer(tab, nonce), close: () => { stopHandoff(); tab.close(); } };
 }
 
+function embedViewer(container, text, name, parentToolbar, ready, failed) {
+  const origin = PREVIEW_CONFIG.preview_origin;
+  const nonce = randomHex(16);
+  const frame = document.createElement("iframe");
+  frame.title = name;
+  frame.referrerPolicy = "no-referrer";
+  frame.src = origin + "/#" + nonce;
+  container.replaceChildren(frame);
+  const target = frame.contentWindow;
+  const reload = () => target.postMessage({ type: "dropdrawer-preview-reload", nonce }, origin);
+  connectViewer(target, nonce, parentToolbar)(text, name, undefined, () => ready(reload), failed);
+}
+
 function runInNewTab(text, name, original, output = message) {
-  if (output === message && embedded && canEmbedPreview()) {
-    return openInteractive(text, name, original, null);
-  }
-  const tab = openViewerTab();
-  if (!tab) {
-    if (output === message && canEmbedPreview()) return openInteractive(text, name, original, null);
-    output.textContent = T.popupBlocked;
-    return;
-  }
+  const tab = embedded && canEmbedPreview() ? null : openViewerTab();
+  if (output === message && canEmbedPreview()) return openInteractive(text, name, original, tab);
+  const fallback = reason => {
+    if (!canEmbedPreview()) { output.textContent = reason; return; }
+    embedViewer(output, text, name, false, () => {}, () => { output.textContent = T.tabFailed; });
+  };
+  if (!tab) return fallback(T.popupBlocked);
   output.textContent = "";
-  tab.send(text, name, original, () => { output.textContent = T.tabOpened; }, () => {
-    output.textContent = T.tabFailed;
-  });
+  tab.send(text, name, original, () => { output.textContent = T.tabOpened; }, () => fallback(T.tabFailed));
 }
 
 function openInteractive(text, name, original, tab) {
-  const origin = PREVIEW_CONFIG.preview_origin;
-  const fallback = () => {
+  const fallback = (reason = T.tabFailed) => {
     stopHandoff();
     reloadPage.hidden = sharedWarning.hidden = true;
     reloadPage.onclick = null;
     showHtml(text, name, original);
-    message.textContent = T.tabFailed;
+    message.textContent = reason;
   };
   const inline = () => {
-    if (!canEmbedPreview()) return fallback();
-    const nonce = randomHex(16);
-    const frame = document.createElement("iframe");
-    frame.title = name;
-    frame.referrerPolicy = "no-referrer";
-    frame.src = origin + "/#" + nonce;
+    if (!canEmbedPreview()) return fallback(tab ? T.tabFailed : T.popupBlocked);
+    if (embedded || window.matchMedia?.("(pointer: coarse)").matches) trackPreview();
     mode.hidden = true;
     message.textContent = T.loading;
     sharedWarning.hidden = false;
     reloadPage.hidden = true;
-    reloadPage.onclick = inline;
-    body.replaceChildren(frame);
-    connectViewer(frame.contentWindow, nonce, true)(text, name, undefined,
-      () => { message.textContent = ""; reloadPage.hidden = false; }, fallback);
+    embedViewer(body, text, name, true, reload => {
+      message.textContent = "";
+      reloadPage.onclick = reload;
+      reloadPage.hidden = false;
+    }, fallback);
   };
   if (!tab) return inline();
   mode.hidden = !canEmbedPreview();

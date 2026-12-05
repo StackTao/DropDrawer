@@ -279,7 +279,9 @@ async fn browser_transfer(use_grant: bool, cloud_first: bool) {
     let base = format!("/api/s/{}", share.code);
 
     let preview = if use_grant {
-        let (status, issued) = grant(&app, &base, json!({"item_id": item.id})).await;
+        let mut body = json!({"item_id": item.id});
+        if cloud_first { body["visit"] = visit(&app, &base).await; }
+        let (status, issued) = grant(&app, &base, body).await;
         assert_eq!(status, StatusCode::OK);
         issued["grant"].clone()
     } else {
@@ -565,7 +567,20 @@ async fn shared_network_has_a_short_issuance_window_and_preserves_paid_grants() 
     assert_eq!(grant(&app, &base, body.clone()).await.0, StatusCode::TOO_MANY_REQUESTS);
     let db = rusqlite::Connection::open(tmp.path().join("test.db")).unwrap();
     db.execute("UPDATE preview_grants SET issued=issued-61", []).unwrap();
-    assert_eq!(grant(&app, &base, body).await.0, StatusCode::OK);
+    assert_eq!(grant(&app, &base, body.clone()).await.0, StatusCode::OK);
+    // Fill active slots outside the minute window, first on one network,
+    // then across many networks sharing the same link.
+    for (count, same_network) in [(256 - 65, true), (512 - 257, false)] {
+        if !same_network {
+            db.execute("UPDATE preview_grants SET client=digest", []).unwrap();
+            assert_eq!(grant(&app, &base, body.clone()).await.0, StatusCode::OK);
+        }
+        db.execute("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<?1)
+            INSERT INTO preview_grants(digest,code,item_id,client,expires,issued)
+            SELECT hex(randomblob(32)),code,item_id,CASE WHEN ?2 THEN client ELSE hex(randomblob(16)) END,expires,0
+            FROM (SELECT * FROM preview_grants LIMIT 1),n", (count, same_network)).unwrap();
+        assert_eq!(grant(&app, &base, body.clone()).await.0, StatusCode::TOO_MANY_REQUESTS);
+    }
     let url = format!("{base}/preview/{id}?grant={}", first["grant"].as_str().unwrap());
     assert_eq!(request(&app, "GET", &url, None, &[], None).await.2, CLIP);
     assert_eq!(download_count(&state, &base), 1);
@@ -607,4 +622,174 @@ async fn webdav_ignoring_ranges_is_probed_once_without_spending_a_download() {
     assert_eq!(download_count(&state, &base), 1);
     server.abort();
     let _ = server.await;
+}
+
+async fn visit(app: &Router, base: &str) -> Value {
+    let (status, body): (_, Value) = json(app, "POST", &format!("{base}/visit"), None, None).await;
+    assert_eq!(status, StatusCode::OK);
+    body["visit"].clone()
+}
+
+#[tokio::test]
+async fn one_visit_covers_the_bundle_but_delegates_cannot_access_siblings() {
+    let (app, state, _tmp) = test_server();
+    let (owner, other, clip) = shared_clip(&app, json!({})).await;
+    let file = create_item(&app, &owner, "mac", file_item(3)).await;
+    upload_local(&app, &owner, &file.id, b"xyz").await;
+    let (_, bundle): (_, ShareLinkInfo) = json(
+        &app,
+        "POST",
+        "/api/shares",
+        Some(&owner),
+        Some(json!({"item_ids":[clip,file.id],"max_downloads":1})),
+    )
+    .await;
+    let base = format!("/api/s/{}", bundle.code);
+    let first = visit(&app, &base).await;
+    let second = visit(&app, &base).await;
+    let (_, a) = grant(&app, &base, json!({"item_id":clip,"visit":first})).await;
+    let (_, b) = grant(
+        &app,
+        &base,
+        json!({"item_id":file.id,"visit":first,"download_only":true}),
+    )
+    .await;
+    let (_, rival) = grant(&app, &base, json!({"item_id":clip,"visit":second})).await;
+    let a = a["grant"].as_str().unwrap();
+    let b = b["grant"].as_str().unwrap();
+    let url = format!("{base}/preview/{clip}?grant={a}");
+    let attachment = format!("{base}/preview/{}?grant={b}", file.id);
+    for invalid in [
+        attachment.clone(),
+        attachment.replace("?grant=d.", "?grant=p."),
+        format!("{base}/preview/{}?grant={a}", file.id),
+        format!("{base}/preview/{clip}?grant={}", first.as_str().unwrap()),
+    ] {
+        assert!(
+            !request(&app, "GET", &invalid, None, &[], None)
+                .await
+                .0
+                .is_success()
+        );
+    }
+    assert!(
+        !grant(&app, &other, json!({"item_id":clip,"visit":first}))
+            .await
+            .0
+            .is_success()
+    );
+    for invalid in [a, a.split('.').nth(1).unwrap()] {
+        assert!(
+            !grant(&app, &base, json!({"item_id":clip,"visit":invalid}))
+                .await
+                .0
+                .is_success()
+        );
+    }
+    assert_eq!(
+        request(
+            &app,
+            "HEAD",
+            &format!("{base}/download?item_id={clip}"),
+            None,
+            &[],
+            None
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    assert_eq!(download_count(&state, &base), 0);
+    let save = format!("{attachment}&download=1");
+    let (read, download) = tokio::join!(
+        request(&app, "GET", &url, None, &[], None),
+        request(&app, "GET", &save, None, &[], None)
+    );
+    assert_eq!(read.2, CLIP);
+    assert_eq!(download.2, b"xyz");
+    assert!(
+        download.1["content-disposition"]
+            .to_str()
+            .unwrap()
+            .starts_with("attachment")
+    );
+    assert_eq!(
+        grant(&app, &base, json!({"item_id":clip,"visit":first})).await.0,
+        StatusCode::OK
+    );
+    let denied = format!("{base}/preview/{clip}?grant={}", rival["grant"].as_str().unwrap());
+    assert!(
+        !request(&app, "GET", &denied, None, &[], None)
+            .await
+            .0
+            .is_success()
+    );
+    assert_eq!(download_count(&state, &base), 1);
+    let mut settings = state.runtime_settings();
+    settings.preview.enabled = false;
+    state.apply_and_persist_settings(settings).unwrap();
+    assert_eq!(
+        request(&app, "GET", &url, None, &[], None).await.0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(request(&app, "GET", &save, None, &[], None).await.2, b"xyz");
+    request(
+        &app,
+        "DELETE",
+        &format!("/api/shares/{}", bundle.code),
+        Some(&owner),
+        &[],
+        None,
+    )
+    .await;
+    assert!(!request(&app, "GET", &save, None, &[], None).await.0.is_success());
+}
+
+#[tokio::test]
+async fn mixed_share_charges_on_text_delivery_and_keeps_file_access() {
+    let (app, state, _tmp) = test_server();
+    let (owner, _, clip) = shared_clip(&app, json!({})).await;
+    let note = create_item(
+        &app,
+        &owner,
+        "mac",
+        json!({"kind":"text","name":"note","size":3,
+        "transfer_mode":"cloud_cached","text_content":"abc"}),
+    )
+    .await;
+    let (_, bundle): (_, ShareLinkInfo) = json(
+        &app,
+        "POST",
+        "/api/shares",
+        Some(&owner),
+        Some(json!({"item_ids":[note.id,clip],"max_downloads":1,"passcode":"2468"})),
+    )
+    .await;
+    let base = format!("/api/s/{}", bundle.code);
+    let meta = format!("{base}/meta");
+    let headers = &[("x-share-passcode", "2468")];
+    assert!(
+        !request(&app, "POST", &format!("{base}/visit"), None, &[], None)
+            .await
+            .0
+            .is_success()
+    );
+    assert_eq!(
+        request(&app, "HEAD", &meta, None, headers, None).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(download_count(&state, &base), 0);
+    let (_, _, bytes) = request(&app, "GET", &meta, None, headers, None).await;
+    let data: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(download_count(&state, &base), 1);
+    let (_, file) = grant(&app, &base, json!({"item_id":clip,"visit":data["visit"]})).await;
+    let url = format!("{base}/preview/{clip}?grant={}", file["grant"].as_str().unwrap());
+    assert_eq!(request(&app, "GET", &url, None, &[], None).await.2, CLIP);
+    assert!(
+        !request(&app, "GET", &meta, None, headers, None)
+            .await
+            .0
+            .is_success()
+    );
+    assert_eq!(download_count(&state, &base), 1);
 }

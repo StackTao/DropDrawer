@@ -362,11 +362,30 @@ for (const engine of [chromium, webkit]) {
     assert.equal(await loaded(), false);
     // Interactive pages run in a new tab on the preview origin, with the
     // local Three.js module and no way back to this page.
+    let releaseScene;
+    const pendingScene = new Promise(resolve => { releaseScene = resolve; });
+    await page.route("**/preview/scene.html?*", async route => {
+      await pendingScene;
+      await route.fallback();
+    });
     const popup = page.waitForEvent("popup");
     await page.getByLabel("预览 scene.html", { exact: true }).click();
     const tab = await popup;
+    await tab.waitForLoadState();
+    assert.match(new URL(tab.url()).hash, /^#[a-f0-9]{32}$/);
+    await tab.reload();
+    releaseScene();
     const scene = tab.frameLocator("iframe").getByText("160|null|true");
     await scene.waitFor();
+    // A blank child must not restore the masked constructor. No connection is made.
+    assert.equal(await tab.frameLocator("iframe").locator("body").evaluate(() => {
+      if (typeof window.RTCPeerConnection !== "undefined") return false;
+      const child = document.createElement("iframe");
+      document.body.append(child);
+      try { return typeof child.contentWindow.RTCPeerConnection === "undefined"; }
+      catch (error) { return error.name === "SecurityError"; }
+      finally { child.remove(); }
+    }), true);
     await tab.getByText(/请勿输入密码/).waitFor();
     await tab.getByRole("button", { name: "重载" }).click();
     await scene.waitFor();
@@ -402,11 +421,16 @@ for (const engine of [chromium, webkit]) {
       mobile.setDefaultTimeout(10000);
       await mobile.addInitScript(value => {
         Object.defineProperty(navigator, "userAgent", { value });
+        if (value === "Mobile QQ/9.1") {
+          Object.defineProperty(navigator, "canShare", { value: data => !!data.files.length });
+          Object.defineProperty(navigator, "share", { value: async data => { window.sharedName = data.files[0].name; } });
+        }
         window.open = () => { window.attemptedPopup = true; return null; };
       }, ua);
-      let reads = 0;
+      let reads = 0, shells = 0;
       mobile.on("request", request => {
         if (request.url().endsWith("/preview-grant")) reads++;
+        if (request.isNavigationRequest() && new URL(request.url()).origin === previewOrigin) shells++;
       });
       if (ua !== "Desktop") {
         const item = items.find(file => file.name === "scene.html");
@@ -427,16 +451,29 @@ for (const engine of [chromium, webkit]) {
         assert.ok((await mobile.locator(".preview-bar").boundingBox()).height <= 56);
         await shot(mobile, "interactive-inline");
       }
+      await shell.frameLocator("iframe").locator("body").evaluate(el => el.textContent = "before reload");
       await mobile.getByRole("button", { name: "重载" }).click();
       await shell.frameLocator("iframe").getByText("160|null|true").waitFor();
+      assert.equal(shells, 1, "reload reuses the connected shell");
       const savedOriginal = mobile.waitForEvent("download");
       await mobile.locator("#preview-save").click();
       assert.deepEqual(readFileSync(await (await savedOriginal).path()), files.get("scene.html"));
-      await mobile.locator("#preview-close").click();
+      if (ua === "Mobile QQ/9.1") {
+        assert.equal(await mobile.evaluate(() => window.sharedName), undefined);
+        await mobile.getByRole("button", { name: "系统分享或保存" }).click();
+        assert.equal(await mobile.evaluate(() => window.sharedName), "scene.html");
+        await mobile.goBack();
+      } else await mobile.locator("#preview-close").click();
+      await mobile.locator("#preview").waitFor({ state: "hidden" });
       assert.equal(await mobile.locator('[data-preview][aria-label$=" scene.html"]').count(), 1);
       await mobile.getByLabel("预览 scene.html", { exact: true }).click();
       await shell.frameLocator("iframe").getByText("160|null|true").waitFor();
       assert.equal(reads, 1);
+      if (ua === "Mobile MicroMessenger/8.0") {
+        await mobile.goto(origin + "/s/preview-check");
+        await mobile.getByRole("button", { name: /测试预览站点/ }).click();
+        await mobile.frameLocator("#check-result iframe").frameLocator("iframe").getByText(/模块加载成功.*160/).waitFor();
+      }
       await mobile.close();
     }
     for (const markup of ["<div id=app></div>", "<main><div><canvas></canvas></div></main>", "<div>加载中…</div>"]) {
@@ -536,6 +573,31 @@ for (const engine of [chromium, webkit]) {
       await rendering.close();
     }
 
+    // A LAN-only download may be clicked before the async peer script arrives.
+    const peerPage = await context.newPage();
+    let releasePeer;
+    const waiting = new Promise(resolve => { releasePeer = resolve; });
+    await peerPage.route("**/share-peer.js?*", async route => {
+      await waiting;
+      await route.fulfill({ contentType: "text/javascript",
+        body: "window.receiveLanShare = async (...args) => { window.usedGrant = args[7]; }" });
+    });
+    const local = { ...items[0], cloud_ready: false };
+    await peerPage.route("**/meta", route => route.fulfill({ json: {
+      ...local, items: [local], item_count: 1, visit_supported: true, max_downloads: 1, download_count: 0,
+    } }));
+    await peerPage.route("**/visit", route => route.fulfill({ json: { visit: "local-page", expires_in: 7200 } }));
+    await peerPage.route("**/preview-grant", route => {
+      assert.deepEqual(route.request().postDataJSON(), { item_id: local.id, visit: "local-page", download_only: true });
+      return route.fulfill({ json: { grant: "local-file", expires_in: 7200 } });
+    });
+    await peerPage.goto(origin + "/s/abcdefgh", { waitUntil: "domcontentloaded" });
+    await peerPage.locator("#download-0").click();
+    await peerPage.locator("#status-0", { hasText: "正在连接" }).waitFor();
+    releasePeer();
+    await peerPage.waitForFunction(() => window.usedGrant === "local-file");
+    await peerPage.close();
+
     const degraded = await context.newPage();
     await degraded.route("**/share-viewer.js", route => route.abort());
     await degraded.goto(origin + "/s/abcdefgh");
@@ -553,7 +615,7 @@ for (const engine of [chromium, webkit]) {
     });
     await degraded.reload();
     await degraded.locator("#pw").fill("1234");
-    await degraded.locator("#pw").press("Enter");
+    await degraded.evaluate(() => Promise.all([unlock(), unlock()]));
     await degraded.locator("#txt", { hasText: "abc" }).waitFor();
     assert.equal(metaReads, 2);
     await degraded.close();

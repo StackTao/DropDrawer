@@ -14,6 +14,7 @@ use crate::secret_box::{self, SecretBox};
 mod admin;
 mod admins;
 mod preview;
+pub(crate) use preview::PreviewKey;
 mod push;
 mod system;
 
@@ -343,6 +344,14 @@ impl Database {
              CREATE INDEX IF NOT EXISTS idx_preview_expiry ON preview_grants(expires);
              CREATE INDEX IF NOT EXISTS idx_preview_client ON preview_grants(client);
 
+             CREATE INDEX IF NOT EXISTS idx_preview_code ON preview_grants(code);
+             CREATE TABLE IF NOT EXISTS preview_file_ranges (
+                 digest TEXT NOT NULL REFERENCES preview_grants(digest) ON DELETE CASCADE,
+                 item_id TEXT NOT NULL REFERENCES drawer_items(id) ON DELETE CASCADE,
+                 ranges INTEGER NOT NULL,
+                 PRIMARY KEY(digest,item_id)
+             );
+
              CREATE TABLE IF NOT EXISTS share_link_items (
                  share_code TEXT NOT NULL,
                  item_id TEXT NOT NULL,
@@ -390,7 +399,7 @@ impl Database {
             ",
         )?;
         // Keep outstanding grants valid across upgrades.
-        for (column, definition) in [("issued", "INTEGER NOT NULL DEFAULT 0"), ("ranges", "INTEGER")] {
+        for (column, definition) in [("issued", "INTEGER NOT NULL DEFAULT 0"), ("ranges", "INTEGER"), ("page_scope", "INTEGER NOT NULL DEFAULT 0")] {
             if !conn.query_row(
                 "SELECT EXISTS(SELECT 1 FROM pragma_table_info('preview_grants') WHERE name=?1)",
                 [column], |r| r.get::<_, bool>(0),

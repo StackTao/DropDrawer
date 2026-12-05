@@ -83,9 +83,9 @@ DropDrawer 将**控制面**与**数据面**解耦：
 - **存储后端**：`GET /api/storage/backends`、`POST /api/storage/backends`、`DELETE /api/storage/backends/{id}`、`POST /api/storage/backends/{id}/health`、`POST /api/storage/google/oauth/start`、`GET /api/storage/google/oauth/callback`
 - **公网外链分享**：
   - 管理接口：`POST /api/drawer/items/{id}/share`（单文件）、`POST /api/shares`（多选打包）、`GET /api/shares`、`DELETE /api/shares/{code}`
-  - 公开访问：`GET /s/{code}` 提供浏览器分享页。有提取码时，页面在 `GET /api/s/{code}/meta` 的 `X-Share-Passcode` 请求头中传入百分号编码的提取码。云端下载前通过 `POST /api/s/{code}/ticket` 在 JSON 请求体中提交提取码，随后访问 `GET /api/s/{code}/download?item_id=…&ticket=…`。票据仅对该外链有效，10 分钟后过期；下载仍受撤销、有效期和下载次数限制。
+  - 公开访问：`GET /s/{code}` 提供浏览器分享页。有提取码时，页面在 `GET /api/s/{code}/meta` 的 `X-Share-Passcode` 请求头中传入百分号编码的提取码。新版分享页用下述整页授权。旧版云端下载前通过 `POST /api/s/{code}/ticket` 在 JSON 请求体中提交提取码，随后访问 `GET /api/s/{code}/download?item_id=…&ticket=…`。票据仅对该外链有效，10 分钟后过期；下载仍受撤销、有效期和下载次数限制。
   - 局域网直传：浏览器先通过 `POST /api/s/{code}/peer` 协商 WebRTC DataChannel。服务端经鉴权 WebSocket 通知在线的文件来源，发送端只公布私网地址，文件数据通过加密 DataChannel 直传。
-  - 下载授权：连接后调用 `POST /api/s/{code}/peer/{session}/claim` 消耗一次下载额度并领取文件专用令牌。直连失败时，有云端副本可回退到 HTTP 下载。同一次直连中断后的云端回退可复用一次额度。纯 P2P 文件可以直接建链接，无需先上传。
+  - 下载授权：新版分享页使用下述整页授权。旧版无授权请求在连接后调用 `POST /api/s/{code}/peer/{session}/claim` 消耗一次下载额度并领取文件专用令牌。直连失败时，有云端副本可回退到 HTTP 下载。同一次直连中断后的云端回退可复用一次额度。纯 P2P 文件可以直接建链接，无需先上传。
 
 ### 分享页预览
 管理端「文件预览」页面决定分享页怎么预览文件，设置存在 `RuntimeSettings.preview`，保存后立即生效。
@@ -101,15 +101,15 @@ DropDrawer 将**控制面**与**数据面**解耦：
   - **3D 模型**（`preview/model.mjs`）：glTF/GLB/STL/OBJ，复用 Three.js 0.160.0 模块，可旋转缩放；glTF 只用文件内嵌的资源，外部引用一律替换为空。分享页 CSP 的 `connect-src` 因此放行 `blob:` 和 `data:`。
   - **字体**（`preview/font.mjs`）：用 `FontFace` 加载后显示可编辑的样张，关闭时卸载。
   - **HTML、视频和音频**：见下文。
-- **预览授权**　所有预览（含纯局域网文件）通过 `POST /api/s/{code}/preview-grant` 获取两小时授权。页面按文件复用正在申请或已取得的授权，刷新后不保留。不同页面独立，同一 IP 每滚动一分钟最多签发 64 份，全局最多保留 8192 份有效授权。达到上限时拒绝新申请，保留已发授权。SQLite 保存授权摘要、有效期和扣次状态，重启后仍可使用。签发时清理过期记录。授权地址在有效期内可读取原件，应避免记录查询参数或转发地址。
-- **计数**　授权申请、HEAD 和未取得数据的失败读取不扣次。云端首次取得数据（空文件为成功打开）或局域网批准发送时，在同一事务内检查额度、扣次并标记，之后中断仍计一次。同页重试、取消后重开、跨通道保存、并发分段和 WOPI 读取共享该状态。局域网预览不再同时发放旧式单次回退资格。未使用预览授权的普通下载仍沿用原流程。撤销、到期和关闭预览仍会阻止新的授权读取。已交付的本地副本无法撤回。授权到期后再次读取需确认，可能已无额度。
-- **分段与缓存**　`GET /api/s/{code}/preview/{item}?grant=…` 支持单段 Range，追加 `&download=1` 保存原件。本地、Google Drive 和 S3 支持分段，WebDAV 对需分段的对象试读首字节，按授权缓存结果，探测不扣次，百度和夸克按整份读取。无法分段时 ZIP 上限为 200 MiB，音视频上限为 300 MiB，按整份读取可能无法拖动。限次分享的本页文件缓存最多 16 项、合计 64 MiB，满后保留已有文件并暂停新缓存。流式授权不占这个缓存。整文件预览关闭后继续接收，可在文件列表停止。连续 60 秒没有可观察到的传输进展时解锁操作，同页重试复用仍有效的授权。
+- **预览授权**　分享页用 `POST /api/s/{code}/visit` 取得两小时授权，只保存在本页内存。通过 `preview-grant` 的 JSON 请求体换取绑定分享、文件和用途的签名令牌。只有单文件令牌可进入取件 URL。不同页面独立。同一 IPv4 或 IPv6 /64 每分钟最多新建 64 份，同时有效最多 256 份，单分享 512 份，全站 8192 份。达到上限时拒绝新申请，保留已有授权及其获取其他文件的能力。SQLite 保存授权摘要、有效期和扣次状态，重启后仍可使用。签发时清理过期记录。授权地址在有效期内可读取原件，应避免记录查询参数或转发地址。
+- **计数**　限次分享在展示文字时计次，混合分享的元数据同时返回已计次的本页授权。纯文件分享按需申请。授权申请、HEAD 和未取得数据的失败读取不扣次。云端首次取得数据（空文件为成功打开）或局域网批准发送时，在同一事务内检查额度、扣次并标记，之后中断仍计一次。同页重试、取消后重开、跨通道保存、并发分段和 WOPI 读取共享该状态。局域网预览不再同时发放旧式单次回退资格。未使用预览授权的普通下载仍沿用原流程。撤销和到期会阻止新的读取。关闭预览后仍可申请仅供下载的附件令牌。已交付的本地副本无法撤回。授权到期后再次读取需确认，可能已无额度。
+- **分段与缓存**　`GET /api/s/{code}/preview/{item}?grant=…` 支持单段 Range，追加 `&download=1` 保存原件。本地、Google Drive 和 S3 支持分段，WebDAV 对需分段的对象试读首字节，按授权缓存结果，探测不扣次，百度和夸克按整份读取。无法分段时 ZIP 上限为 200 MiB，音视频上限为 300 MiB，按整份读取可能无法拖动。限次分享的本页文件缓存最多 16 项、合计 64 MiB，满后经用户确认才移除较早的缓存，再次取件仍需有效授权和可用来源。流式授权不占这个缓存。整文件预览关闭后继续接收，可在文件列表停止。连续 60 秒没有可观察到的传输进展时解锁操作，同页重试复用仍有效的授权。
 - **外部服务**：都通过授权地址 `{公网地址}/api/s/{code}/preview/{item}?grant=…&download=1` 取文件，所以必须填写「DropDrawer 公网地址」，并且服务所在的机器要能访问到它。只有超级管理员能修改服务列表和公网地址，OnlyOffice 密钥只在服务器上加密保存。分享页的 CSP 按启用的服务动态放行 `frame-src`、`script-src`（OnlyOffice）和 `form-action`（WOPI）。
   - **kkFileView**：填服务地址（如 `http://kkfileview:8012`）。分享页内嵌 `{地址}/onlinePreview?url=<Base64(文件地址&fullfilename=文件名)>`。
   - **OnlyOffice Docs**：填服务地址和 JWT 密钥（未开启 JWT 时留空）。服务端经 `POST /api/s/{code}/preview-session/onlyoffice` 签发只读配置（`mode: view`、`edit: false`），访客改不了；分享页加载 `{地址}/web-apps/apps/api/documents/api.js`。
   - **WOPI（Collabora Online、Office Online Server）**：填 discovery 地址（如 `https://collabora.example.com/hosting/discovery`）。服务端缓存 discovery 1 小时，`POST /api/s/{code}/preview-session/wopi` 返回 `view` 动作地址，分享页用表单 POST `access_token` 打开。DropDrawer 只实现只读宿主：`GET /wopi/files/{code}_{item}`（CheckFileInfo，`ReadOnly`、不支持锁）和 `GET /wopi/files/{id}/contents`，不校验 proof key，靠授权码限制访问。动作地址必须与 discovery 地址同源。Collabora 需要在 `coolwsd.xml` 的 `storage.wopi.host` 里允许 DropDrawer 的域名。
   - **网址模板**：占位符 `{url}`、`{url_base64}`、`{name}`、`{ext}`、`{size}` 都会编码后填入，模板里的协议和域名必须是固定文字。例如微软在线查看器 `https://view.officeapps.live.com/op/embed.aspx?src={url}`（文件会发给微软，DropDrawer 必须能从公网访问）。kkFileView 和网址模板也可以设成在新标签页打开。
-- **交互网页**　启用交互预览后，点击「预览」直接打开独立站点。关闭脚本、逐项翻页或连接失败时保留静态展示。交互模式下，分享页校验窗口、来源和随机标识，再传递内容。新窗口同时接收原始 Blob 并断开 opener。微信、QQ 或弹窗被拦截时，已配置的分享来源可嵌入独立站点，原件留在分享页。两种方式均在仅允许脚本的沙箱内渲染。重载和保存复用原件。启动超时、脚本报错和 WebGL 初始化失败会提示，无法自动判断任意网页是否正确绘制。详见[配置与迁移](CONFIGURATION.md#交互网页预览)。
+- **交互网页**　启用交互预览后，点击「预览」直接打开独立站点。关闭脚本、逐项翻页或连接失败时保留静态展示。交互模式下，分享页校验窗口、来源和随机标识，再传递内容并等待外壳回执。收到内容前刷新弹窗仍可重新握手。新窗口同时接收原始 Blob 并断开 opener。微信、QQ 或弹窗被拦截时，已配置的分享来源可嵌入独立站点，原件留在分享页。两种方式均在仅允许脚本的沙箱内渲染。重载和保存复用原件。启动超时、脚本报错和 WebGL 初始化失败会提示，无法自动判断任意网页是否正确绘制。详见[配置与迁移](CONFIGURATION.md#交互网页预览)。
 
 ### 管理控制台 (`/admin`)
 - **启用与登录**：设置 `DROPDRAWER_ADMIN_ENABLED=true` 并通过本机命令创建管理员。账号可使用密码或已启用的 Google 登录，可配置 RFC 6238 TOTP；验证码一次性使用。会话为 12 小时 JWT，浏览器使用 `HttpOnly` 和 `SameSite=Strict` cookie。账号会话在退出、改密、停用或改角色后失效。同一 IP 的失败阈值为 15 分钟内 8 次，全站阈值为 60 次。开启 Turnstile 后，密码登录和 Google 授权启动都需要服务端验证挑战。配置与恢复方式见[服务端环境变量](CONFIGURATION.md#登录与管理控制台)。

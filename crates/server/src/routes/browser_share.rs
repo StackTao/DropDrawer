@@ -225,7 +225,7 @@ async fn transfer_item(
     state: &AppState, ip: &str, code: &str, item_id: &str, passcode: Option<&str>, grant: Option<&str>,
 ) -> Result<(crate::db::ShareLinkRow, DrawerItemRow), Error> {
     if let Some(token) = grant {
-        let (share, item, _) = super::preview_grants::granted_item(state, ip, code, item_id, token).await?;
+        let (share, item, _) = super::preview_grants::granted_item(state, ip, code, item_id, token, true).await?;
         validate_share_access(state, &share, passcode, false).await?;
         return Ok((share, item));
     }
@@ -345,7 +345,8 @@ pub(super) async fn claim(
     }
     // The database treats the download limit atomically across HTTP and live shares.
     let charged = match request.preview_grant.as_deref() {
-        Some(token) => state.db.charge_preview(token, &code, &request.item_id),
+        Some(token) => state.db.charge_preview(
+            &super::preview_grants::file_key(&state, &code, &request.item_id, token)?, &code, &request.item_id),
         None => state.db.increment_share_download(&code),
     }.map_err(internal_err)?;
     if !charged {

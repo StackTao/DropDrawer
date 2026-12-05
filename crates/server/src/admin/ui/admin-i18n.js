@@ -536,7 +536,7 @@
     "恢复默认": "Restore defaults",
     "网页预览": "Web page previews",
     "允许运行网页脚本": "Allow page scripts",
-    "可信网页可在独立站点的隔离框中运行脚本。浏览器会限制网络访问，但不能保证完全离线。请勿输入敏感信息。": "Trusted pages can run scripts in a sandbox on a separate site. Browser network restrictions do not guarantee offline execution. Never enter sensitive information.",
+    "可信网页可在独立站点的隔离框中运行脚本。部分浏览器仍允许 WebRTC 联网，可能暴露访客 IP。请勿输入敏感信息。": "Trusted pages can run scripts in a sandbox on a separate site. Some browsers may still allow WebRTC network access and expose the visitor’s IP address. Never enter sensitive information.",
     "预览站点地址": "Preview site address",
     "压缩包": "Archives",
     "支持分段读取时只读取 ZIP 目录和选中的条目。无法分段时最多读取 200 MiB。": "Read the ZIP directory and selected entries when ranges are available. Whole archives are limited to 200 MiB.",

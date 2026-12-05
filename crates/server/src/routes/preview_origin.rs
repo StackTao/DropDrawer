@@ -15,7 +15,7 @@ pub(super) const THREE_MODULE: &str = "/api/preview/three-0.160.0.js";
 /// restricts script loading to inline code and the pinned module.
 const SHELL_CSP: &str = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; \
 img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; \
-worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
+webrtc 'block'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
 
 pub(super) async fn three_module() -> Response {
     ([

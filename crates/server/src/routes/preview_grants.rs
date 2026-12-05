@@ -1,10 +1,9 @@
-//! One opaque grant per page and file. The first cloud bytes or LAN claim
-//! spend a download. The same grant covers seeking, reopening and saving.
+//! A visit covers one share. Only scoped file grants leave the sharing page.
 use super::*;
-use crate::storage::ByteRange;
+use crate::{db::PreviewKey, storage::ByteRange};
 use futures_util::StreamExt;
 
-const GRANT_TTL: StdDuration = StdDuration::from_secs(2 * 60 * 60);
+pub(super) const GRANT_TTL: StdDuration = StdDuration::from_secs(2 * 60 * 60);
 
 fn random_token() -> String {
     use rand::{RngCore, rngs::OsRng};
@@ -18,13 +17,16 @@ pub(super) struct GrantRequest {
     item_id: String,
     #[serde(default)]
     ticket: Option<String>,
+    visit: Option<String>,
+    #[serde(default)]
+    download_only: bool,
 }
 
 fn unavailable() -> (StatusCode, String) {
     (StatusCode::SERVICE_UNAVAILABLE, t!("文件没有云端副本，请从分享页尝试局域网下载", "This file has no cloud copy. Try a LAN download from the share page").to_string())
 }
 
-fn limit_reached() -> (StatusCode, String) {
+pub(super) fn limit_reached() -> (StatusCode, String) {
     (StatusCode::GONE, t!("该分享链接已达到下载次数上限", "This share link has reached its download limit").to_string())
 }
 
@@ -33,6 +35,7 @@ fn previewable_item(
     state: &AppState,
     share: &crate::db::ShareLinkRow,
     item_id: &str,
+    download_only: bool,
 ) -> Result<DrawerItemRow, (StatusCode, String)> {
     let item = state
         .db
@@ -45,10 +48,49 @@ fn previewable_item(
         return Err((StatusCode::BAD_REQUEST, t!("只能预览文件", "Only files can be previewed").to_string()));
     }
     let cloud_copy = item.cloud_ready && item.storage_backend_id.is_some() && item.storage_path.is_some();
-    if state.runtime_settings().preview.target_for(&item.name, item.size, cloud_copy).is_none() {
+    if !download_only && state.runtime_settings().preview.target_for(&item.name, item.size, cloud_copy).is_none() {
         return Err((StatusCode::FORBIDDEN, t!("此文件不支持预览", "This file can't be previewed").to_string()));
     }
     Ok(item)
+}
+
+fn expired() -> (StatusCode, String) {
+    (StatusCode::FORBIDDEN, t!("授权无效或已过期，请重新打开分享", "Access is invalid or expired. Reopen the share.").into())
+}
+
+pub(super) fn file_key(state: &AppState, code: &str, item: &str, token: &str)
+    -> Result<PreviewKey, (StatusCode, String)> {
+    PreviewKey::file(&state.jwt_secret, code, item, token).ok_or_else(expired)
+}
+
+fn issue(state: &AppState, ip: &str, code: &str, item: &str, key: &PreviewKey)
+    -> Result<(), (StatusCode, String)> {
+    let expires = Utc::now().timestamp() + GRANT_TTL.as_secs() as i64;
+    if !state.db.issue_preview(key, code, item, ip, expires).map_err(internal_err)? {
+        return Err((StatusCode::TOO_MANY_REQUESTS, t!("分享授权过多，请稍后再试", "Too many share grants. Try again later.").into()));
+    }
+    Ok(())
+}
+
+pub(super) fn issue_visit(state: &AppState, ip: &str, share: &crate::db::ShareLinkRow)
+    -> Result<String, (StatusCode, String)> {
+    let visit = random_token();
+    issue(state, ip, &share.code, &share.item_id, &PreviewKey::visit(&visit))?;
+    Ok(visit)
+}
+
+// File-only pages start lazily, so crawlers and idle landing pages use no slots.
+pub(super) async fn create_visit(
+    State(state): State<Arc<AppState>>, ClientIp(ip): ClientIp, Path(code): Path<String>,
+    headers: axum::http::HeaderMap,
+) -> Result<Response, (StatusCode, String)> {
+    let share = lookup_public_share(&state, &ip, &code)?;
+    policy::ensure_share_access(&state, &share.user_id)?;
+    let passcode = super::share_ticket::request_passcode(&headers, None);
+    validate_share_access(&state, &share, passcode.as_deref(), true).await?;
+    let visit = issue_visit(&state, &ip, &share)?;
+    Ok(([(header::CACHE_CONTROL, "no-store")],
+        Json(serde_json::json!({"visit":visit,"expires_in":GRANT_TTL.as_secs()}))).into_response())
 }
 
 pub(super) async fn create_preview_grant(
@@ -59,6 +101,17 @@ pub(super) async fn create_preview_grant(
 ) -> Result<Response, (StatusCode, String)> {
     let share = lookup_public_share(&state, &ip, &code)?;
     policy::ensure_share_access(&state, &share.user_id)?;
+    if let Some(visit) = request.visit.as_deref() {
+        let key = PreviewKey::visit(visit);
+        let (remaining, paid) = state.db.preview_status(&key, &code, &share.item_id)
+            .map_err(internal_err)?.ok_or_else(expired)?;
+        validate_share_terms(&share, !paid)?;
+        let item = previewable_item(&state, &share, &request.item_id, request.download_only)?;
+        let grant = key.delegate(&state.jwt_secret, &code, &item.id, request.download_only);
+        return Ok(([(header::CACHE_CONTROL, "no-store")],
+            Json(serde_json::json!({"grant":grant,"expires_in":remaining}))).into_response());
+    }
+    // Older open pages continue to use independent file grants.
     let ticket_ok = request.ticket.as_deref().is_some_and(|ticket| {
         super::share_ticket::verify_ticket(&state.jwt_secret, &share.code, ticket, Utc::now().timestamp())
     });
@@ -67,14 +120,11 @@ pub(super) async fn create_preview_grant(
     } else {
         validate_share_access(&state, &share, None, false).await?;
     }
-    let item = previewable_item(&state, &share, &request.item_id)?;
+    let item = previewable_item(&state, &share, &request.item_id, false)?;
     validate_share_terms(&share, true)?;
     let grant = random_token();
     let ttl = GRANT_TTL;
-    let expires = Utc::now().timestamp() + ttl.as_secs() as i64;
-    if !state.db.issue_preview(&grant, &share.code, &item.id, &ip, expires).map_err(internal_err)? {
-        return Err((StatusCode::TOO_MANY_REQUESTS, t!("预览请求过多，请稍后再试", "Too many previews. Try again later").to_string()));
-    }
+    issue(&state, &ip, &share.code, &item.id, &PreviewKey::legacy(&grant))?;
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
         Json(serde_json::json!({ "grant": grant, "expires_in": ttl.as_secs() })),
@@ -150,14 +200,17 @@ pub(super) async fn granted_item(
     code: &str,
     item_id: &str,
     grant: &str,
+    allow_download: bool,
 ) -> Result<(crate::db::ShareLinkRow, DrawerItemRow, StdDuration), (StatusCode, String)> {
     let share = lookup_public_share(state, ip, code)?;
-    let Some((remaining, paid)) = state.db.preview_status(grant, &share.code, item_id).map_err(internal_err)? else {
+    let key = file_key(state, code, item_id, grant)?;
+    if key.download && !allow_download { return Err(expired()); }
+    let Some((remaining, paid)) = state.db.preview_status(&key, &share.code, item_id).map_err(internal_err)? else {
         return Err((StatusCode::FORBIDDEN, t!("预览已过期，请重新打开预览", "This preview has expired. Open it again").to_string()));
     };
     policy::ensure_share_access(state, &share.user_id)?;
     validate_share_terms(&share, !paid)?;
-    let item = previewable_item(state, &share, item_id)?;
+    let item = previewable_item(state, &share, item_id, key.download)?;
     Ok((share, item, StdDuration::from_secs(remaining)))
 }
 
@@ -214,7 +267,7 @@ pub(super) async fn paid_body(
     state: &AppState, code: &str, item: &DrawerItemRow, token: &str, body: Body,
 ) -> Result<Body, (StatusCode, String)> {
     let body = readable_body(item, body).await?;
-    if !state.db.charge_preview(token, code, &item.id).map_err(internal_err)? {
+    if !state.db.charge_preview(&file_key(state, code, &item.id, token)?, code, &item.id).map_err(internal_err)? {
         return Err(limit_reached());
     }
     Ok(body)
@@ -228,8 +281,11 @@ pub(super) async fn read_preview(
     Query(query): Query<PreviewQuery>,
     headers: axum::http::HeaderMap,
 ) -> Result<Response, (StatusCode, String)> {
-    let (share, item, _) = granted_item(&state, &ip, &code, &item_id, &query.grant).await?;
-    if method == axum::http::Method::HEAD && query.usage.is_some() {
+    let key = file_key(&state, &code, &item_id, &query.grant)?;
+    let usage_only = method == axum::http::Method::HEAD && query.usage.is_some();
+    let (share, item, _) = granted_item(&state, &ip, &code, &item_id, &query.grant,
+        query.download.is_some() || usage_only).await?;
+    if usage_only {
         return Response::builder()
             .header(header::CACHE_CONTROL, "private, no-store")
             .header("x-share-download-count", share.download_count.to_string())
@@ -255,12 +311,12 @@ pub(super) async fn read_preview(
     let seekable = media || matches!(ext.as_str(), "pdf" | "zip");
     let mut ranges = provider.supports_ranges();
     if provider.needs_range_probe() {
-        ranges = match state.db.preview_ranges(&query.grant).map_err(internal_err)? {
+        ranges = match state.db.preview_ranges(&key, &item_id).map_err(internal_err)? {
             Some(value) => value,
             None if item.size > 0 && (range.is_some() || (seekable && query.download.is_none())) => {
                 let supported = provider.resolve_share_range(storage_path, ByteRange { start: 0, end: 0 })
                     .await.map_err(storage_error)?.is_some();
-                state.db.set_preview_ranges(&query.grant, supported).map_err(internal_err)?;
+                state.db.set_preview_ranges(&key, &item_id, supported).map_err(internal_err)?;
                 supported
             }
             None => false,
@@ -284,7 +340,7 @@ pub(super) async fn read_preview(
             None => {
                 ranges = false;
                 if provider.needs_range_probe() {
-                    state.db.set_preview_ranges(&query.grant, false).map_err(internal_err)?;
+                    state.db.set_preview_ranges(&key, &item_id, false).map_err(internal_err)?;
                 }
                 if query.download.is_none() && too_large {
                     return Err(require_ranges());

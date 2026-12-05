@@ -148,6 +148,7 @@ window.receiveLanShare = async function (base, item, passcode, progress, attempt
       URL.revokeObjectURL(url);
       if (disk) disk.removeEntry(tempName).catch(() => {});
     }, 60000);
+    if (!disk && blob.size <= 64 * 1024 * 1024) return blob;
   } finally {
     if (signal) signal.removeEventListener("abort", cancel);
     clearTimeout(idleTimer);

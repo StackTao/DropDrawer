@@ -289,6 +289,7 @@ pub(super) fn validate_share_terms(
 }
 
 pub(super) async fn public_share_meta(
+    method: axum::http::Method,
     State(state): State<Arc<AppState>>,
     ClientIp(ip): ClientIp,
     Path(code): Path<String>,
@@ -319,21 +320,10 @@ pub(super) async fn public_share_meta(
     } else {
         format_share_display_name(share.title.as_deref(), &items)
     };
-    // Text is delivered inside this response, so on a share with a download
-    // limit, revealing it counts as one download (as the download route does).
-    // (Mixed shares count when a file is downloaded.)
-    let reveals_text = !locked && items.iter().all(|it| it.kind == DrawerItemKind::Text);
+    let reveals_text = method != axum::http::Method::HEAD && !locked
+        && items.iter().any(|it| it.kind == DrawerItemKind::Text);
     let mut download_count = share.download_count;
-    if reveals_text && share.max_downloads.is_some() {
-        if !state
-            .db
-            .increment_share_download(&share.code)
-            .map_err(internal_err)?
-        {
-            return Err((StatusCode::GONE, t!("该分享链接已达到下载次数上限", "This share link has reached its download limit").to_string()));
-        }
-        download_count += 1;
-    }
+    let mut visit = None;
     let total_size: u64 = items.iter().map(|it| it.size).sum();
     let primary_kind = if items.iter().any(|it| it.kind == DrawerItemKind::File) {
         DrawerItemKind::File
@@ -369,12 +359,30 @@ pub(super) async fn public_share_meta(
         })
         .collect();
 
+    // Mixed shares deliver text here. Charge before revealing it, then let
+    // this same page read the remaining files even at the download limit.
+    if reveals_text && share.max_downloads.is_some() {
+        let charged = if primary_kind == DrawerItemKind::File {
+            let token = super::preview_grants::issue_visit(&state, &ip, &share)?;
+            let key = crate::db::PreviewKey::visit(&token);
+            visit = Some(token);
+            state.db.charge_preview(&key, &code, &share.item_id)
+        } else {
+            state.db.increment_share_download(&code)
+        }.map_err(internal_err)?;
+        if !charged { return Err(super::preview_grants::limit_reached()); }
+        download_count += 1;
+    }
+
     let meta = Json(serde_json::json!({
         "code": share.code,
         "name": display_name,
         "kind": primary_kind,
         "size": total_size,
         "item_count": items.len(),
+        "visit_supported": true,
+        "visit": visit,
+        "expires_in": super::preview_grants::GRANT_TTL.as_secs(),
         "items": serialized_items,
         "locked": locked,
         "has_passcode": share.passcode_hash.is_some(),
@@ -387,6 +395,7 @@ pub(super) async fn public_share_meta(
 }
 
 pub(super) async fn public_share_download(
+    method: axum::http::Method,
     State(state): State<Arc<AppState>>,
     ClientIp(ip): ClientIp,
     Path(code): Path<String>,
@@ -426,6 +435,20 @@ pub(super) async fn public_share_download(
     } else {
         items.into_iter().next().unwrap()
     };
+
+    // Axum dispatches HEAD through GET. Never claim a LAN fallback or
+    // open storage just to return headers.
+    if method == axum::http::Method::HEAD {
+        let size = if item.kind == DrawerItemKind::Text {
+            item.text_content.as_deref().unwrap_or_default().len() as u64
+        } else if item.storage_backend_id.is_some() && item.storage_path.is_some() {
+            item.size
+        } else {
+            return Err((StatusCode::SERVICE_UNAVAILABLE, t!("文件没有云端副本", "No cloud copy available").into()));
+        };
+        return Response::builder().header(header::CONTENT_LENGTH, size.to_string())
+            .header(header::CACHE_CONTROL, "private, no-store").body(Body::empty()).map_err(internal_err);
+    }
 
     if item.kind == DrawerItemKind::Text {
         if !state

@@ -167,6 +167,7 @@ pub fn build_router_with_cors(state: Arc<AppState>, allowed_origins: Option<&[St
         .route("/api/s/{code}/meta", get(public_share_meta))
         .route("/api/s/{code}/download", get(public_share_download))
         .route("/api/s/{code}/ticket", post(create_share_ticket))
+        .route("/api/s/{code}/visit", post(preview_grants::create_visit))
         .route("/api/s/{code}/preview-grant", post(preview_grants::create_preview_grant))
         .route("/api/s/{code}/preview/{item_id}", get(preview_grants::read_preview))
         .route("/api/s/{code}/preview-session/onlyoffice", post(preview_external::onlyoffice))

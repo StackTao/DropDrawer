@@ -19,6 +19,7 @@
     <button id="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m14 5-7 7 7 7"/></svg></button>
     <div class="preview-title"><strong></strong><small><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m12 2 8 3v6c0 5-4 9-8 11-4-2-8-6-8-11V5zM12 8v4m0 4h.01"/></svg><span></span></small></div>
     <button id="retry"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg><span class="label"></span></button>
+    <button id="share" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 15V3m-4 4 4-4 4 4M6 10H4v11h16V10h-2"/></svg></button>
     <button id="save" class="save-action"><span class="face"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span class="label"></span></span></button>
   </nav>
 </header>
@@ -31,7 +32,6 @@
   const t = (zh, english) => en ? english : zh;
   const status = document.getElementById("status");
   const nonce = location.hash.slice(1);
-  history.replaceState(null, "", location.pathname);
   const inline = window.parent !== window;
   const sender = inline ? window.parent : window.opener;
   if (!sender || (inline && !config.share_origin) || !/^[0-9a-f]{32}$/.test(nonce)) {
@@ -97,7 +97,15 @@
     if (event.source !== sender || (config.share_origin && event.origin !== config.share_origin) || !data
       || data.type !== "dropdrawer-preview-content" || data.nonce !== nonce || typeof data.html !== "string") return;
     removeEventListener("message", receive);
+    // Keep the nonce through a refresh while the file is still arriving.
+    history.replaceState(null, "", location.pathname);
     if (!inline) window.opener = null;
+    else addEventListener("message", command => {
+      if (command.source === sender && command.origin === config.share_origin &&
+          command.data?.type === "dropdrawer-preview-reload" && command.data.nonce === nonce) {
+        run(data.html, data.name || "preview.html");
+      }
+    });
     const name = data.name || "preview.html";
     document.querySelector("strong").textContent = name;
     document.querySelector("small span").textContent = t("请勿输入密码等敏感信息", "Never enter sensitive information");
@@ -117,6 +125,20 @@
     document.querySelector("#save .label").textContent = t("下载原件", "Download");
     const original = data.original;
     document.getElementById("save").hidden = inline || !(original instanceof Blob);
+    if (!inline && original instanceof Blob && navigator.share && navigator.canShare) {
+      try {
+        const files = [new File([original], name, { type: "application/octet-stream" })];
+        if (navigator.canShare({ files })) {
+          document.getElementById("share").hidden = false;
+          button("share", t("系统分享或保存", "Share or save"), async () => {
+            try { await navigator.share({ files }); }
+            catch (error) {
+              if (error.name !== "AbortError") status.textContent = t("分享失败，请尝试下载。", "Sharing failed. Try downloading.");
+            }
+          });
+        }
+      } catch { /* File sharing is optional. */ }
+    }
     button("save", t("下载原件", "Download"), () => {
       const link = document.createElement("a");
       const url = URL.createObjectURL(original.slice(0, undefined, "application/octet-stream"));
@@ -130,6 +152,7 @@
     // Older share pages still rely on this toolbar for reload and the warning.
     document.querySelector("header").hidden = inline && data.parentToolbar === true;
     run(data.html, name);
+    sender.postMessage({ type: "dropdrawer-preview-accepted", nonce }, event.origin);
   });
   sender.postMessage({ type: "dropdrawer-preview-ready", nonce }, config.share_origin || "*");
 })();

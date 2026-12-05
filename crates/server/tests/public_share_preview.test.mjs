@@ -238,6 +238,8 @@ test("interactive pages go only to the preview tab that answers with its nonce",
   assert.deepEqual(JSON.parse(JSON.stringify(tab.posted)), [{
     data: { type: "dropdrawer-preview-content", nonce, html: "<p>scene</p>", parentToolbar: false }, origin: PREVIEW_ORIGIN,
   }]);
+  assert.doesNotMatch(get("preview-message").textContent, /Check the new tab/);
+  p.window.message({ source: tab, origin: PREVIEW_ORIGIN, data: { ...ready, type: "dropdrawer-preview-accepted" } });
   assert.equal(p.window.message, undefined);
   assert.match(get("preview-message").textContent, /Check the new tab/);
 });
@@ -252,6 +254,8 @@ test("a fast preview tab can connect before the file arrives", () => {
   assert.equal(tab.posted.length, 0);
   let sent = false;
   pending.send("<p>late</p>", "late.html", null, () => { sent = true; }, assert.fail);
+  assert.equal(sent, false);
+  p.window.message({ source: tab, origin: PREVIEW_ORIGIN, data: { type: "dropdrawer-preview-accepted", nonce } });
   assert.equal(sent, true);
   assert.equal(tab.posted[0].data.html, "<p>late</p>");
   assert.equal(p.window.message, undefined);
@@ -853,4 +857,46 @@ test("stopping a pending grant after closing releases the request even if fetch 
   await settle();
   assert.equal(vm.runInContext('grants.get("once.txt").grant', p), "test-1");
   assert.equal(get("preview-body").child.textContent, "abc");
+});
+
+test("standalone QQ Browser still attempts a local transfer", async () => {
+  const { context: p } = page([], "Mobile MQQBrowser/15.2");
+  p.window.receiveLanShare = async () => new Blob(["lan"]);
+  p.fetch = async () => Response.json({ grant: "mobile", expires_in: 7200 });
+  assert.equal(await (await read(p, file("x.txt"))).text(), "lan");
+});
+
+test("parallel preview and attachment requests share one page secret, never in a URL", async () => {
+  const { context: p } = page();
+  vm.runInContext("visitsEnabled = true", p);
+  const requests = [];
+  let visits = 0;
+  p.fetch = async (url, init) => {
+    assert.ok(!url.includes("page-secret"));
+    if (url.endsWith("/visit")) {
+      visits++;
+      return Response.json({ visit: "page-secret", expires_in: 7200 });
+    }
+    requests.push(JSON.parse(init.body));
+    return Response.json({ grant: "file-only", expires_in: 7200 });
+  };
+  const signal = new AbortController().signal;
+  await Promise.all([p.previewGrant(file("a.txt"), signal), p.requestGrant(file("b.bin"), signal, true)]);
+  assert.equal(visits, 1);
+  assert.deepEqual(requests.sort((a,b) => a.item_id.localeCompare(b.item_id)), [
+    { item_id: "a.txt", visit: "page-secret", download_only: false },
+    { item_id: "b.bin", visit: "page-secret", download_only: true },
+  ]);
+  vm.runInContext("visit.expires = 0", p);
+  p.window.confirm = () => false;
+  await assert.rejects(p.requestGrant(file("c.bin"), signal, true));
+  assert.equal(visits, 1);
+});
+
+test("preview refusal distinguishes unsupported media from the limited page cache", () => {
+  const formats = [...defaultConfig.formats, { category: "video", extensions: ["avi"], max_bytes: 200 * MB }];
+  const { context: p } = page([], "", { ...defaultConfig, formats });
+  vm.runInContext("usage = { max: 1 }", p);
+  assert.match(p.previewButton(file("clip.avi"), 0, ""), /can't play/);
+  assert.match(p.previewButton({ ...file("clip.mp4", 65 * MB), cloud_ready: false }, 0, ""), /64 MiB/);
 });

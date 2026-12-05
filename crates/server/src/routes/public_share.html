@@ -87,6 +87,8 @@
   .bundle-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
   .err { color: var(--error); font-size: 12.5px; margin-top: 8px; }
   .preview-single { margin-bottom: 10px; background: var(--button); color: var(--ink); }
+  .preview-trust { display: block; flex-basis: 100%; }
+  #check-result iframe { width: 100%; height: 320px; border: 0; }
   .preview-note { font-size: 12px; line-height: 1.5; color: var(--muted); margin: 0 0 12px; }
   body:has(dialog[open]) { overflow: hidden; }
   #preview { top: 0; left: 0; inset: 0; width: 100%; height: 100%; height: 100dvh; max-width: none; max-height: none;
@@ -234,7 +236,7 @@
   <div id="preview-message" class="preview-note" role="status"></div>
   <div id="preview-body"></div>
 </dialog>
-<script async src="/api/share-peer.js?v=5"></script>
+<script id="peer-script" async src="/api/share-peer.js?v=7" onload="this.dataset.done=1" onerror="this.dataset.done=1"></script>
 <script type="application/json" id="preview-config">__PREVIEW_CONFIG__</script>
 <script>
 const code = "__SHARE_CODE__";
@@ -252,7 +254,10 @@ const T = EN ? {
   file: "File",
   copyText: "Copy text",
   preview: "Preview", loading: "Loading preview…",
-  counted: "The first read counts once. Reopen or save on this page. Retries share a two-hour window. LAN transfers count when the sender is authorized. Save before expiry, refresh or leaving.",
+  counted: "One access covers all files on this page for two hours. Showing text, reading cloud data or authorizing a LAN transfer counts once. Save before leaving or refreshing.",
+  peerFailed: "The LAN component could not load. Retry on this page.",
+  systemShare: "Share or save", saveHelp: "If the download did not start, try another way to save.",
+  saveFailed: "Saving is unavailable here. Keep this page open and try another option.",
   external: "External viewer", consent: name => name + " will be able to retrieve the original file. Continue?",
   limitedBrowser: "This browser may block the interactive tab. Switching browsers later may use another download. Cancel to open in your system browser first, or continue here.",
   wholeTooLarge: "This file needs a full transfer and is too large to preview. Download it instead.",
@@ -261,7 +266,8 @@ const T = EN ? {
   expiredGrant: "This two-hour preview has expired. Reading again may use another download. Continue?",
   checkConfig: "Save and enable a separate HTTPS preview site first.",
   checkSite: "Test preview site", checkOk: "Preview, messaging and module loading succeeded. Three.js r",
-  cacheFull: "Preview storage is full. Your previous previews are still available. Save them before refreshing, or download this file directly. A new retrieval uses one download.",
+  releaseCache: "Preview storage is full. Save earlier files first. Allow older copies to be removed? Reading them again requires a valid session and an available source.",
+  cacheFull: "Preview storage is full. Your previous previews are still available. Save them before refreshing, or download this file directly. Another visit may count again.",
   webTitle: "Interactive page", needsScript: "Only run files you trust. The separate preview site runs the sender’s scripts there. Never enter passwords, passcodes or other private information.",
   pageNumber: "Page number", previous: "Prev", next: "Next", zoomIn: "Zoom in", zoomOut: "Zoom out", document: "Document preview",
   flow: "Reading view · Layout may differ from the original",
@@ -271,7 +277,8 @@ const T = EN ? {
   runInTab: "Run in new tab", back: "Back",
   popupBlocked: "The browser blocked the new tab. Allow pop-ups for this page and try again.",
   tabOpened: "Page sent. Check the new tab for the result.",
-  tabFailed: "The preview tab did not respond. Check the preview site address in the admin console, or try your system browser.",
+  tabFailed: "The preview site did not respond. Retry here or save the original.",
+  trust: "Interactive HTML runs shared scripts that may use the network. Only open trusted files.",
   scriptsOff: "This page needs scripts to display. Download it and open it in your browser.",
   previousFile: "Previous file", nextFile: "Next file", position: (n, total) => `${n} / ${total}`,
   searchDocument: "Search", findPrevious: "Previous match", findNext: "Next match",
@@ -324,7 +331,10 @@ const T = EN ? {
   file: "文件",
   copyText: "复制文本",
   preview: "预览", loading: "正在加载预览…",
-  counted: "首次读取占用一次额度，本页可重复预览和保存。两小时内重试共用授权，局域网传输在允许发送时计次，请在到期、刷新或离开前保存。",
+  counted: "本页全部文件共用一次额度，有效期两小时。展示文字、首次读取云端数据或批准局域网传输时计次。刷新或离开前请先保存。",
+  peerFailed: "局域网组件加载失败，请在本页重试。",
+  systemShare: "系统分享或保存", saveHelp: "如果下载没有开始，可尝试其他保存方式。",
+  saveFailed: "当前浏览器无法保存，请保留本页并尝试其他方式。",
   external: "外部预览", consent: name => "「" + name + "」将获得原文件的读取权限。是否继续？",
   limitedBrowser: "当前浏览器可能拦截交互网页。读取后再换浏览器可能需要额外额度。取消后可先从右上角用系统浏览器打开，或确认继续。",
   wholeTooLarge: "当前存储需要整份读取，文件超过预览上限，请直接下载。",
@@ -333,7 +343,8 @@ const T = EN ? {
   expiredGrant: "两小时预览授权已到期。重新读取可能占用一次下载额度，是否继续？",
   checkConfig: "请先保存并启用独立的 HTTPS 预览站点。",
   checkSite: "测试预览站点", checkOk: "预览站点通信、隔离渲染及模块加载成功。Three.js r",
-  cacheFull: "预览缓存已满，已预览的文件仍可保存。请先保存再刷新，或直接下载新文件。重新读取会占用下载额度。",
+  releaseCache: "预览缓存已满。请先保存需要的文件。允许移除较早的缓存吗？再次读取需要授权仍有效且文件来源可用。",
+  cacheFull: "预览缓存已满，已预览的文件仍可保存。请先保存再刷新，或直接下载新文件。重新打开分享可能再次计次。",
   webTitle: "交互式网页", needsScript: "仅运行可信文件。独立预览站点会执行发送者提供的脚本。请勿输入密码、提取码或其他隐私信息。",
   pageNumber: "页码", previous: "上一页", next: "下一页", zoomIn: "放大", zoomOut: "缩小", document: "文档预览",
   flow: "阅读模式 · 排版可能与原文件不同",
@@ -343,7 +354,8 @@ const T = EN ? {
   runInTab: "在新标签页运行", back: "返回",
   popupBlocked: "浏览器拦截了新标签页，请允许本页弹出窗口后重试。",
   tabOpened: "网页已发送，请在新标签页查看运行结果。",
-  tabFailed: "预览标签页没有响应。请检查管理端的预览站点地址，或改用系统浏览器。",
+  tabFailed: "预览站点未响应，请在本页重试或保存原件。",
+  trust: "交互网页会运行分享者的脚本，可能访问网络。请仅打开可信文件。",
   scriptsOff: "这个网页需要运行脚本才能显示，请下载后用浏览器打开。",
   previousFile: "上一个文件", nextFile: "下一个文件", position: (n, total) => `${n} / ${total}`,
   searchDocument: "搜索", findPrevious: "上一个匹配", findNext: "下一个匹配",
@@ -390,7 +402,7 @@ let currentPasscode = new URLSearchParams(location.search).get("p") || "";
 
 // A sandboxed srcdoc inherits its base URL. Keep legacy passcodes out of it.
 if (currentPasscode) history.replaceState(null, "", location.pathname);
-const embedded = /MicroMessenger|MQQBrowser|\bQQ\/|QQTheme|Qzone/i.test(window.navigator && window.navigator.userAgent || "");
+const embedded = /MicroMessenger|\bQQ\/|QQTheme|Qzone/i.test(window.navigator && window.navigator.userAgent || "");
 
 function fmtBytes(b) {
   if (b < 1024) return b + " B";
@@ -432,7 +444,31 @@ async function buildDlUrl(itemId, session) {
 // Grants and pending requests belong to this page only. The first data read counts.
 let viewerAvailable = typeof setupNavigation === "function" && typeof AbortController === "function";
 let viewerNotice = typeof AbortController === "function" ? T.viewerLoading : T.unavailableViewer;
+let visitsEnabled = false, visit = null, pendingVisit = null;
 const grants = new Map();
+const downloads = new Map();
+function rememberVisit(data, started) {
+  visit = { token: data.visit, expires: started + data.expires_in * 1000 };
+}
+// The whole-share secret never goes in a URL, preview frame or persistent storage.
+async function pageVisit() {
+  if (visit && visit.expires > Date.now()) return visit.token;
+  if (pendingVisit) return pendingVisit;
+  if (visit && !window.confirm(T.expiredGrant)) throw new Error(T.stopped);
+  const started = Date.now();
+  const headers = currentPasscode ? { "X-Share-Passcode": encodeURIComponent(currentPasscode) } : {};
+  const issue = async signal => {
+    const resp = await fetch(shareApi + "/visit", { method: "POST", headers, signal, cache: "no-store" });
+    if (!resp.ok) throw new Error(await resp.text());
+    const data = await resp.json();
+    if (!data.visit || (signal && signal.aborted)) throw new Error(T.stopped);
+    rememberVisit(data, started);
+    return visit.token;
+  };
+  pendingVisit = (pageLifetime ? withIdleLimit(pageLifetime.signal, issue) : issue())
+    .finally(() => { pendingVisit = null; });
+  return pendingVisit;
+}
 function liveGrant(item) {
   const grant = grants.get(item.id);
   return grant && grant.expires > Date.now() ? grant.url : null;
@@ -445,13 +481,17 @@ function previewGrant(item, signal) {
   pendingGrants.set(item.id, pending);
   return pending;
 }
-async function requestGrant(item, signal) {
-  const live = liveGrant(item);
-  if (live) return live;
-  if (grants.has(item.id) && !window.confirm(T.expiredGrant)) throw new Error(T.expiredGrant);
+async function requestGrant(item, signal, downloadOnly = false) {
+  const cache = downloadOnly ? downloads : grants;
+  const previous = cache.get(item.id);
+  if (previous && previous.expires > Date.now()) return previous.url;
+  if (!visitsEnabled && previous && !window.confirm(T.expiredGrant)) throw new Error(T.expiredGrant);
   const request = { item_id: item.id };
-  if (currentPasscode) request.ticket = await shareTicket(signal);
-  if (signal.aborted) throw new Error(T.stopped);
+  if (visitsEnabled) {
+    request.visit = await pageVisit();
+    request.download_only = downloadOnly;
+  } else if (currentPasscode) request.ticket = await shareTicket(signal);
+  if (signal && signal.aborted) throw new Error(T.stopped);
   const started = Date.now();
   const resp = await fetch(shareApi + "/preview-grant", {
     method: "POST",
@@ -462,14 +502,14 @@ async function requestGrant(item, signal) {
   if (!resp.ok) throw new Error((await resp.text()) || T.previewError);
   const { grant, expires_in: expiresIn } = await resp.json();
   const url = shareApi + "/preview/" + encodeURIComponent(item.id) + "?grant=" + encodeURIComponent(grant);
-  if (signal.aborted) throw new Error(T.previewError);
-  grants.set(item.id, { url, grant, expires: started + expiresIn * 1000 });
+  if (signal && signal.aborted) throw new Error(T.previewError);
+  cache.set(item.id, { url, grant, expires: started + expiresIn * 1000 });
   return url;
 }
 
 async function refreshUsage(url) {
   try {
-    const response = await fetch(url + "&usage=1", { method: "HEAD", cache: "no-store", signal: pageLifetime.signal });
+    const response = await fetch(url + "&usage=1", { method: "HEAD", cache: "no-store", signal: pageLifetime?.signal });
     const count = response.headers.get("x-share-download-count");
     if (response.ok && count !== null) {
       usage.count = Math.max(usage.count, Number(count));
@@ -502,6 +542,8 @@ async function load(errMsg, preloaded) {
     }
     d = await resp.json();
   }
+  visitsEnabled = !!d.visit_supported;
+  if (d.visit) rememberVisit(d, Date.now());
   const items = Array.isArray(d.items) ? d.items : [];
   const countInfo = d.item_count > 1 ? T.count(d.item_count) : "";
   const limitInfo = `<span id="usage">${T.downloads(d.download_count, d.max_downloads)}</span>`;
@@ -523,7 +565,9 @@ async function load(errMsg, preloaded) {
   }
 
   window._bundleItems = items;
-  const hint = viewerAvailable ? (d.max_downloads && items.some(previewType) ? T.counted : "") : viewerNotice;
+  const hint = [viewerAvailable ? "" : viewerNotice,
+    d.max_downloads && (visitsEnabled || (viewerAvailable && items.some(previewType))) ? T.counted : ""
+  ].filter(Boolean).join(" ");
   const notice = items.some(item => item.kind === "file")
     ? `<p id="viewer-notice" class="preview-note" ${hint ? "" : "hidden"}>${hint}</p>` : "";
   if (items.length > 1) {
@@ -584,23 +628,33 @@ async function load(errMsg, preloaded) {
   `;
 }
 
+let unlocking = false;
 async function unlock() {
-  const typed = document.getElementById("pw").value.trim();
-  if (!typed) return;
-  const resp = await fetchMeta(typed);
-  // Failed attempts are rate limited, so never resend a rejected passcode.
-  if (!resp.ok) {
-    currentPasscode = "";
-    load((await resp.text()) || resp.statusText);
-    return;
-  }
-  const d = await resp.json();
-  if (d.locked) {
-    currentPasscode = "";
-    load(T.wrongPasscode);
-  } else {
+  const input = document.getElementById("pw");
+  if (!input || unlocking || !input.value.trim()) return;
+  const typed = input.value.trim();
+  const button = input.nextElementSibling;
+  unlocking = button.disabled = true;
+  try {
+    const resp = await fetchMeta(typed);
+    if (!resp.ok) throw new Error((await resp.text()) || resp.statusText);
+    const d = await resp.json();
+    if (d.locked) throw new Error(T.wrongPasscode);
     currentPasscode = typed;
-    load(undefined, d);
+    await load(undefined, d);
+  } catch (error) {
+    currentPasscode = "";
+    const root = document.getElementById("app");
+    let note = root.querySelector(".err");
+    if (!note) {
+      note = document.createElement("p");
+      note.className = "err";
+      note.setAttribute("role", "alert");
+      root.append(note);
+    }
+    note.textContent = error.message || T.cantOpen;
+  } finally {
+    unlocking = button.disabled = false;
   }
 }
 
@@ -637,10 +691,29 @@ let currentIndex = null;
 // transfer alive until it reaches the page cache, or the page itself is left.
 const pageLifetime = typeof AbortController === "function" ? new AbortController() : null;
 function isOpen() { return dialog.hasAttribute("open"); }
-function closePreview() {
+let returningToList = false;
+function trackPreview() {
+  if (!window.history || history.state?.drawerPreview) return;
+  try { history.pushState({ drawerPreview: true }, ""); } catch { /* Restricted WebView. */ }
+}
+function leavePreviewHistory() {
+  if (window.history && history.state?.drawerPreview && !returningToList) {
+    returningToList = true;
+    history.back();
+  }
+}
+window.addEventListener("popstate", () => {
+  const reopened = returningToList && isOpen();
+  returningToList = false;
+  if (reopened) trackPreview();
+  else if (isOpen() && !history.state?.drawerPreview) closePreview(false);
+  else if (!isOpen() && history.state?.drawerPreview) history.replaceState(null, "");
+});
+function closePreview(unwind = true) {
   if (typeof dialog.close === "function") dialog.close();
   else dialog.removeAttribute("open");
   clearPreview();
+  if (unwind) leavePreviewHistory();
 }
 closeButton.title = T.back;
 closeButton.setAttribute("aria-label", T.back);
@@ -669,10 +742,10 @@ function clearPreview() {
   objectUrl = null;
 }
 dialog.onclose = () => {
-  if (!isOpen()) clearPreview();
+  if (!isOpen() && currentIndex !== null) { clearPreview(); leavePreviewHistory(); }
 };
 // A page restored from browser history must never resume a shared script.
-window.addEventListener("pagehide", () => { if (pageLifetime) pageLifetime.abort(); closePreview(); previews.clear(); grants.clear(); });
+window.addEventListener("pagehide", () => { if (pageLifetime) pageLifetime.abort(); closePreview(false); previews.clear(); grants.clear(); downloads.clear(); visit = null; });
 window.addEventListener("pageshow", event => {
   if (event.persisted) location.reload();
 });
@@ -684,8 +757,8 @@ function loadViewer() {
     viewerNotice = text;
     const note = document.getElementById("viewer-notice");
     if (note) {
-      note.textContent = text;
-      note.hidden = !text;
+      note.textContent = !viewerAvailable && visitsEnabled && usage?.max ? text + " " + T.counted : text;
+      note.hidden = !note.textContent;
     }
     if (code === "preview-check") document.getElementById("app").textContent = text;
   }
@@ -698,7 +771,7 @@ function loadViewer() {
     viewerAvailable = true;
     if (code === "preview-check") return checkPreviewSite(document.getElementById("app"));
     const items = window._bundleItems || [];
-    updateNotice(usage && usage.max && items.some(previewType) ? T.counted : "");
+    updateNotice(usage && usage.max && (visitsEnabled || items.some(previewType)) ? T.counted : "");
     items.forEach((item, idx) => {
       const download = document.getElementById("download-" + idx);
       if (download) download.insertAdjacentHTML("beforebegin",
@@ -711,7 +784,41 @@ function loadViewer() {
 if (viewerAvailable) setupNavigation();
 else if (pageLifetime) loadViewer();
 
-function savePreview(item, blob) {
+function offerSaveOptions(item, blob, output, cloud) {
+  const nav = window.navigator || {};
+  if (output && (embedded || nav.share)) {
+    let file;
+    try {
+      if (blob && nav.share && nav.canShare) {
+        const candidate = new File([blob], item.name, { type: "application/octet-stream" });
+        if (nav.canShare({ files: [candidate] })) file = candidate;
+      }
+    } catch { /* Some WebViews reject file sharing. */ }
+    if (cloud || file) {
+      output.textContent = T.saveHelp;
+      if (file) {
+        const share = document.createElement("button");
+        share.className = "mini-btn";
+        share.textContent = T.systemShare;
+        share.onclick = async () => {
+          try { await nav.share({ files: [file] }); }
+          catch (error) { if (error.name !== "AbortError") share.textContent = T.saveFailed; }
+        };
+        output.append(" ", share);
+        // Release temporary copies even when downloading an entire bundle.
+        setTimeout(() => {
+          if (share.parentNode !== output) return;
+          share.remove();
+          if (!cloud) output.textContent = T.saved;
+        }, 60000);
+      }
+      if (cloud) output.append(" · ", cloudLink(item, cloud));
+    }
+  }
+}
+
+function savePreview(item, blob, output) {
+  offerSaveOptions(item, blob, output, item.cloud_ready && liveGrant(item));
   // Never expose uploaded HTML as a same-origin navigable HTML blob.
   const url = URL.createObjectURL(blob.slice(0, undefined, "application/octet-stream"));
   const link = document.createElement("a");
@@ -723,15 +830,43 @@ function savePreview(item, blob) {
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
+// Wait for the async peer script only when there is no cloud fallback.
+async function receiveLan(item, ...args) {
+  if (!window.receiveLanShare && !item.cloud_ready) {
+    let script = document.getElementById("peer-script");
+    if (script.dataset.done) {
+      const next = document.createElement("script");
+      next.id = script.id;
+      next.src = script.src;
+      script.replaceWith(next);
+      script = next;
+    }
+    await new Promise(resolve => {
+      const done = () => {
+        clearTimeout(timer);
+        script.dataset.done = "1";
+        script.removeEventListener("load", done);
+        script.removeEventListener("error", done);
+        resolve();
+      };
+      const timer = setTimeout(done, 15000);
+      script.addEventListener("load", done);
+      script.addEventListener("error", done);
+    });
+  }
+  if (!window.receiveLanShare) throw new Error(T.peerFailed);
+  return window.receiveLanShare(shareApi, item, currentPasscode, ...args);
+}
+
 async function readPreview(item, signal, url, progress = text => { message.textContent = text; }) {
   if (!embedded || !item.cloud_ready) {
     try {
-      return await window.receiveLanShare(shareApi, item, currentPasscode,
+      return await receiveLan(item,
         n => { if (!signal.aborted) progress(T.transferring(n)); },
         {}, true, signal, grants.get(item.id).grant);
     } catch (error) {
       if (signal.aborted || error.accessDenied) throw error;
-      if (!item.cloud_ready) throw new Error(T.waiting);
+      if (!item.cloud_ready) throw new Error(error.message === T.peerFailed ? T.peerFailed : T.waiting);
     }
   }
   progress(T.cloud);
@@ -886,6 +1021,7 @@ async function openPreview(idx, external = false, interactive = false) {
     if (typeof dialog.showModal === "function") dialog.showModal();
     else dialog.setAttribute("open", "");
   }
+  if (!reserved && (embedded || window.matchMedia?.("(pointer: coarse)").matches)) trackPreview();
   showNavigation(idx);
   const navigation = [document.getElementById("preview-prev"), document.getElementById("preview-next")];
   const buttons = [...document.querySelectorAll("[data-preview]"), download, ...navigation.filter(b => !b.disabled)];
@@ -919,7 +1055,7 @@ async function openPreview(idx, external = false, interactive = false) {
       for (const old of previews.values()) bytes += old.size;
       const fits = () => bytes <= 64 * 1024 * 1024 && previews.size < 16;
       if (usage.max && item.size > 64 * 1024 * 1024) throw new Error(T.tooLarge);
-      if (usage.max && !fits()) throw new Error(T.cacheFull);
+      if (usage.max && !fits() && !(visitsEnabled && window.confirm(T.releaseCache))) throw new Error(T.cacheFull);
       // Closing the dialog keeps this transfer and its cancellation button on the page.
       receiving = true;
       const received = await receivePreview(idx, item, signal);
@@ -1073,7 +1209,7 @@ async function downloadFile(idx, fromViewer = false) {
   const button = document.getElementById("download-" + idx);
   const status = document.getElementById("status-" + idx);
   if (!item || (button.disabled && !fromViewer)) return;
-  if (previews.has(item.id)) return savePreview(item, previews.get(item.id));
+  if (previews.has(item.id)) return savePreview(item, previews.get(item.id), fromViewer ? document.getElementById("preview-expiry") : status);
   if (fromViewer && save.disabled) return;
   const session = active;
   const output = () => fromViewer && session === active ? message : status;
@@ -1082,17 +1218,22 @@ async function downloadFile(idx, fromViewer = false) {
   if (fromViewer) save.disabled = true;
   try {
     // Once a grant exists, never silently switch to a separately counted URL.
-    const url = grants.has(item.id) ? liveGrant(item) || await previewGrant(item, pageLifetime.signal) : null;
+    const signal = pageLifetime?.signal;
+    const attachment = s => requestGrant(item, s, true);
+    const url = visitsEnabled ? await (signal ? withIdleLimit(signal, attachment) : attachment())
+      : grants.has(item.id) ? await previewGrant(item, signal) : null;
+    const token = url ? (visitsEnabled ? downloads : grants).get(item.id).grant : undefined;
     output().textContent = T.connecting;
     try {
-      await window.receiveLanShare(shareApi, item, currentPasscode,
+      const blob = await receiveLan(item,
         percent => { output().textContent = T.transferring(percent); }, attempt, false,
-        url ? pageLifetime.signal : undefined, url ? grants.get(item.id).grant : undefined);
+        url ? signal : undefined, token);
       output().textContent = T.saved;
+      offerSaveOptions(item, blob, output(), item.cloud_ready && url);
       if (url) refreshUsage(url);
     } catch (error) {
       if (!url && error.accessDenied) throw error;
-      if (!item.cloud_ready) throw new Error(error.accessDenied ? error.message : T.waiting);
+      if (!item.cloud_ready) throw new Error(error.accessDenied || error.message === T.peerFailed ? error.message : T.waiting);
       output().textContent = T.cloud;
       if (url) {
         // Leave a real link for browsers that block delayed programmatic downloads.
