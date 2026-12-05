@@ -177,6 +177,8 @@ curl -fsS http://localhost:8080/health
 
 ### 管理控制台
 
+在「我的账号 → 通行密钥」中绑定 Passkey，之后可直接用指纹、面容或设备 PIN 登录。密码和 Google 登录仍按原设置验证动态码。详见[绑定与恢复](docs/CONFIGURATION.md#管理端通行密钥passkey)。
+
 设置 `DROPDRAWER_ADMIN_ENABLED=true` 并创建管理员账号后访问服务器的 `/admin`，即可管理用户、存储、登录、文件保留和分享策略。管理员账号、Google 登录、Turnstile、SMTP、存储配额和反向代理配置见[服务端环境变量](docs/CONFIGURATION.md)。在「文件预览」里还可以选择预览格式，并接入 kkFileView、OnlyOffice Docs、Collabora Online 等 WOPI 服务，或微软在线查看器等网址模板，访客确认后可将原件交给外部服务查看，见[分享页预览](docs/ARCHITECTURE.md#分享页预览)。
 
 ## 从源码构建

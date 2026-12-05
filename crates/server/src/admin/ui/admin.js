@@ -268,6 +268,8 @@
     "maintenance.cleanup": t("清理过期条目"),
     "maintenance.backup": t("下载数据库备份"),
     "admin.change_password": t("修改自己的密码"),
+    "admin.passkey_add": t("添加通行密钥"),
+    "admin.passkey_remove": t("移除通行密钥"),
     "admin.totp_enable": t("开启两步验证"),
     "admin.totp_disable": t("关闭两步验证"),
     "admin_account.create": t("创建管理员"),
@@ -669,7 +671,7 @@
     clients: { group: t("配置"), label: t("客户端与公告"), icon: "megaphone", title: t("客户端与公告"), desc: t("向所有客户端发布公告，查看版本分布并设置最低版本"), render: renderClients, settings: true },
     audit: { group: t("管理"), label: t("审计日志"), icon: "log", title: t("审计日志"), desc: t("管理员的每一次操作都会记录在这里（保留最近 5000 条）"), render: renderAudit },
     admins: { group: t("管理"), label: t("管理员"), icon: "badge", title: t("管理员"), desc: t("创建管理员账号、分配角色，并查看两步验证状态"), render: renderAdmins, superOnly: true },
-    me: { group: null, hidden: true, label: t("我的账号"), icon: "badge", title: t("我的账号"), desc: t("修改密码与两步验证"), render: renderMe },
+    me: { group: null, hidden: true, label: t("我的账号"), icon: "badge", title: t("我的账号"), desc: t("管理通行密钥、两步验证和密码"), render: renderMe },
   };
   // Keep the sidebar grouped: configuration pages first, then management.
   const NAV_ORDER = ["overview", "access", "features", "preview", "mail", "clients", "users", "shares", "admins", "audit"];
@@ -1704,7 +1706,7 @@
             size: "sm", iconName: "key", title: t("重置密码"),
             onclick: async () => {
               const input = h("input", { class: "input mono", type: "text", value: randomPassword() + randomPassword().slice(0, 4), "aria-label": t("新密码") });
-              const ok = await dialog({ title: t("重置管理员密码"), body: [h("p", { text: t("为「{username}」设置新密码（至少 10 位），其所有会话会被强制下线。", { username: a.username }) }), input], actions: [{ label: t("取消"), value: false, kind: "ghost" }, { label: t("重置"), value: true, kind: "primary" }] });
+              const ok = await dialog({ title: t("重置管理员密码"), body: [h("p", { text: t("为「{username}」设置新密码（至少 10 位），所有会话将退出，已绑定的通行密钥将被移除。", { username: a.username }) }), input], actions: [{ label: t("取消"), value: false, kind: "ghost" }, { label: t("重置"), value: true, kind: "primary" }] });
               if (!ok) return;
               if (await run(null, () => api(`/api/admin/admins/${encodeURIComponent(a.id)}/reset-password`, { method: "POST", body: { new_password: input.value } }))) copyText(input.value, t("密码已重置并复制到剪贴板"));
             },
@@ -1734,6 +1736,80 @@
   }
 
   // My account ---------------------------------------------------------------------
+  const passkeysSupported = window.isSecureContext && !!window.PublicKeyCredential &&
+    !!navigator.credentials && (location.hostname === "localhost" ||
+      (location.protocol === "https:" && !/^[0-9.]+$|^\[/.test(location.hostname)));
+
+  // Convert only WebAuthn binary fields. Older Safari lacks the JSON helpers.
+  function decodeKey(value) {
+    return Uint8Array.from(atob(value.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+  }
+  function encodeKey(value) {
+    let binary = "";
+    for (const byte of new Uint8Array(value)) binary += String.fromCharCode(byte);
+    return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+
+  async function usePasskey(register, body) {
+    const base = register ? "/api/admin/me/passkeys/" : "/api/admin/passkeys/";
+    const { id, publicKey } = await api(base + "start", { method: "POST", body });
+    publicKey.challenge = decodeKey(publicKey.challenge);
+    if (register) {
+      publicKey.user.id = decodeKey(publicKey.user.id);
+      for (const key of publicKey.excludeCredentials || []) key.id = decodeKey(key.id);
+    }
+    let key;
+    try {
+      key = register ? await navigator.credentials.create({ publicKey }) : await navigator.credentials.get({ publicKey });
+    } catch (err) {
+      if (err.name === "InvalidStateError") throw new Error(t("此设备已有通行密钥，请选择其他设备或密码管理器。"));
+      throw new Error(t("未完成通行密钥验证，请重试或使用其他方式登录。"));
+    }
+    const response = {};
+    for (const field of ["clientDataJSON", "attestationObject", "authenticatorData", "signature", "userHandle"]) {
+      if (key.response[field]) response[field] = encodeKey(key.response[field]);
+    }
+    if (register && key.response.getTransports) response.transports = key.response.getTransports();
+    const credential = { id: key.id, rawId: encodeKey(key.rawId), type: key.type, response };
+    return api(base + (register ? "finish" : "login"), { method: "POST", body: { id, credential } });
+  }
+
+  async function managePasskey(key, button) {
+    const action = key ? t("移除通行密钥") : t("添加通行密钥");
+    const label = h("input", { class: "input", maxlength: 64, placeholder: t("例如，个人手机"), "aria-label": t("密钥名称") });
+    const password = h("input", { class: "input", type: "password", autocomplete: "current-password", "aria-label": t("当前密码") });
+    const code = S.session.totp_enabled ? h("input", { class: "input mono", inputmode: "numeric", autocomplete: "one-time-code", maxlength: 7, "aria-label": t("当前验证码") }) : null;
+    const ok = await dialog({ title: action, body: [
+      h("p", { text: key ? t("移除「{name}」后，其他管理会话将退出。设备中保存的密钥可在密码管理器中删除。", { name: key.label })
+        : t("请先验证管理员身份，再按系统提示保存通行密钥。") }),
+      code ? h("p", { text: t("如果刚用过验证码，请等待下一组验证码。") }) : null,
+      h("div", { class: "fields" }, key ? null : field(t("密钥名称"), label),
+        field(t("当前密码"), password), code ? field(t("当前验证码"), code) : null),
+    ], actions: [{ label: t("取消"), value: false, kind: "ghost" }, { label: action, value: true, kind: key ? "danger" : "primary" }] });
+    if (!ok) return;
+    const proof = { password: password.value, code: code?.value.trim() || "" };
+    password.value = "";
+    if ((!key && !label.value.trim()) || !proof.password || (code && !proof.code)) {
+      toast(t("请填写所有验证信息"), "err");
+      return;
+    }
+    await run(button, async () => {
+      if (key) await api("/api/admin/me/passkeys/remove", { method: "POST", body: { ...proof, id: key.id } });
+      else await usePasskey(true, { ...proof, label: label.value.trim() });
+      await loadSession();
+    }, key ? t("已移除通行密钥") : t("已添加通行密钥，下次可直接使用它登录"));
+  }
+
+  function passkeySection(keys) {
+    return [sectionTitle(t("通行密钥"), t("使用指纹、面容或设备 PIN 登录，无需输入密码和动态验证码。原登录方式仍可用。")),
+      h("div", { class: "group" },
+        keys.map(key => row({ title: key.label, desc: key.origin + " · " + (key.last_used_at
+          ? t("最近使用 {time}", { time: fmtDate(key.last_used_at) }) : t("添加于 {time}", { time: fmtDate(key.created_at) })),
+          control: btn(t("移除"), { size: "sm", onclick: e => managePasskey(key, e.currentTarget) }) })),
+        row({ title: t("添加通行密钥"), desc: passkeysSupported ? location.origin : t("请使用支持通行密钥的浏览器，通过 HTTPS 打开管理端。"),
+          control: btn(t("添加"), { size: "sm", iconName: "key", disabled: !passkeysSupported, onclick: e => managePasskey(null, e.currentTarget) }) }))];
+  }
+
   let totpEnrollment = null;
 
   function renderMe() {
@@ -1803,6 +1879,7 @@
       h("div", { class: "card" }, h("div", { class: "user-cell" },
         h("div", { class: "avatar lg", text: initials(sess.actor) }),
         h("div", null, h("h2", { text: sess.actor }), h("div", { class: "pills" }, pill(ROLE_LABELS[sess.role] || sess.role, "accent", false))))),
+      passkeySection(sess.passkeys || []),
       sectionTitle(t("两步验证")), totpSection,
       sectionTitle(t("修改密码"), t("修改后其他设备上的管理端会话会退出")),
       h("div", { class: "card" },
@@ -1874,7 +1951,8 @@
   function syncLoginOptions() {
     const showGoogle = loginMode === "account" && Boolean(loginOptions?.google_enabled);
     $("loginGoogle").hidden = !showGoogle;
-    if ($("loginDivider")) $("loginDivider").hidden = !showGoogle;
+    $("loginPasskey").hidden = loginMode !== "account" || !passkeysSupported;
+    $("loginDivider").hidden = !showGoogle && $("loginPasskey").hidden;
     $("loginChallenge").hidden = loginMode === "google-totp" || !loginOptions?.turnstile_site_key;
   }
 
@@ -1948,6 +2026,23 @@
     $("loginTotp").value = "";
     setLoginStep("account");
     refreshChallenge();
+  });
+
+  $("loginPasskey").addEventListener("click", async () => {
+    const button = $("loginPasskey");
+    button.disabled = true;
+    $("loginError").textContent = "";
+    try {
+      await usePasskey(false, { turnstile_token: challengeToken });
+      $("loginPassword").value = "";
+      $("loginTotp").value = "";
+      await showApp();
+    } catch (err) {
+      $("loginError").textContent = err.message || t("登录失败");
+    } finally {
+      refreshChallenge();
+      button.disabled = false;
+    }
   });
 
   $("loginGoogle").addEventListener("click", async () => {

@@ -34,6 +34,7 @@ mod turnstile;
 mod auth;
 mod dashboard;
 mod invites;
+pub(crate) mod passkeys;
 mod preview;
 mod settings;
 mod shares;
@@ -58,6 +59,11 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/admin/assets/{file}", get(assets::asset))
         .route("/api/admin/auth/config", get(turnstile::public_config))
         .route("/api/admin/login", post(auth::login))
+        .route("/api/admin/passkeys/start", post(passkeys::login_start))
+        .route("/api/admin/passkeys/login", post(passkeys::login_finish))
+        .route("/api/admin/me/passkeys/start", post(passkeys::register_start))
+        .route("/api/admin/me/passkeys/finish", post(passkeys::register_finish))
+        .route("/api/admin/me/passkeys/remove", post(passkeys::remove))
         .route("/api/admin/google/start", post(google::start))
         .route("/api/admin/google/totp", post(google::finish_totp))
         .route("/api/admin/logout", post(auth::logout))

@@ -91,6 +91,17 @@ pub(super) fn migrate(conn: &Connection) -> rusqlite::Result<()> {
              created_at TEXT NOT NULL,
              last_login_at TEXT
          );
+         CREATE TABLE IF NOT EXISTS admin_passkeys (
+             credential_id BLOB PRIMARY KEY NOT NULL,
+             id TEXT NOT NULL UNIQUE,
+             account_id TEXT NOT NULL REFERENCES admin_accounts(id) ON DELETE CASCADE,
+             origin TEXT NOT NULL,
+             label TEXT NOT NULL,
+             credential TEXT NOT NULL,
+             created_at TEXT NOT NULL,
+             last_used_at TEXT
+         );
+         CREATE INDEX IF NOT EXISTS admin_passkeys_owner ON admin_passkeys(account_id);
          CREATE TABLE IF NOT EXISTS admin_google_identities (
              account_id TEXT PRIMARY KEY REFERENCES admin_accounts(id) ON DELETE CASCADE,
              subject TEXT NOT NULL UNIQUE

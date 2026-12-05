@@ -167,7 +167,7 @@ pub(super) async fn reset_password(
     validate_admin_password(&req.new_password)?;
     let account = require_account(&state, &id)?;
     let hash = hash_blocking(req.new_password).await?;
-    state.db.set_admin_password(&id, &hash).map_err(internal_err)?;
+    state.db.reset_admin_password(&id, &hash).map_err(internal_err)?;
     audit(&state, &admin, "admin_account.reset_password", Some(&account.username), None);
     Ok(Json(serde_json::json!({ "ok": true })))
 }
@@ -286,6 +286,18 @@ pub(super) struct TotpCodeRequest {
 /// session cookie can't be used to guess the password or turn off TOTP.
 fn reauth_key(account: &AdminAccount) -> String {
     format!("reauth:{}", account.id)
+}
+
+pub(super) async fn recheck(state: &AppState, account: &AdminAccount, password: String, code: &str) -> ApiResult<()> {
+    check_reauth_limit(state, account)?;
+    if !super::auth::verify_password_blocking(password, account.password_hash.clone()).await {
+        state.failed_admin_logins.record_failure(&reauth_key(account));
+        return Err(bad_request(t!("当前密码不正确", "The current password is incorrect")));
+    }
+    if account.totp_enabled {
+        check_code(state, account, code)?;
+    }
+    Ok(())
 }
 
 fn check_reauth_limit(state: &AppState, account: &AdminAccount) -> Result<(), ApiError> {
@@ -415,7 +427,8 @@ pub fn local_account_command(state: &AppState, args: &[String]) -> anyhow::Resul
             validate_admin_password(password).map_err(|(_, message)| anyhow::anyhow!(message))?;
             let hash = crate::auth::hash_password(password)?;
             if let Some(account) = state.db.find_admin_account(username)? {
-                state.db.set_admin_password(&account.id, &hash)?;
+                state.db.reset_admin_password(&account.id, &hash)?;
+                println!("Existing sessions and passkeys revoked");
             } else {
                 state.db.create_admin_account(&uuid::Uuid::new_v4().to_string(), username, &hash, AdminRole::Super)?;
             }

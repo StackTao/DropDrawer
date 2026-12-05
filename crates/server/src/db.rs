@@ -13,6 +13,7 @@ use crate::secret_box::{self, SecretBox};
 
 mod admin;
 mod admins;
+pub(crate) mod admin_passkeys;
 mod preview;
 pub(crate) use preview::PreviewKey;
 mod push;

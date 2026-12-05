@@ -21,6 +21,7 @@ const GLOBAL_LIMIT_KEY: &str = "__all__";
 pub struct AdminSession {
     pub ip: String,
     pub expires_at: usize,
+    pub(super) version: u64,
     /// Name written to the audit log.
     pub actor: String,
     pub role: AdminRole,
@@ -108,6 +109,7 @@ impl FromRequestParts<Arc<AppState>> for AdminSession {
         Ok(AdminSession {
             ip,
             expires_at: claims.exp,
+            version: claims.ver,
             actor,
             role,
             account_id,
@@ -168,7 +170,7 @@ pub(super) fn account_token(state: &AppState, account: &AdminAccount) -> ApiResu
     .map_err(internal_err)
 }
 
-async fn verify_password_blocking(password: String, hash: String) -> bool {
+pub(super) async fn verify_password_blocking(password: String, hash: String) -> bool {
     tokio::task::spawn_blocking(move || verify_password(&password, &hash))
         .await
         .unwrap_or(false)
@@ -325,22 +327,25 @@ pub(super) struct SessionInfo {
     actor: String,
     role: AdminRole,
     totp_enabled: bool,
+    passkeys: Vec<crate::db::admin_passkeys::Summary>,
 }
 
 pub(super) async fn session(
     State(state): State<Arc<AppState>>,
     session: AdminSession,
-) -> ApiResult<Json<SessionInfo>> {
+) -> ApiResult<Response> {
     let totp_enabled = state
         .db
         .get_admin_account(&session.account_id)
         .map_err(internal_err)?
         .is_some_and(|a| a.totp_enabled);
-    Ok(Json(SessionInfo {
+    let info = SessionInfo {
         ok: true,
         expires_at: session.expires_at,
+        passkeys: state.db.admin_passkeys(&session.account_id).map_err(internal_err)?,
         actor: session.actor,
         role: session.role,
         totp_enabled,
-    }))
+    };
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(info)).into_response())
 }

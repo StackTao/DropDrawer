@@ -3615,7 +3615,7 @@ async fn admin_google_flow_is_browser_bound_and_separate_from_client_login() {
 }
 
 #[tokio::test]
-async fn enabled_turnstile_requires_a_challenge_for_both_admin_login_options() {
+async fn enabled_turnstile_requires_a_challenge_for_all_admin_login_options() {
     let (app, state, _tmp) = admin_test_server();
     let mut config = state.runtime_settings();
     config.google.admin_enabled = true;
@@ -3639,6 +3639,15 @@ async fn enabled_turnstile_requires_a_challenge_for_both_admin_login_options() {
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert!(String::from_utf8_lossy(&body).contains("人机验证"));
     }
+    let request = Request::post("/api/admin/passkeys/start")
+        .header(header::HOST, "drop.example.test")
+        .header(header::ORIGIN, "https://drop.example.test")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from("{}")).unwrap();
+    let blocked = app.clone().oneshot(request).await.unwrap();
+    assert_eq!(blocked.status(), StatusCode::BAD_REQUEST);
+    let body = axum::body::to_bytes(blocked.into_body(), 4096).await.unwrap();
+    assert!(String::from_utf8_lossy(&body).contains("人机验证"));
     let response = app.oneshot(Request::get("/admin").body(Body::empty()).unwrap()).await.unwrap();
     let csp = response.headers()[header::CONTENT_SECURITY_POLICY].to_str().unwrap();
     assert!(csp.contains("frame-src https://challenges.cloudflare.com"));
@@ -5088,4 +5097,26 @@ async fn admin_preview_services_keep_secrets_and_shape_the_share_page_policy() {
     let (status, result): (_, serde_json::Value) = send_json(&app, "POST", "/api/admin/preview/test", Some(&admin),
         Some(json!({"kind": "url_template", "url": "https://v.example/?u={url}"}))).await;
     assert_eq!((status, result["ok"].clone()), (StatusCode::OK, json!(true)));
+}
+
+#[tokio::test]
+#[ignore = "requires Playwright Chromium (see ci.yml)"]
+async fn admin_passkey_browser_smoke() {
+    use dropdrawer_server::{admin::totp, auth::hash_password, db::AdminRole};
+    let (app, state, _tmp) = admin_test_server();
+    let id = uuid::Uuid::new_v4().to_string();
+    state.db.create_admin_account(&id, "passkey-test", &hash_password("test-passkey-password").unwrap(), AdminRole::Viewer).unwrap();
+    state.db.set_admin_totp_pending(&id, &totp::base32_encode(b"test-only-totp")).unwrap();
+    state.db.set_admin_totp_enabled(&id, true).unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://localhost:{}", listener.local_addr().unwrap().port());
+    let server = tokio::spawn(async move {
+        axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>()).await.unwrap();
+    });
+    let status = tokio::process::Command::new("node")
+        .arg("../../scripts/preview-assets/admin-passkey.mjs")
+        .arg(origin).status().await.unwrap();
+    server.abort();
+    let _ = server.await;
+    assert!(status.success());
 }

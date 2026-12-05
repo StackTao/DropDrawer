@@ -177,6 +177,8 @@ To enable Google sign-in, follow the [Google sign-in setup](docs/GOOGLE_SIGN_IN.
 
 ### Admin console
 
+Under **My account → Passkeys**, add a passkey to sign in with your fingerprint, face or device PIN. Password and Google sign-in remain available with their existing two-step checks. Use the same HTTPS address when enrolling and signing in.
+
 Set `DROPDRAWER_ADMIN_ENABLED=true`, create an administrator account, and open `/admin` on your server to manage users, storage, sign-in, retention, and share policies. See the [server environment reference (Chinese)](docs/CONFIGURATION.md) for account setup, Google sign-in, Turnstile, SMTP, quotas, and reverse proxy settings. Under **File preview** you can also choose preview formats and offer kkFileView, OnlyOffice Docs, a WOPI client such as Collabora Online, or a URL template such as Microsoft's online viewer as optional external viewers. Visitors confirm before sharing originals with these services. See [share page previews (Chinese)](docs/ARCHITECTURE.md#分享页预览).
 
 ## Build from source

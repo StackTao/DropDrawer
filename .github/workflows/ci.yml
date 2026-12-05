@@ -30,11 +30,12 @@ jobs:
       - name: Run Rust workspace tests
         run: cargo test --workspace --locked
 
-      - name: Test public previews in Chromium and WebKit
+      - name: Test public previews and admin passkeys in browsers
         run: |
           node --test crates/server/tests/public_share_preview.test.mjs
           (cd scripts/preview-assets && npm ci --ignore-scripts && npx playwright install --with-deps chromium webkit)
           cargo test --locked -p dropdrawer-server --test integration public_preview_browser_smoke -- --ignored --exact
+          cargo test --locked -p dropdrawer-server --test integration admin_passkey_browser_smoke -- --ignored --exact
 
       - name: Verify CLI installation and private drawer delivery
         run: |

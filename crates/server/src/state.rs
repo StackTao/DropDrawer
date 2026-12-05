@@ -124,6 +124,7 @@ pub struct AppState {
     /// Server-wide ceiling on failed admin token attempts (all IPs together).
     pub failed_admin_logins_global: AttemptLimiter,
     pub(crate) admin_challenges: AttemptLimiter,
+    pub(crate) admin_passkeys: crate::admin::passkeys::Challenges,
     pub(crate) admin_google_starts: AttemptLimiter,
     /// Mirrors `storage_policy.block_private_endpoints` into the HTTP client.
     network_guard: PrivateNetworkGuard,
@@ -352,6 +353,7 @@ impl AppState {
             failed_admin_logins: AttemptLimiter::new(8, Duration::from_secs(15 * 60)),
             failed_admin_logins_global: AttemptLimiter::new(60, Duration::from_secs(15 * 60)),
             admin_challenges: AttemptLimiter::new(30, Duration::from_secs(60)),
+            admin_passkeys: Default::default(),
             admin_google_starts: AttemptLimiter::new(15, Duration::from_secs(60)),
             settings_update: Mutex::new(()),
             started_at: Instant::now(),

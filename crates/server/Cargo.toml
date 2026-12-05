@@ -44,6 +44,7 @@ dashmap = "6"
 dotenvy = "0.15.7"
 lettre = { version = "0.11", default-features = false, features = ["tokio1-rustls-tls", "smtp-transport", "builder", "hostname"] }
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+webauthn-rs = { version = "0.6.2", default-features = false, features = ["conditional-ui"] }
 chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
 
 tempfile = "3"
