@@ -1213,7 +1213,7 @@ checksum = "1aaf95b3e5c8f23aa320147307562d361db0ae0d51242340f558153b4eb2439b"
 
 [[package]]
 name = "dropdrawer-p2p-cli"
-version = "0.1.24"
+version = "0.1.25"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1227,7 +1227,7 @@ dependencies = [
 
 [[package]]
 name = "dropdrawer-server"
-version = "0.1.24"
+version = "0.1.25"
 dependencies = [
  "anyhow",
  "argon2 0.5.3",
@@ -3396,7 +3396,7 @@ dependencies = [
 
 [[package]]
 name = "p2p-core"
-version = "0.1.24"
+version = "0.1.25"
 dependencies = [
  "anyhow",
  "blake3",
@@ -3865,7 +3865,7 @@ dependencies = [
 
 [[package]]
 name = "protocol"
-version = "0.1.24"
+version = "0.1.25"
 dependencies = [
  "chrono",
  "serde",
