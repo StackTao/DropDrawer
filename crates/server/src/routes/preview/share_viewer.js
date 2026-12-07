@@ -260,11 +260,12 @@ function openInteractive(text, name, original, tab) {
     if (!canEmbedPreview()) return fallback(tab ? T.tabFailed : T.popupBlocked);
     if (embedded || window.matchMedia?.("(pointer: coarse)").matches) trackPreview();
     mode.hidden = true;
-    message.textContent = T.loading;
+    // The shell displays its own loading notice. Reserve the full viewport
+    // before it starts scripts that size a canvas only once.
+    message.textContent = "";
     sharedWarning.hidden = false;
     reloadPage.hidden = true;
     embedViewer(body, text, name, true, reload => {
-      message.textContent = "";
       reloadPage.onclick = reload;
       reloadPage.hidden = false;
     }, fallback);

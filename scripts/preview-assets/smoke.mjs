@@ -65,7 +65,9 @@ const FAKE_DOCS_API = `window.DocsAPI = { DocEditor: function (id, config) {
 const files = new Map([
   ["sample.pdf", fixture("sample.pdf")],
   ["sample.docx", fixture("sample.docx")],
-  ["scene.html", Buffer.from(`<script type="module">
+  ["scene.html", Buffer.from(`<script>
+    window.initialViewport = [innerWidth, innerHeight];
+  </script><script type="module">
     import { REVISION } from "https://unpkg.com/three@0.160.0/build/three.module.js";
     document.body.textContent = [REVISION, self.origin, window.opener === null].join("|");
   </script>`)],
@@ -374,9 +376,25 @@ for (const engine of [chromium, webkit]) {
     await tab.waitForLoadState();
     assert.match(new URL(tab.url()).hash, /^#[a-f0-9]{32}$/);
     await tab.reload();
+    // A new tab can hand off the file before its sandbox has a viewport.
+    // A scene that computes its camera once at startup cannot recover on resize.
+    const pendingLayout = await tab.addStyleTag({ content:
+      "iframe { flex: none !important; width: 0 !important; height: 0 !important; }" });
     releaseScene();
     const scene = tab.frameLocator("iframe").getByText("160|null|true");
+    await tab.locator("iframe").waitFor({ state: "attached" });
+    await tab.evaluate(() => new Promise(resolve =>
+      requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await pendingLayout.evaluate(style => style.remove());
     await scene.waitFor();
+    const assertViewport = async locator => {
+      const { initial, current } = await locator.evaluate(() => ({
+        initial: window.initialViewport, current: [innerWidth, innerHeight],
+      }));
+      assert.ok(current.every(size => size > 0));
+      assert.deepEqual(initial, current, "start at the final viewport, without a loading row");
+    };
+    await assertViewport(scene);
     // A blank child must not restore the masked constructor. No connection is made.
     assert.equal(await tab.frameLocator("iframe").locator("body").evaluate(() => {
       if (typeof window.RTCPeerConnection !== "undefined") return false;
@@ -444,6 +462,7 @@ for (const engine of [chromium, webkit]) {
       await mobile.getByLabel("预览 scene.html", { exact: true }).click();
       const shell = mobile.frameLocator("#preview-body iframe");
       await shell.frameLocator("iframe").getByText("160|null|true").waitFor();
+      await assertViewport(shell.frameLocator("iframe").locator("body"));
       assert.equal(await mobile.evaluate(() => !!window.attemptedPopup), ua === "Desktop");
       assert.equal(await shell.locator("header").isVisible(), false);
       await mobile.locator("#preview-warning").waitFor();

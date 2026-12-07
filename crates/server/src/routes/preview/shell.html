@@ -10,6 +10,8 @@
   body { margin: 0; height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
   __TOOLBAR_CSS__
   #status:not(:empty) { padding: 12px; text-align: center; }
+  /* Removing the loading notice must not resize an already initialized scene. */
+  #status.starting { position: absolute; bottom: 0; left: 0; right: 0; z-index: 1; background: Canvas; }
   iframe { flex: 1; min-height: 0; width: 100%; border: 0; background: white; color-scheme: light; }
 </style>
 </head>
@@ -52,11 +54,13 @@
     if (!["ready", "runtime", "graphics"].includes(kind)) return;
     clearTimeout(timer);
     if (kind === "ready") {
-      if (status.textContent === config.loading) status.textContent = "";
+      if (status.classList.contains("starting")) status.textContent = "";
     } else if (status.textContent !== errors.graphics) status.textContent = errors[kind];
+    status.classList.remove("starting");
   });
   function run(html, name) {
     clearTimeout(timer);
+    status.classList.add("starting");
     status.textContent = config.loading;
     timer = setTimeout(() => status.textContent = errors.timeout, 15000);
     if (frame) frame.remove();
@@ -74,11 +78,10 @@
     const module = location.origin + "/api/preview/three-0.160.0.js";
     const policy = "default-src 'none'; script-src 'unsafe-inline' " + module +
       "; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'";
-    const source = JSON.stringify(html).replace(/</g, "\\u003c");
-    frame.srcdoc = `<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer">
+    const head = `<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer">
       <meta http-equiv="x-dns-prefetch-control" content="off">
-      <meta http-equiv="Content-Security-Policy" content="${policy}">
-      <script>
+      <meta http-equiv="Content-Security-Policy" content="${policy}">`;
+    const page = head + `<script>
         addEventListener("error", e => {
           if (e.target === window || e.target.tagName === "SCRIPT") parent.postMessage("runtime", "*");
         }, true);
@@ -88,8 +91,24 @@
         for (const key of ["RTCPeerConnection", "webkitRTCPeerConnection", "mozRTCPeerConnection", "RTCDataChannel"]) {
           Object.defineProperty(window, key, { value: undefined, writable: false, configurable: false });
         }
-        document.write(${source});
-      <\/script>`;
+      <\/script>` + html;
+    // Measure inside the opaque frame. A newly opened tab can report 0x0
+    // even after its parent has laid out the iframe. Start user scripts once,
+    // after two matching frames. Reapply the policy and guards in the new DOM.
+    frame.srcdoc = head + `<script>
+      requestAnimationFrame(function start(width, height) {
+        if (!innerWidth || !innerHeight) {
+          addEventListener("resize", () => start(), { once: true });
+        } else if (width !== innerWidth || height !== innerHeight) {
+          const w = innerWidth, h = innerHeight;
+          requestAnimationFrame(() => start(w, h));
+        } else {
+          document.open();
+          document.write(${JSON.stringify(page).replace(/</g, "\\u003c")});
+          document.close();
+        }
+      });
+    <\/script>`;
     document.body.append(frame);
   }
   addEventListener("message", function receive(event) {
