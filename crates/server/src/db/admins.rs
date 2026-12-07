@@ -222,11 +222,11 @@ impl Database {
     }
 
     /// Set a new password and end every session of the account.
-    pub fn set_admin_password(&self, id: &str, password_hash: &str) -> anyhow::Result<bool> {
+    pub fn set_admin_password(&self, id: &str, version: u64, totp: bool, password_hash: &str) -> anyhow::Result<bool> {
         let conn = self.lock_conn();
         let affected = conn.execute(
-            "UPDATE admin_accounts SET password_hash = ?1, token_version = token_version + 1 WHERE id = ?2",
-            params![password_hash, id],
+            "UPDATE admin_accounts SET password_hash = ?1, token_version = token_version + 1 WHERE id = ?2 AND token_version = ?3 AND totp_enabled = ?4 AND disabled = 0",
+            params![password_hash, id, version, totp],
         )?;
         Ok(affected > 0)
     }

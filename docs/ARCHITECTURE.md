@@ -113,7 +113,7 @@ DropDrawer 将**控制面**与**数据面**解耦：
 
 ### 管理控制台 (`/admin`)
 - **启用与登录**：设置 `DROPDRAWER_ADMIN_ENABLED=true` 并通过本机命令创建管理员。账号可使用密码或已启用的 Google 登录，可配置 RFC 6238 TOTP；验证码一次性使用。会话为 12 小时 JWT，浏览器使用 `HttpOnly` 和 `SameSite=Strict` cookie。账号会话在退出、改密、停用或改角色后失效。同一 IP 的失败阈值为 15 分钟内 8 次，全站阈值为 60 次。开启 Turnstile 后，密码、Google 和通行密钥登录都需要服务端验证挑战。配置与恢复方式见[服务端环境变量](CONFIGURATION.md#登录与管理控制台)。
-- **通行密钥**：`admin/passkeys.rs` 使用 WebAuthn 可发现凭据并强制用户验证。每个凭据固定到注册时的完整来源，RP ID 为该主机名。挑战保存在进程内，三分钟有效且只消费一次。登录时校验签名、账号状态和凭据归属，更新计数后签发同样的管理会话。注册和移除需要重新验证密码及已启用的 TOTP。恢复和换域名见[通行密钥配置](CONFIGURATION.md#管理端通行密钥passkey)。
+- **通行密钥**：`admin/passkeys.rs` 使用 WebAuthn 可发现凭据并强制用户验证。每个凭据固定到注册时的完整来源，RP ID 为该主机名。挑战保存在进程内，三分钟有效且只消费一次。登录时校验签名、账号状态和凭据归属，更新计数后签发同样的管理会话。注册和移除需要重新验证密码及已启用的 TOTP，或通过管理员 Google 恢复流程完成同等登录验证。恢复授权绑定浏览器随机凭据和管理会话，5 分钟内可用于一次改密或密钥管理操作。恢复和换域名见[通行密钥配置](CONFIGURATION.md#管理端通行密钥passkey)。
 - **角色**：`super`（全部权限，含管理员账号与数据库备份）、`admin`（设置与用户治理）、`viewer`（只读：所有非 GET 请求被拒，`/api/admin/me/*` 与退出除外）。
 - **代码结构**：`src/admin/`（`auth` 认证/角色/限流、`accounts` 管理员账号/个人设置/备份、`totp`、`assets` 页面与 CSP、`dashboard` 概览/系统/版本分布/审计/维护、`settings` 运行时设置、`users` 用户及其设备/存储/条目、`invites`、`shares`），页面在 `src/admin/ui/`（`index.html` + `admin.css` + `admin.js`，编译进二进制）。页面使用 DOM API 和禁止内联脚本的 CSP。启用 Turnstile 时，CSP 额外允许 Cloudflare 的脚本和验证 iframe。
 - **运行时设置**：保存在 SQLite `system_settings`，首次保存后覆盖对应环境变量的默认值，热生效并通过 WebSocket `config_changed` 通知在线客户端。除注册/登录/SMTP 外还包括 `features`（Google 自动建号、邮箱找回密码、云端中转上传、创建外链、外链访问）、`share_policy`（强制提取码、最长有效期、最大下载次数）、`storage_policy`（停用的存储类型、拦截内网地址）、`limits`（设备数、条目数、条目默认/最长保留时长）、`announcement`（全站公告）与 `client_policy.min_version`（最低客户端版本）。所有开关默认开启、限额默认不限，与引入前的行为一致。

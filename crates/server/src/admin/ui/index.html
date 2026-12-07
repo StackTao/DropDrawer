@@ -105,6 +105,11 @@
         <p class="auth-hint">已开启两步验证，请输入身份验证器中的 6 位动态验证码</p>
         <input id="loginTotp" class="input mono totp-input" type="text" inputmode="numeric" pattern="[0-9 ]*" maxlength="7" placeholder="000000" autocomplete="one-time-code" aria-label="两步验证码" />
       </div>
+      <div id="recoveryHelp" class="auth-fields" tabindex="-1" hidden>
+        <strong>设置或找回密码</strong>
+        <p id="recoveryGoogle" class="auth-hint" hidden>使用管理员对应的 Google 账号验证身份。已开启两步验证时，还需输入动态验证码。</p>
+        <p class="auth-hint">无法使用 Google？请联系其他超级管理员重置密码，或请服务器维护者使用 admin-account 命令恢复。两种方式都会移除已有通行密钥，保留两步验证。</p>
+      </div>
       <div id="loginChallenge" class="auth-challenge" hidden></div>
       <div id="loginError" class="auth-error" role="alert"></div>
       <div class="auth-actions">
@@ -123,6 +128,7 @@
           </svg>
           <span>使用 Google 登录</span>
         </button>
+        <button id="loginForgot" class="btn ghost block" type="button">忘记密码？</button>
         <button id="loginBack" class="btn ghost block" type="button" hidden>返回账号密码登录</button>
       </div>
     </form>

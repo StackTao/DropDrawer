@@ -138,7 +138,7 @@ mod tests {
                 .unwrap()
         );
         assert!(!db.remove_admin_passkey("first", 1, false, "first").unwrap());
-        db.set_admin_password("first", "changed").unwrap();
+        db.set_admin_password("first", 0, false, "changed").unwrap();
         assert_eq!(db.admin_passkeys("first").unwrap().len(), 1);
         db.reset_admin_password("first", "recovered").unwrap();
         assert!(db.admin_passkeys("first").unwrap().is_empty());

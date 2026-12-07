@@ -124,10 +124,30 @@ fn current(state: &AppState, admin: &AdminSession) -> ApiResult<AdminAccount> {
 
 #[derive(Deserialize)]
 pub(super) struct Proof {
+    #[serde(default)]
+    use_recovery: bool,
+    #[serde(default)]
     password: String,
     #[serde(default)]
     code: String,
 }
+
+impl Proof {
+    async fn verify(
+        self,
+        state: &AppState,
+        headers: &HeaderMap,
+        admin: &AdminSession,
+        account: &AdminAccount,
+    ) -> ApiResult<()> {
+        if self.use_recovery {
+            super::google::consume_recovery(state, headers, admin, account).await
+        } else {
+            accounts::recheck(state, account, self.password, &self.code).await
+        }
+    }
+}
+
 #[derive(Deserialize)]
 pub(super) struct Register {
     label: String,
@@ -170,7 +190,7 @@ pub(super) async fn register_start(
             .into(),
         ));
     }
-    accounts::recheck(&state, &account, req.proof.password, &req.proof.code).await?;
+    req.proof.verify(&state, &headers, &admin, &account).await?;
     let exclude = keys
         .into_iter()
         .filter(|k| k.origin == origin)
@@ -249,7 +269,7 @@ pub(super) async fn remove(
 ) -> ApiResult<Response> {
     let (origin, _) = site(&state, &headers)?;
     let mut account = current(&state, &admin)?;
-    accounts::recheck(&state, &account, req.proof.password, &req.proof.code).await?;
+    req.proof.verify(&state, &headers, &admin, &account).await?;
     if !state
         .db
         .remove_admin_passkey(&account.id, admin.version, account.totp_enabled, &req.id)

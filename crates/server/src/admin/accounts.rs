@@ -210,6 +210,9 @@ fn own_account(state: &AppState, session: &AdminSession) -> ApiResult<AdminAccou
 
 #[derive(Debug, Deserialize)]
 pub(super) struct ChangeOwnPasswordRequest {
+    #[serde(default)]
+    use_recovery: bool,
+    #[serde(default)]
     current_password: String,
     new_password: String,
 }
@@ -219,26 +222,33 @@ pub(super) async fn change_own_password(
     admin: AdminSession,
     State(state): State<Arc<AppState>>,
     super::ProxyHttps(https): super::ProxyHttps,
+    headers: axum::http::HeaderMap,
     Json(req): Json<ChangeOwnPasswordRequest>,
 ) -> ApiResult<Response> {
     let account = own_account(&state, &admin)?;
     validate_admin_password(&req.new_password)?;
     check_reauth_limit(&state, &account)?;
-    let (current, hash) = (req.current_password, account.password_hash.clone());
-    let ok = tokio::task::spawn_blocking(move || verify_password(&current, &hash))
-        .await
-        .unwrap_or(false);
-    if !ok {
-        state.failed_admin_logins.record_failure(&reauth_key(&account));
-        return Err(bad_request(t!("当前密码不正确", "The current password is incorrect")));
+    if req.use_recovery {
+        super::google::consume_recovery(&state, &headers, &admin, &account).await?;
+    } else {
+        let (current, hash) = (req.current_password, account.password_hash.clone());
+        let ok = tokio::task::spawn_blocking(move || verify_password(&current, &hash))
+            .await
+            .unwrap_or(false);
+        if !ok {
+            state.failed_admin_logins.record_failure(&reauth_key(&account));
+            return Err(bad_request(t!("当前密码不正确", "The current password is incorrect")));
+        }
     }
     let new_hash = hash_blocking(req.new_password).await?;
-    state
-        .db
-        .set_admin_password(&account.id, &new_hash)
-        .map_err(internal_err)?;
-    audit(&state, &admin, "admin.change_password", None, None);
-    let refreshed = require_account(&state, &account.id)?;
+    if !state.db.set_admin_password(&account.id, admin.version, account.totp_enabled, &new_hash)
+        .map_err(internal_err)? {
+        return Err(bad_request(t!("账号状态已改变，请重新登录", "Account changed. Sign in again")));
+    }
+    let method = req.use_recovery.then_some("google");
+    audit(&state, &admin, "admin.change_password", None, method);
+    let mut refreshed = account;
+    refreshed.token_version += 1;
     let token = account_token(&state, &refreshed)?;
     Ok((
         StatusCode::OK,

@@ -7,6 +7,7 @@ use axum::{
     response::{IntoResponse, Redirect, Response},
 };
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::{ApiError, ApiResult, ClientIp, auth, internal_err, turnstile};
@@ -24,6 +25,93 @@ pub(crate) struct AdminAttempt {
     browser_secret: String,
     proof: Option<Proof>,
     account: Option<(String, u64)>,
+    recovery: Recovery,
+}
+
+enum Recovery {
+    Off,
+    Requested,
+    Verified { fingerprint: [u8; 32], totp: bool },
+}
+
+// Only after all login factors succeed. Rotate the browser secret and retire
+// the login challenge. The remaining proof authorizes one credential change.
+fn complete_flow(
+    attempts: &mut std::collections::HashMap<Uuid, AdminAttempt>,
+    id: Uuid,
+    provider: &GoogleLogin,
+    token: &str,
+    totp: bool,
+) -> String {
+    let Some(mut attempt) = attempts.remove(&id) else {
+        return flow_cookie("", 0, provider);
+    };
+    if !matches!(attempt.recovery, Recovery::Requested) {
+        return flow_cookie("", 0, provider);
+    }
+    attempt.started = Instant::now();
+    attempt.browser_secret = google_login::random_secret();
+    attempt.account = None;
+    attempt.proof = None;
+    attempt.recovery = Recovery::Verified {
+        fingerprint: Sha256::digest(token.as_bytes()).into(),
+        totp,
+    };
+    let cookie = flow_cookie(
+        &format!("{id}.{}", attempt.browser_secret),
+        LIFETIME.as_secs(),
+        provider,
+    );
+    attempts.insert(id, attempt);
+    cookie
+}
+
+pub(super) async fn verified(
+    state: &AppState,
+    headers: &HeaderMap,
+    session: &auth::AdminSession,
+    totp_enabled: bool,
+    consume: bool,
+) -> bool {
+    let Ok(provider) = enabled_provider(state) else {
+        return false;
+    };
+    let Some((id, secret)) = browser_flow(headers, &provider) else {
+        return false;
+    };
+    let mut attempts = provider.admin_attempts.lock().await;
+    let valid = attempts.get(&id).is_some_and(|a| {
+        a.started.elapsed() < LIFETIME
+            && a.browser_secret == secret
+            && matches!(a.recovery, Recovery::Verified { fingerprint, totp }
+                if fingerprint == session.fingerprint && totp == totp_enabled)
+    });
+    if valid && consume {
+        attempts.remove(&id);
+    }
+    valid
+}
+
+pub(super) async fn consume_recovery(
+    state: &AppState,
+    headers: &HeaderMap,
+    session: &auth::AdminSession,
+    account: &AdminAccount,
+) -> ApiResult<()> {
+    if account.token_version != session.version
+        || account.disabled
+        || !verified(state, headers, session, account.totp_enabled, true).await
+    {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            t!(
+                "请重新通过 Google 验证身份",
+                "Verify your identity with Google again"
+            )
+            .into(),
+        ));
+    }
+    Ok(())
 }
 
 fn disabled() -> ApiError {
@@ -75,6 +163,8 @@ fn browser_flow<'a>(headers: &'a HeaderMap, provider: &GoogleLogin) -> Option<(U
 #[derive(Deserialize)]
 pub(super) struct StartRequest {
     turnstile_token: Option<String>,
+    #[serde(default)]
+    recovery: bool,
 }
 
 pub(super) async fn start(
@@ -114,6 +204,11 @@ pub(super) async fn start(
         AdminAttempt {
             started: Instant::now(),
             browser_secret,
+            recovery: if body.recovery {
+                Recovery::Requested
+            } else {
+                Recovery::Off
+            },
             proof: Some(proof),
             account: None,
         },
@@ -225,7 +320,6 @@ pub(crate) async fn callback(
         attempt.account = Some((account.id, account.token_version));
         return Some(redirect("/admin?google=totp"));
     }
-    attempts.remove(&flow_id);
     let Ok(token) = auth::complete_login(state, &account, ip, Some("google")) else {
         return Some(failure());
     };
@@ -235,7 +329,7 @@ pub(crate) async fn callback(
     if let Ok(cookie) = cookie.parse() {
         response.headers_mut().append(header::SET_COOKIE, cookie);
     }
-    if let Ok(cookie) = flow_cookie("", 0, provider).parse() {
+    if let Ok(cookie) = complete_flow(&mut attempts, flow_id, provider, &token, false).parse() {
         response.headers_mut().append(header::SET_COOKIE, cookie);
     }
     Some(response)
@@ -268,10 +362,11 @@ pub(super) async fn finish_totp(
         .filter(|a| !a.disabled && a.totp_enabled && a.token_version == *version)
         .ok_or_else(expired)?;
     auth::verify_totp(&state, &account, &ip, &body.code)?;
-    attempts.remove(&flow_id);
     let token = auth::complete_login(&state, &account, &ip, Some("google,totp"))?;
-    let mut response = auth::session_response(flow_cookie_name(&provider) == SECURE_FLOW_COOKIE, token);
-    if let Ok(cookie) = flow_cookie("", 0, &provider).parse() {
+    let cookie = complete_flow(&mut attempts, flow_id, &provider, &token, true);
+    let mut response =
+        auth::session_response(flow_cookie_name(&provider) == SECURE_FLOW_COOKIE, token);
+    if let Ok(cookie) = cookie.parse() {
         response.headers_mut().append(header::SET_COOKIE, cookie);
     }
     Ok(response)
@@ -385,12 +480,13 @@ mod tests {
             id,
             AdminAttempt {
                 started: Instant::now(),
+                recovery: Recovery::Requested,
                 browser_secret: "same-browser".into(),
                 proof: None,
                 account: Some(("admin-id".into(), 0)),
             },
         );
-        let app = crate::routes::build_router(state);
+        let app = crate::routes::build_router(state.clone());
         let send_code = |code: &str| {
             Request::post("/api/admin/google/totp")
                 .header(
@@ -414,7 +510,125 @@ mod tests {
                 .iter()
                 .any(|value| value.to_str().unwrap().starts_with("dd_admin_session="))
         );
-        let replay = app.oneshot(send_code(&code)).await.unwrap();
+        let replay = app.clone().oneshot(send_code(&code)).await.unwrap();
         assert_eq!(replay.status(), StatusCode::BAD_REQUEST);
+
+        let cookies = right
+            .headers()
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .map(|v| v.to_str().unwrap().split(';').next().unwrap())
+            .collect::<Vec<_>>()
+            .join("; ");
+        let reset = |cookie: &str| {
+            Request::post("/api/admin/me/password")
+                .header(header::COOKIE, cookie)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    r#"{"use_recovery":true,"new_password":"replacement-password"}"#,
+                ))
+                .unwrap()
+        };
+        let session = cookies
+            .split(';')
+            .find(|c| c.trim().starts_with("dd_admin_session="))
+            .unwrap()
+            .trim();
+        assert_eq!(
+            app.clone().oneshot(reset(session)).await.unwrap().status(),
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            app.clone().oneshot(reset(&cookies)).await.unwrap().status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            app.oneshot(reset(&cookies)).await.unwrap().status(),
+            StatusCode::UNAUTHORIZED
+        );
+        let account = state.db.get_admin_account("admin-id").unwrap().unwrap();
+        assert!(account.totp_enabled);
+        assert!(crate::auth::verify_password(
+            "replacement-password",
+            &account.password_hash
+        ));
+    }
+
+    #[tokio::test]
+    async fn recovery_is_session_bound_expires_and_only_starts_one_passkey_ceremony() {
+        let state = state();
+        let provider = enabled_provider(&state).unwrap();
+        let owner = Uuid::new_v4().to_string();
+        state
+            .db
+            .create_admin_account(&owner, "other@gmail.com", "unused", AdminRole::Super)
+            .unwrap();
+        let token = |id: &str| {
+            auth::account_token(&state, &state.db.get_admin_account(id).unwrap().unwrap()).unwrap()
+        };
+        let own = token(&owner);
+        let app = crate::routes::build_router(state.clone());
+        let id = Uuid::new_v4();
+        let start = |session: &str, flow: &str| {
+            Request::post("/api/admin/me/passkeys/start")
+                .header(
+                    header::COOKIE,
+                    format!("dd_admin_session={session}; {flow}"),
+                )
+                .header(header::HOST, "drop.example.test")
+                .header(header::ORIGIN, "https://drop.example.test")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(r#"{"use_recovery":true,"label":"phone"}"#))
+                .unwrap()
+        };
+        for (recovery, expired, allowed) in [
+            (Recovery::Off, false, false),
+            (Recovery::Requested, true, false),
+            (Recovery::Requested, false, true),
+        ] {
+            let flow = {
+                let mut attempts = provider.admin_attempts.lock().await;
+                attempts.insert(
+                    id,
+                    AdminAttempt {
+                        started: Instant::now(),
+                        browser_secret: "old".into(),
+                        proof: None,
+                        account: None,
+                        recovery,
+                    },
+                );
+                let cookie = complete_flow(&mut attempts, id, &provider, &own, false);
+                if expired {
+                    attempts.get_mut(&id).unwrap().started -= LIFETIME;
+                }
+                cookie.split(';').next().unwrap().to_owned()
+            };
+            assert_eq!(
+                app.clone()
+                    .oneshot(start(&token("admin-id"), &flow))
+                    .await
+                    .unwrap()
+                    .status(),
+                StatusCode::BAD_REQUEST
+            );
+            let result = app.clone().oneshot(start(&own, &flow)).await.unwrap();
+            assert_eq!(
+                result.status(),
+                if allowed {
+                    StatusCode::OK
+                } else {
+                    StatusCode::BAD_REQUEST
+                }
+            );
+            assert_eq!(
+                app.clone()
+                    .oneshot(start(&own, &flow))
+                    .await
+                    .unwrap()
+                    .status(),
+                StatusCode::BAD_REQUEST
+            );
+        }
     }
 }

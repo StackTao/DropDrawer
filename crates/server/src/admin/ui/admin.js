@@ -1778,26 +1778,27 @@
     const action = key ? t("移除通行密钥") : t("添加通行密钥");
     const label = h("input", { class: "input", maxlength: 64, placeholder: t("例如，个人手机"), "aria-label": t("密钥名称") });
     const password = h("input", { class: "input", type: "password", autocomplete: "current-password", "aria-label": t("当前密码") });
-    const code = S.session.totp_enabled ? h("input", { class: "input mono", inputmode: "numeric", autocomplete: "one-time-code", maxlength: 7, "aria-label": t("当前验证码") }) : null;
+    const recovery = S.session.recovery_verified;
+    const code = !recovery && S.session.totp_enabled ? h("input", { class: "input mono", inputmode: "numeric", autocomplete: "one-time-code", maxlength: 7, "aria-label": t("当前验证码") }) : null;
     const ok = await dialog({ title: action, body: [
       h("p", { text: key ? t("移除「{name}」后，其他管理会话将退出。设备中保存的密钥可在密码管理器中删除。", { name: key.label })
-        : t("请先验证管理员身份，再按系统提示保存通行密钥。") }),
+        : recovery ? t("按系统提示保存通行密钥。") : t("请先验证管理员身份，再按系统提示保存通行密钥。") }),
       code ? h("p", { text: t("如果刚用过验证码，请等待下一组验证码。") }) : null,
       h("div", { class: "fields" }, key ? null : field(t("密钥名称"), label),
-        field(t("当前密码"), password), code ? field(t("当前验证码"), code) : null),
+        recovery ? null : field(t("当前密码"), password), code ? field(t("当前验证码"), code) : null),
     ], actions: [{ label: t("取消"), value: false, kind: "ghost" }, { label: action, value: true, kind: key ? "danger" : "primary" }] });
     if (!ok) return;
-    const proof = { password: password.value, code: code?.value.trim() || "" };
+    const proof = recovery ? { use_recovery: true } : { password: password.value, code: code?.value.trim() || "" };
     password.value = "";
-    if ((!key && !label.value.trim()) || !proof.password || (code && !proof.code)) {
+    if ((!key && !label.value.trim()) || (!recovery && !proof.password) || (code && !proof.code)) {
       toast(t("请填写所有验证信息"), "err");
       return;
     }
     await run(button, async () => {
       if (key) await api("/api/admin/me/passkeys/remove", { method: "POST", body: { ...proof, id: key.id } });
       else await usePasskey(true, { ...proof, label: label.value.trim() });
-      await loadSession();
     }, key ? t("已移除通行密钥") : t("已添加通行密钥，下次可直接使用它登录"));
+    await run(null, loadSession);
   }
 
   function passkeySection(keys) {
@@ -1818,13 +1819,17 @@
     const current = h("input", { class: "input", type: "password", autocomplete: "current-password", id: "me-cur" });
     const next = h("input", { class: "input", type: "password", autocomplete: "new-password", id: "me-new", placeholder: t("至少 10 位") });
     const confirmNext = h("input", { class: "input", type: "password", autocomplete: "new-password", id: "me-new2" });
-    const changePwd = btn(t("修改密码"), {
+    const recovery = sess.recovery_verified;
+    const passwordTitle = recovery ? t("设置新密码") : t("修改密码");
+    const changePwd = btn(passwordTitle, {
       kind: "primary",
       onclick: async (e) => {
+        if (Array.from(next.value).length < 10) { toast(t("至少 10 位"), "err"); next.focus(); return; }
         if (next.value !== confirmNext.value) { toast(t("两次输入的新密码不一致"), "err"); confirmNext.focus(); return; }
-        if ((await run(e.currentTarget, () => api("/api/admin/me/password", { method: "POST", body: { current_password: current.value, new_password: next.value } }), t("密码已修改，其他设备上的会话已退出"))) !== undefined) {
+        if ((await run(e.currentTarget, () => api("/api/admin/me/password", { method: "POST", body: { use_recovery: !!recovery, current_password: current.value, new_password: next.value } }), t("密码已修改，其他设备上的会话已退出"))) !== undefined) {
           current.value = ""; next.value = ""; confirmNext.value = "";
         }
+        if (recovery) await run(null, loadSession);
       },
     });
 
@@ -1879,11 +1884,16 @@
       h("div", { class: "card" }, h("div", { class: "user-cell" },
         h("div", { class: "avatar lg", text: initials(sess.actor) }),
         h("div", null, h("h2", { text: sess.actor }), h("div", { class: "pills" }, pill(ROLE_LABELS[sess.role] || sess.role, "accent", false))))),
+      h("div", { class: "group" }, row({
+        title: recovery ? t("身份已验证") : t("没有设置过密码或忘记密码？"),
+        desc: recovery ? t("请在验证后 5 分钟内设置密码、添加或移除一个通行密钥。验证仅限一次，开始添加即生效。") : t("验证身份后，可以设置新密码或直接管理通行密钥。"),
+        control: btn(recovery ? t("重新验证") : t("验证身份"), { size: "sm", onclick: () => location.assign("/admin?recover=1") }),
+      })),
       passkeySection(sess.passkeys || []),
       sectionTitle(t("两步验证")), totpSection,
-      sectionTitle(t("修改密码"), t("修改后其他设备上的管理端会话会退出")),
+      sectionTitle(passwordTitle, t("修改后其他设备上的管理端会话会退出")),
       h("div", { class: "card" },
-        h("div", { class: "fields" }, field(t("当前密码"), current), field(t("新密码"), next), field(t("确认新密码"), confirmNext)),
+        h("div", { class: "fields" }, recovery ? null : field(t("当前密码"), current), field(t("新密码"), next), field(t("确认新密码"), confirmNext)),
         h("div", { class: "form-foot" }, changePwd)));
   }
 
@@ -1934,6 +1944,7 @@
 
   async function showApp() {
     await loadSession();
+    if (S.session.recovery_verified) history.replaceState(null, "", "/admin#/me");
     $("loginView").hidden = true;
     $("appView").hidden = false;
     booted = false;
@@ -1949,11 +1960,17 @@
   let challengeToken = null;
 
   function syncLoginOptions() {
-    const showGoogle = loginMode === "account" && Boolean(loginOptions?.google_enabled);
+    const recovery = loginMode === "recover";
+    const showGoogle = (recovery || loginMode === "account") && Boolean(loginOptions?.google_enabled);
+    $("recoveryHelp").hidden = !recovery;
+    $("recoveryGoogle").hidden = !showGoogle;
+    $("loginForgot").hidden = loginMode !== "account";
+    $("loginSubmit").hidden = recovery;
+    $("loginGoogle").querySelector("span").textContent = recovery ? t("通过 Google 验证身份") : t("使用 Google 登录");
     $("loginGoogle").hidden = !showGoogle;
     $("loginPasskey").hidden = loginMode !== "account" || !passkeysSupported;
-    $("loginDivider").hidden = !showGoogle && $("loginPasskey").hidden;
-    $("loginChallenge").hidden = loginMode === "google-totp" || !loginOptions?.turnstile_site_key;
+    $("loginDivider").hidden = recovery || (!showGoogle && $("loginPasskey").hidden);
+    $("loginChallenge").hidden = (recovery && !showGoogle) || loginMode === "google-totp" || !loginOptions?.turnstile_site_key;
   }
 
   function renderTurnstileWidget() {
@@ -1982,13 +1999,13 @@
 
   function setLoginStep(step) {
     loginMode = step;
-    const needsCode = step !== "account";
-    $("accountFields").hidden = needsCode;
+    const needsCode = step === "totp" || step === "google-totp";
+    $("accountFields").hidden = step !== "account";
     $("totpFields").hidden = !needsCode;
-    $("loginBack").hidden = !needsCode;
+    $("loginBack").hidden = step === "account";
     $("loginSubmit").textContent = needsCode ? t("验证并登录") : t("登录");
     syncLoginOptions();
-    const focus = needsCode ? "loginTotp" : ($("loginUser").value ? "loginPassword" : "loginUser");
+    const focus = step === "recover" ? "recoveryHelp" : needsCode ? "loginTotp" : ($("loginUser").value ? "loginPassword" : "loginUser");
     setTimeout(() => $(focus).focus(), 30);
   }
 
@@ -2021,6 +2038,13 @@
     }).catch(() => { $("loginError").textContent = t("无法加载登录配置，请刷新后重试"); });
   }
 
+  $("loginForgot").addEventListener("click", () => {
+    $("loginError").textContent = "";
+    $("loginPassword").value = "";
+    setLoginStep("recover");
+    refreshChallenge();
+  });
+
   $("loginBack").addEventListener("click", () => {
     $("loginError").textContent = "";
     $("loginTotp").value = "";
@@ -2050,7 +2074,7 @@
     button.disabled = true;
     $("loginError").textContent = "";
     try {
-      const result = await api("/api/admin/google/start", { method: "POST", body: { turnstile_token: challengeToken } });
+      const result = await api("/api/admin/google/start", { method: "POST", body: { recovery: loginMode === "recover", turnstile_token: challengeToken } });
       location.assign(result.authorization_url);
     } catch (err) {
       $("loginError").textContent = err.message || t("无法开始 Google 登录");
@@ -2062,6 +2086,7 @@
 
   $("loginForm").addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (loginMode === "recover") return;
     const button = $("loginSubmit");
     const code = $("loginTotp").value.replace(/\s+/g, "");
     const googleTotp = loginMode === "google-totp";
@@ -2104,7 +2129,17 @@
 
   (async function boot() {
     const googleResult = new URLSearchParams(location.search).get("google");
+    if (new URLSearchParams(location.search).get("recover") === "1") {
+      history.replaceState(null, "", "/admin");
+      showLogin();
+      setLoginStep("recover");
+      return;
+    }
     if (googleResult) history.replaceState(null, "", "/admin");
+    if (googleResult === "failed") {
+      showLogin(t("Google 登录失败。请确认 Google 邮箱与现有管理员账号一致，或使用密码登录。"));
+      return;
+    }
     if (googleResult === "totp") {
       showLogin();
       setLoginStep("google-totp");
@@ -2113,7 +2148,7 @@
     try {
       await api("/api/admin/session");
     } catch {
-      showLogin(googleResult === "failed" ? t("Google 登录失败。请确认 Google 邮箱与现有管理员账号一致，或使用密码登录。") : "");
+      showLogin();
       return;
     }
     await showApp();

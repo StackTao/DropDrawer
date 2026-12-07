@@ -6,6 +6,7 @@ use axum::{
     http::{Method, StatusCode, header, request::Parts},
     response::{IntoResponse, Response},
 };
+use sha2::{Digest, Sha256};
 use serde::{Deserialize, Serialize};
 
 use super::{ApiError, ApiResult, ClientIp, internal_err, totp};
@@ -20,6 +21,7 @@ const GLOBAL_LIMIT_KEY: &str = "__all__";
 /// An authenticated admin request.
 pub struct AdminSession {
     pub ip: String,
+    pub(super) fingerprint: [u8; 32],
     pub expires_at: usize,
     pub(super) version: u64,
     /// Name written to the audit log.
@@ -102,12 +104,14 @@ impl FromRequestParts<Arc<AppState>> for AdminSession {
         {
             return Err((StatusCode::FORBIDDEN, t!("只读管理员不能修改数据", "Read-only administrators can't change data").to_string()));
         }
+        let fingerprint = Sha256::digest(token.as_bytes()).into();
         let ClientIp(ip) = match ClientIp::from_request_parts(parts, state).await {
             Ok(ip) => ip,
             Err(never) => match never {},
         };
         Ok(AdminSession {
             ip,
+            fingerprint,
             expires_at: claims.exp,
             version: claims.ver,
             actor,
@@ -327,12 +331,14 @@ pub(super) struct SessionInfo {
     actor: String,
     role: AdminRole,
     totp_enabled: bool,
+    recovery_verified: bool,
     passkeys: Vec<crate::db::admin_passkeys::Summary>,
 }
 
 pub(super) async fn session(
     State(state): State<Arc<AppState>>,
     session: AdminSession,
+    headers: axum::http::HeaderMap,
 ) -> ApiResult<Response> {
     let totp_enabled = state
         .db
@@ -341,6 +347,7 @@ pub(super) async fn session(
         .is_some_and(|a| a.totp_enabled);
     let info = SessionInfo {
         ok: true,
+        recovery_verified: super::google::verified(&state, &headers, &session, totp_enabled, false).await,
         expires_at: session.expires_at,
         passkeys: state.db.admin_passkeys(&session.account_id).map_err(internal_err)?,
         actor: session.actor,

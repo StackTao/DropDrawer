@@ -34,8 +34,24 @@ try {
   assert.equal(first.ok() || (await signIn()).ok(), true);
   assert.equal((await post("me/passkeys/start", { label: "test", password, code: "" })).status(), 400);
 
-  await page.goto(origin + "/admin#/me");
+  // Even a forged UI flag must not authorize registration on the server.
   const dialog = page.getByRole("dialog");
+  await page.route("**/api/admin/session", async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), recovery_verified: true } });
+  });
+  await page.goto(origin + "/admin");
+  await page.getByText("身份已验证", { exact: true }).waitFor();
+  assert.equal(await page.locator("#me-cur").count(), 0);
+  await page.getByRole("button", { name: "添加", exact: true }).click();
+  await dialog.getByLabel("密钥名称").fill("Unverified");
+  assert.equal(await dialog.getByLabel("当前密码").count(), 0);
+  assert.equal(await dialog.getByLabel("当前验证码").count(), 0);
+  await page.unroute("**/api/admin/session");
+  const denied = page.waitForResponse(r => r.url().endsWith("/me/passkeys/start"));
+  await dialog.getByRole("button", { name: "添加通行密钥" }).click();
+  assert.equal((await denied).status(), 400);
+  await page.locator("#me-cur").waitFor();
   await page.getByRole("button", { name: "添加", exact: true }).click();
   await dialog.getByLabel("密钥名称").fill("Test device");
   await dialog.getByLabel("当前密码").fill(password);
@@ -106,6 +122,14 @@ try {
   const page = await safari.newPage({ locale: "en-US", viewport: { width: 375, height: 740 } });
   await page.goto(origin + "/admin");
   await page.locator("#loginSubmit").waitFor({ timeout: 8000 });
+  await page.getByRole("button", { name: "Forgot password?" }).click();
+  await page.getByText("Set or reset your password", { exact: true }).waitFor();
+  assert.equal(await page.locator("#loginSubmit").isHidden(), true);
+  assert.equal(await page.locator("#loginGoogle").isHidden(), true);
+  assert.match(await page.locator("#recoveryHelp").innerText(), /admin-account/);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.locator("#loginBack").click();
+  await page.locator("#loginPassword").waitFor();
   const supported = await page.evaluate(() => !!window.PublicKeyCredential && !!navigator.credentials);
   const button = page.getByRole("button", { name: "Sign in with a passkey" });
   if (supported) await button.waitFor({ timeout: 8000 });
