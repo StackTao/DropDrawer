@@ -68,6 +68,7 @@ class DrawerWindow {
   Mode mode_ = Mode::kExpanded;
   bool background_;
   bool edge_ = false;
+  bool login_visible_ = false;
   bool pinned_ = false;
   bool guide_from_ole_drag_ = false;
   // Set while the window has changed mode but Flutter has not drawn it yet;

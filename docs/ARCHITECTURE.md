@@ -140,7 +140,7 @@ Dart 侧通过 [drawer_window_service.dart](../app/lib/services/drawer_window_se
 
 ### 4.1 macOS (`app/macos/Runner/`)
 - **窗口管理 (`MainFlutterWindow.swift`)**：无标题栏毛玻璃贴边悬浮窗，支持 `collapsed` / `drag_pill` / `expanded` 三态（切换时先隐藏，等 Dart 回传 `drawerFrameReady` 再以等比缩放 + 临界阻尼弹簧显示，Windows 同理），折叠手柄与展开态顶部拖条均可拖拽调整垂直位置及跨屏左右停靠（持久化到 `UserDefaults`）。
-- **菜单与状态栏 (`AppDelegate.swift`)**：原生 `NSMenu`（含 SF Symbols），状态栏左键菜单常驻，支持可选 Dock 图标与 `⌘Q` 退出。
+- **菜单与状态栏 (`AppDelegate.swift`)**：原生 `NSMenu`（含 SF Symbols），状态栏左键菜单常驻，支持 `⌘Q` 退出。登录和常规窗口始终显示 Dock 图标，关闭窗口后可从 Dock 重新打开。切回边缘抽屉时按用户偏好显示或隐藏图标。Windows 登录和常规窗口保留任务栏入口，有托盘时关闭会最小化。边缘抽屉按任务栏偏好显示，托盘不可用时保留任务栏入口。
 - **全局快捷键**：基于 `CGEvent.tapCreate`（辅助功能）+ `NSEvent.addGlobalMonitorForEvents`（输入监控）+ 本地监听，支持实时录制与权限状态检测。
 - **文件与媒体**：原生 `ImageIO` 缩略图生成、剪贴板读写（文件/截图/文本）、`/usr/bin/ditto` 文件夹无损 ZIP 打包。
 - **签名与打包**：`scripts/build_macos_release.sh` 固定 `arm64` Release，预编译 `super_native_extensions`（`LTO=false`、`panic=unwind`），嵌入 `libdropdrawer_p2p.dylib` 并使用 Apple Development 证书签名（保证重新打包后 macOS 辅助功能 TCC 权限不失效）。

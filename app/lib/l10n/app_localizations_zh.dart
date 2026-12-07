@@ -65,6 +65,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String get cloudChecksumMismatch => '下载文件校验失败';
 
   @override
+  String get copyDeviceCode => '复制确认码';
+
+  @override
+  String get copyDeviceCodeFailed => '复制失败，请选中数字手动复制';
+
+  @override
+  String get deviceCodePrompt => '在浏览器中输入以下确认码，授权这台设备。';
+
+  @override
+  String get showLoginWindow => '打开登录窗口';
+
+  @override
   String oauthDeviceCode(String code) {
     return '请在浏览器中输入 $code，授权这台设备。';
   }
@@ -1096,13 +1108,19 @@ class AppLocalizationsZh extends AppLocalizations {
   String get showTheDrawerInTheTaskbar => '在任务栏显示抽屉';
 
   @override
-  String get showIconInTheDock => '在程序坞 (Dock) 显示图标';
+  String get showTaskbarInEdgeMode => '边缘抽屉也显示任务栏图标';
+
+  @override
+  String get taskbarInEdgeModeHint => '登录和常规窗口始终显示图标，关闭窗口时最小化。切回边缘抽屉后按此设置显示。';
+
+  @override
+  String get showDockInEdgeMode => '边缘抽屉也显示 Dock 图标';
 
   @override
   String get whenOffOpenTheDrawerFrom => '关闭时可通过系统托盘打开抽屉';
 
   @override
-  String get whenOffDropdrawerStaysInThe => '关闭时仅常驻顶部菜单栏，开启后同时在 Dock 显示';
+  String get dockInEdgeModeHint => '登录和常规窗口始终显示图标。关闭后，切回边缘抽屉时隐藏图标。';
 
   @override
   String get translucentBackground => '毛玻璃背景';

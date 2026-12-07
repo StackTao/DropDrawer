@@ -71,6 +71,20 @@ class AppLocalizationsEn extends AppLocalizations {
       'Downloaded file failed its integrity check';
 
   @override
+  String get copyDeviceCode => 'Copy code';
+
+  @override
+  String get copyDeviceCodeFailed =>
+      'Copy failed. Select the digits and copy manually.';
+
+  @override
+  String get deviceCodePrompt =>
+      'Enter this code in the browser to authorize this device.';
+
+  @override
+  String get showLoginWindow => 'Show sign-in window';
+
+  @override
   String oauthDeviceCode(String code) {
     return 'Enter $code in the browser to authorize this device.';
   }
@@ -1220,15 +1234,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get showTheDrawerInTheTaskbar => 'Show the drawer in the taskbar';
 
   @override
-  String get showIconInTheDock => 'Show icon in the Dock';
+  String get showTaskbarInEdgeMode => 'Show in taskbar in edge drawer mode';
+
+  @override
+  String get taskbarInEdgeModeHint =>
+      'Sign-in and regular windows stay in the taskbar and minimize when closed. This setting applies in edge drawer mode.';
+
+  @override
+  String get showDockInEdgeMode => 'Show in Dock in edge drawer mode';
 
   @override
   String get whenOffOpenTheDrawerFrom =>
       'When off, open the drawer from the system tray';
 
   @override
-  String get whenOffDropdrawerStaysInThe =>
-      'When off, DropDrawer stays in the menu bar only. When on, it also appears in the Dock';
+  String get dockInEdgeModeHint =>
+      'Sign-in and regular windows always appear in the Dock. Turn this off to hide the icon in edge drawer mode.';
 
   @override
   String get translucentBackground => 'Translucent background';

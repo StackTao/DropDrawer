@@ -188,6 +188,15 @@ class DrawerWindowService {
     }
   }
 
+  Future<void> setLoginVisible(bool visible) async {
+    if (!Platform.isMacOS && !isWindows) return;
+    try {
+      await _channel.invokeMethod('setLoginVisible', {'visible': visible});
+    } on MissingPluginException {
+      // Widget tests and older native hosts have no login window integration.
+    }
+  }
+
   Future<void> setEdgeDrawerMode(bool enabled) async {
     edgeMode = enabled;
     expanded = true;

@@ -80,6 +80,7 @@ abstract final class AppLocale {
 
   /// Strings the macOS / Windows runners show in menus, panels and alerts.
   static Map<String, String> nativeStrings() => {
+        'showLoginWindow': l10n.showLoginWindow,
         'trayToggle': l10n.nativeTrayToggle,
         'trayRegularWindow': l10n.nativeRegularWindow,
         'trayEdgeDrawer': l10n.nativeEdgeDrawer,

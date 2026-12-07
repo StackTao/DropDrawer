@@ -1122,10 +1122,12 @@ class _PreferencesViewState extends State<PreferencesView> {
                       ),
                     const GroupDivider(),
                     _SwitchRow(
-                      title: isWindows ? l10n.showTheDrawerInTheTaskbar : l10n.showIconInTheDock,
-                      subtitle: isWindows
-                          ? l10n.whenOffOpenTheDrawerFrom
-                          : l10n.whenOffDropdrawerStaysInThe,
+                      title: c.windowService.isWindows
+                          ? l10n.showTaskbarInEdgeMode
+                          : isWindows ? l10n.showTheDrawerInTheTaskbar : l10n.showDockInEdgeMode,
+                      subtitle: c.windowService.isWindows
+                          ? l10n.taskbarInEdgeModeHint
+                          : isWindows ? l10n.whenOffOpenTheDrawerFrom : l10n.dockInEdgeModeHint,
                       value: c.windowService.showDockIcon,
                       onChanged: (v) => c.windowService.setShowDockIcon(v),
                     ),

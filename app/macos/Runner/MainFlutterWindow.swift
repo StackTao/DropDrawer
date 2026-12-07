@@ -278,6 +278,7 @@ class MainFlutterWindow: NSWindow {
     let defaults = UserDefaults.standard
     let hasSavedSession = defaults.string(forKey: "flutter.secure_session_key")?.hasPrefix("session-") == true
       || !(defaults.string(forKey: "flutter.auth_token")?.isEmpty ?? true)
+    AppDelegate.setRegularWindow(!hasSavedSession)
     if hasSavedSession {
       // Pre-place silently (alpha=0) at the docked edge and orderFrontRegardless so FlutterViewController
       // immediately boots the Dart engine without ever flashing an off-position window.
@@ -390,6 +391,9 @@ class MainFlutterWindow: NSWindow {
     ch.setMethodCallHandler { [weak self] call, result in
       guard let self = self else { return }
       switch call.method {
+      case "setLoginVisible":
+        AppDelegate.setLoginVisible((call.arguments as? [String: Any])?["visible"] as? Bool == true)
+        result(true)
       case "setEdgeDrawerMode":
         let enabled = (call.arguments as? [String: Any])?["enabled"] as? Bool ?? true
         self.applyEdgeDrawerMode(enabled: enabled)
@@ -691,8 +695,10 @@ class MainFlutterWindow: NSWindow {
   }
 
   func applyEdgeDrawerMode(enabled: Bool) {
+    let leavingEdge = isEdgeMode && !enabled
     expandedDragOffset = nil
     isEdgeMode = enabled
+    AppDelegate.setRegularWindow(!enabled)
     isAnimating = false
     openedByDrag = false
     self.contentView?.layer?.removeAllAnimations()
@@ -732,12 +738,36 @@ class MainFlutterWindow: NSWindow {
         height: 520
       )
       self.setFrame(frame, display: true, animate: false)
-      self.makeKeyAndOrderFront(nil)
+      if leavingEdge {
+        showRegularWindow()
+      } else {
+        self.makeKeyAndOrderFront(nil)
+      }
       notifyDrawerState()
     }
   }
 
+  override func close() {
+    // Keep the Flutter engine and the pending browser authorization alive.
+    if !isEdgeMode {
+      orderOut(nil)
+    } else {
+      super.close()
+    }
+  }
+
+  func showRegularWindow() {
+    NSApp.unhide(nil)
+    NSApp.activate(ignoringOtherApps: true)
+    if isMiniaturized { deminiaturize(nil) }
+    makeKeyAndOrderFront(nil)
+  }
+
   func toggleEdgeDrawer() {
+    if AppDelegate.loginVisible {
+      showRegularWindow()
+      return
+    }
     NSLog("[DropDrawer] toggleEdgeDrawer isEdgeMode=%d mode=%@ isVisible=%d", isEdgeMode ? 1 : 0, mode.rawValue, self.isVisible ? 1 : 0)
     if !isEdgeMode {
       if self.isVisible && NSApp.isActive {
@@ -745,8 +775,7 @@ class MainFlutterWindow: NSWindow {
         restorePreviousAppFocus()
       } else {
         capturePreviousAppIfNeeded()
-        NSApp.activate(ignoringOtherApps: true)
-        self.makeKeyAndOrderFront(nil)
+        showRegularWindow()
       }
       return
     }

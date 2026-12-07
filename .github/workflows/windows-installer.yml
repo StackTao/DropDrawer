@@ -110,23 +110,48 @@ jobs:
             $p = Start-Process $setup -Wait -PassThru -ArgumentList ($silent + ('/DIR="' + $installDir + '"'))
             if ($p.ExitCode -ne 0) { throw "Setup exited with $($p.ExitCode)" }
           }
-          function HideToTray($p) {
+          Add-Type -Name Window -Namespace Smoke -MemberDefinition @'
+          [System.Runtime.InteropServices.DllImport("user32.dll")]
+          public static extern bool IsIconic(IntPtr hwnd);
+          [System.Runtime.InteropServices.DllImport("user32.dll")]
+          public static extern bool ShowWindowAsync(IntPtr hwnd, int command);
+          [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint="GetWindowLongW", ExactSpelling=true)]
+          public static extern int GetStyle(IntPtr hwnd, int index);
+          '@
+          function CloseRegular($p, [bool]$allowLegacy = $false) {
             $deadline = (Get-Date).AddSeconds(30)
             do {
               Start-Sleep -Milliseconds 250
               $p.Refresh()
-            } until ($p.HasExited -or $p.MainWindowHandle -ne 0 -or (Get-Date) -ge $deadline)
-            if ($p.HasExited -or !$p.CloseMainWindow()) { throw 'Could not hide DropDrawer to tray' }
-            Start-Sleep -Milliseconds 500
-            $p.Refresh()
-            if ($p.HasExited -or $p.MainWindowHandle -ne 0) { throw 'Could not confirm tray residency' }
+            } until ($p.HasExited -or ($p.MainWindowHandle -ne [IntPtr]::Zero -and ![Smoke.Window]::IsIconic($p.MainWindowHandle)) -or (Get-Date) -ge $deadline)
+            $hwnd = $p.MainWindowHandle
+            if ($p.HasExited -or $hwnd -eq [IntPtr]::Zero -or [Smoke.Window]::IsIconic($hwnd)) { throw 'Expected a restored login window' }
+            if (!$allowLegacy -and ([Smoke.Window]::GetStyle($hwnd, -20) -band 0x80)) { throw 'Login window has WS_EX_TOOLWINDOW' }
+            if (!$p.CloseMainWindow()) { throw 'Could not close DropDrawer' }
+            do {
+              Start-Sleep -Milliseconds 200
+              $p.Refresh()
+            } until ($p.HasExited -or $p.MainWindowHandle -eq [IntPtr]::Zero -or [Smoke.Window]::IsIconic($hwnd) -or (Get-Date) -ge $deadline)
+            if ($p.HasExited) { throw 'Closing the window terminated DropDrawer' }
+            if ($allowLegacy -and $p.MainWindowHandle -eq [IntPtr]::Zero) { return }
+            if ($p.MainWindowHandle -ne $hwnd -or ![Smoke.Window]::IsIconic($hwnd)) { throw 'Expected minimized login window' }
+          }
+          function HideForInstaller($p) {
+            # Exercise upgrade/uninstall even when the running window is completely hidden.
+            if ($p.MainWindowHandle -ne [IntPtr]::Zero) {
+              [void][Smoke.Window]::ShowWindowAsync($p.MainWindowHandle, 0)
+              Start-Sleep -Milliseconds 500
+              $p.Refresh()
+            }
+            if ($p.HasExited -or $p.MainWindowHandle -ne [IntPtr]::Zero) { throw 'Expected hidden running app' }
           }
 
           $previous = 'previous-installer/DropDrawer-Windows-x64-Setup.exe'
           if (Test-Path $previous) { InstallDrawer $previous } else { InstallDrawer $env:INSTALLER_PATH }
           $app = Start-Process $appExe -WorkingDirectory $installDir -PassThru
           try {
-            HideToTray $app
+            CloseRegular $app (Test-Path $previous)
+            HideForInstaller $app
             InstallDrawer $env:INSTALLER_PATH
             if (!$app.WaitForExit(5000)) { throw 'Upgrade left the old tray process running' }
             if (!(Test-Path (Join-Path $installDir 'dropdrawer-push.exe') -PathType Leaf)) {
@@ -139,12 +164,13 @@ jobs:
               [System.Runtime.InteropServices.NativeLibrary]::Free($dll)
             }
             $app = Start-Process $appExe -WorkingDirectory $installDir -PassThru
-            HideToTray $app
+            CloseRegular $app
             $second = Start-Process $appExe -WorkingDirectory $installDir -PassThru
             if (!$second.WaitForExit(10000) -or $second.ExitCode -ne 0 -or $app.HasExited) {
               throw 'Single-instance activation failed'
             }
-            HideToTray $app
+            CloseRegular $app
+            HideForInstaller $app
             $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
             $registryPath = 'HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run'
             Set-ItemProperty $runKey -Name DropDrawer -Value ('"' + $appExe + '" --background')

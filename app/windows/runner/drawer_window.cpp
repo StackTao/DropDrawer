@@ -243,7 +243,12 @@ void DrawerWindow::HandleCall(const flutter::MethodCall<Value>& call,
                               std::unique_ptr<Result> result) {
   const auto& method = call.method_name();
   const auto* args = call.arguments() ? std::get_if<Map>(call.arguments()) : nullptr;
-  if (method == "setEdgeDrawerMode") {
+  if (method == "setLoginVisible") {
+    login_visible_ = Arg<bool>(args, "visible");
+    if (login_visible_ && background_ && !IsWindowVisible(window_)) {
+      ShowWindow(window_, SW_SHOWMINNOACTIVE);
+    }
+  } else if (method == "setEdgeDrawerMode") {
     SetEdgeMode(Arg<bool>(args, "enabled"));
   } else if (method == "expandDrawer") {
     SetMode(Mode::kExpanded, true);
@@ -285,7 +290,7 @@ void DrawerWindow::HandleCall(const flutter::MethodCall<Value>& call,
   } else if (method == "setShowDockIcon") {
     show_taskbar_ = Arg<bool>(args, "shown");
     SavePreference(L"ShowTaskbar", show_taskbar_);
-    UpdateTaskbar();
+    if (edge_) UpdateTaskbar();
     NotifyState();
   } else if (method == "setBackdrop") {
     backdrop_enabled_ = Arg<bool>(args, "enabled");
@@ -353,6 +358,10 @@ void DrawerWindow::SetEdgeMode(bool enabled) {
   expanded_drag_offset_.reset();
   const bool start_collapsed = background_ && enabled;
   if (enabled) background_ = false;
+  // Explorer samples the taskbar style when a window becomes visible.
+  const bool was_visible = IsWindowVisible(window_) != FALSE;
+  const bool was_foreground = GetForegroundWindow() == window_;
+  if (was_visible) ShowWindow(window_, SW_HIDE);
   edge_ = enabled;
   pinned_ = false;
   guide_from_ole_drag_ = false;
@@ -363,7 +372,6 @@ void DrawerWindow::SetEdgeMode(bool enabled) {
     SetWindowLongPtrW(window_, GWL_STYLE, WS_POPUP | WS_CLIPCHILDREN | visible);
     PlaceDrawer();
     SetTimer(window_, kDrawerTimer, 80, nullptr);
-    if (start_collapsed) ShowWindow(window_, SW_SHOWNOACTIVATE);
   } else {
     KillTimer(window_, kDrawerTimer);
     KillTimer(window_, kRevealTimer);
@@ -374,7 +382,7 @@ void DrawerWindow::SetEdgeMode(bool enabled) {
     SetWindowLongPtrW(window_, GWL_STYLE, (regular_style_ & ~WS_VISIBLE) | visible);
     LONG_PTR ex_style =
         regular_ex_style_ & ~(WS_EX_APPWINDOW | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
-    ex_style |= show_taskbar_ || !tray_added_ ? WS_EX_APPWINDOW : WS_EX_TOOLWINDOW;
+    ex_style |= WS_EX_APPWINDOW;
     SetWindowLongPtrW(window_, GWL_EXSTYLE, ex_style);
     SetWindowPos(window_, HWND_NOTOPMOST, regular_bounds_.left, regular_bounds_.top,
                  regular_bounds_.right - regular_bounds_.left,
@@ -382,6 +390,8 @@ void DrawerWindow::SetEdgeMode(bool enabled) {
                  SWP_NOACTIVATE | SWP_FRAMECHANGED);
   }
   ApplyBackdrop();
+  if (was_visible || start_collapsed) ShowWindow(window_, SW_SHOWNOACTIVATE);
+  if (was_foreground && !start_collapsed) Activate();
   NotifyState();
 }
 
@@ -576,12 +586,13 @@ void DrawerWindow::Activate() {
 
 void DrawerWindow::Hide() {
   if (edge_) SetMode(Mode::kCollapsed);
-  else if (tray_added_) ShowWindow(window_, SW_HIDE);
   else ShowWindow(window_, SW_MINIMIZE);
 }
 
 void DrawerWindow::Toggle() {
-  if (edge_) {
+  if (login_visible_) {
+    Activate();
+  } else if (edge_) {
     if (mode_ == Mode::kExpanded) SetMode(Mode::kCollapsed);
     else SetMode(Mode::kExpanded, true);
   } else if (GetForegroundWindow() == window_ && !IsIconic(window_)) {
@@ -641,21 +652,13 @@ void DrawerWindow::OnTimer() {
 }
 
 void DrawerWindow::UpdateTaskbar() {
+  if (!edge_) return;  // Regular windows always use the taskbar.
   const bool visible = IsWindowVisible(window_) != FALSE;
+  const bool foreground = GetForegroundWindow() == window_;
   if (visible) ShowWindow(window_, SW_HIDE);
-  if (edge_) {
-    PlaceDrawer();
-  } else {
-    LONG_PTR ex_style =
-        regular_ex_style_ & ~(WS_EX_APPWINDOW | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
-    ex_style |= show_taskbar_ || !tray_added_ ? WS_EX_APPWINDOW : WS_EX_TOOLWINDOW;
-    SetWindowLongPtrW(window_, GWL_EXSTYLE, ex_style);
-    SetWindowPos(window_, nullptr, 0, 0, 0, 0,
-                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE |
-                     SWP_FRAMECHANGED);
-  }
+  PlaceDrawer();
   if (visible) ShowWindow(window_, SW_SHOWNOACTIVATE);
-  if (visible && (!edge_ || mode_ == Mode::kExpanded)) Activate();
+  if (foreground && mode_ == Mode::kExpanded) Activate();
 }
 
 bool DrawerWindow::AddTrayIcon() {
@@ -680,13 +683,17 @@ void DrawerWindow::ShowTrayMenu() {
   if (!GetCursorPos(&cursor)) return;
   HMENU menu = CreatePopupMenu();
   if (!menu) return;
-  AppendMenuW(menu, MF_STRING, 1, Text("trayToggle", L"展开 / 收起").c_str());
-  AppendMenuW(menu, MF_STRING, 2,
-              (edge_ ? Text("trayRegularWindow", L"常规窗口")
-                     : Text("trayEdgeDrawer", L"边缘抽屉")).c_str());
-  AppendMenuW(menu, MF_STRING, 3,
-              (dock_left_ ? Text("dockRight", L"停靠右侧")
-                          : Text("dockLeft", L"停靠左侧")).c_str());
+  if (login_visible_) {
+    AppendMenuW(menu, MF_STRING, 1, Text("showLoginWindow", L"打开登录窗口").c_str());
+  } else {
+    AppendMenuW(menu, MF_STRING, 1, Text("trayToggle", L"展开 / 收起").c_str());
+    AppendMenuW(menu, MF_STRING, 2,
+                (edge_ ? Text("trayRegularWindow", L"常规窗口")
+                       : Text("trayEdgeDrawer", L"边缘抽屉")).c_str());
+    AppendMenuW(menu, MF_STRING, 3,
+                (dock_left_ ? Text("dockRight", L"停靠右侧")
+                            : Text("dockLeft", L"停靠左侧")).c_str());
+  }
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(menu, MF_STRING, 4, Text("quit", L"退出应用").c_str());
   const bool was_modal = modal_open_;
@@ -698,7 +705,8 @@ void DrawerWindow::ShowTrayMenu() {
   DestroyMenu(menu);
   switch (selected) {
     case 1:
-      if (edge_) Toggle();
+      if (login_visible_) Activate();
+      else if (edge_) Toggle();
       else if (IsWindowVisible(window_) && !IsIconic(window_)) Hide();
       else Activate();
       break;

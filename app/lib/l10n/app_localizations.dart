@@ -206,6 +206,30 @@ abstract class AppLocalizations {
   /// **'下载文件校验失败'**
   String get cloudChecksumMismatch;
 
+  /// No description provided for @copyDeviceCode.
+  ///
+  /// In zh, this message translates to:
+  /// **'复制确认码'**
+  String get copyDeviceCode;
+
+  /// No description provided for @copyDeviceCodeFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'复制失败，请选中数字手动复制'**
+  String get copyDeviceCodeFailed;
+
+  /// No description provided for @deviceCodePrompt.
+  ///
+  /// In zh, this message translates to:
+  /// **'在浏览器中输入以下确认码，授权这台设备。'**
+  String get deviceCodePrompt;
+
+  /// No description provided for @showLoginWindow.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开登录窗口'**
+  String get showLoginWindow;
+
   /// No description provided for @oauthDeviceCode.
   ///
   /// In zh, this message translates to:
@@ -2015,11 +2039,23 @@ abstract class AppLocalizations {
   /// **'在任务栏显示抽屉'**
   String get showTheDrawerInTheTaskbar;
 
-  /// No description provided for @showIconInTheDock.
+  /// No description provided for @showTaskbarInEdgeMode.
   ///
   /// In zh, this message translates to:
-  /// **'在程序坞 (Dock) 显示图标'**
-  String get showIconInTheDock;
+  /// **'边缘抽屉也显示任务栏图标'**
+  String get showTaskbarInEdgeMode;
+
+  /// No description provided for @taskbarInEdgeModeHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'登录和常规窗口始终显示图标，关闭窗口时最小化。切回边缘抽屉后按此设置显示。'**
+  String get taskbarInEdgeModeHint;
+
+  /// No description provided for @showDockInEdgeMode.
+  ///
+  /// In zh, this message translates to:
+  /// **'边缘抽屉也显示 Dock 图标'**
+  String get showDockInEdgeMode;
 
   /// No description provided for @whenOffOpenTheDrawerFrom.
   ///
@@ -2027,11 +2063,11 @@ abstract class AppLocalizations {
   /// **'关闭时可通过系统托盘打开抽屉'**
   String get whenOffOpenTheDrawerFrom;
 
-  /// No description provided for @whenOffDropdrawerStaysInThe.
+  /// No description provided for @dockInEdgeModeHint.
   ///
   /// In zh, this message translates to:
-  /// **'关闭时仅常驻顶部菜单栏，开启后同时在 Dock 显示'**
-  String get whenOffDropdrawerStaysInThe;
+  /// **'登录和常规窗口始终显示图标。关闭后，切回边缘抽屉时隐藏图标。'**
+  String get dockInEdgeModeHint;
 
   /// No description provided for @translucentBackground.
   ///

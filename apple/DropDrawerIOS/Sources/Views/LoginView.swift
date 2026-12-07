@@ -1,5 +1,7 @@
 import DropDrawerCore
 import SwiftUI
+import UIKit
+import UniformTypeIdentifiers
 
 private enum AuthScreenMode {
     case login
@@ -273,15 +275,17 @@ struct LoginView: View {
                 scheduleFetchConfig(immediate: true)
             }
             .alert(String(localized: "确认授权"), isPresented: $showGoogleCode, presenting: pendingGoogleStart) { start in
-                Button(String(localized: "继续")) {
-                    googleBusy = true
-                    googleTask = Task {
-                        defer { googleBusy = false }
-                        authCoordinator.start(url: start.url)
-                        await store.completeGoogleSignIn(start: start)
+                Button(String(localized: "复制确认码并继续")) {
+                    if let code = start.confirmationCode {
+                        UIPasteboard.general.setItems([[UTType.utf8PlainText.identifier: code]], options: [
+                            .localOnly: true,
+                            .expirationDate: Date().addingTimeInterval(TimeInterval(start.expiresIn))
+                        ])
                     }
+                    continueGoogleFlow(start)
                 }
-                Button(String(localized: "取消"), role: .cancel) {}
+                Button(String(localized: "继续")) { continueGoogleFlow(start) }
+                Button(String(localized: "取消"), role: .cancel) { pendingGoogleStart = nil }
             } message: { start in
                 Text(String(localized: "请在浏览器中输入 \(start.confirmationCode ?? "")，授权这台设备。"))
             }
@@ -293,6 +297,16 @@ struct LoginView: View {
                 configTask?.cancel()
                 cooldownTask?.cancel()
             }
+        }
+    }
+
+    private func continueGoogleFlow(_ start: GoogleSignInStart) {
+        pendingGoogleStart = nil
+        googleBusy = true
+        googleTask = Task {
+            defer { googleBusy = false }
+            authCoordinator.start(url: start.url)
+            await store.completeGoogleSignIn(start: start)
         }
     }
 

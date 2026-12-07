@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:ui' as ui;
 
@@ -24,6 +25,10 @@ class _FakeWindowService extends DrawerWindowService {
   // Linux CI runs these tests; keep the fake on the platform it models.
   @override
   bool get isLinux => false;
+  final loginVisibility = <bool>[];
+  @override
+  Future<void> setLoginVisible(bool visible) async => loginVisibility.add(visible);
+
   String? openedUrl;
   @override
   Future<bool> openExternalUrl(String url) async {
@@ -88,6 +93,28 @@ class _TestController extends DropDrawerController {
     deleted.addAll(ids);
     items.removeWhere((e) => ids.contains(e.id));
     notifyListeners();
+  }
+}
+
+class _LoginController extends _TestController {
+  _LoginController(super.window);
+  final finished = Completer<void>();
+
+  @override
+  Future<AuthPublicConfig?> fetchServerAuthConfig(String url) async => null;
+
+  @override
+  Future<void> authenticateWithGoogle({
+    required String url,
+    required bool Function() isCancelled,
+    required bool Function() canPoll,
+    required void Function() onBrowserOpened,
+    Future<bool> Function(String code)? confirmDevice,
+    String? inviteCode,
+  }) async {
+    if (!await confirmDevice!('00123456')) return;
+    onBrowserOpened();
+    await finished.future;
   }
 }
 
@@ -1221,6 +1248,42 @@ void main() {
     await tester.pumpWidget(button(true));
     await tester.pumpAndSettle();
     expect(tester.getSemantics(icon).flagsCollection.isSelected, ui.Tristate.isTrue);
+  });
+
+  testWidgets('login keeps the exact code available until authorization ends', (tester) async {
+    final window = _FakeWindowService();
+    final ctrl = _LoginController(window);
+    addTearDown(ctrl.dispose);
+    final copies = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copies.add(call.arguments['text'] as String);
+      return null;
+    });
+    await tester.pumpWidget(MaterialApp(home: LoginScreen(controller: ctrl)));
+    await tester.pumpAndSettle();
+    expect(window.loginVisibility, [true]);
+    Future<void> tap(String label) async {
+      final target = find.text(label).last;
+      await tester.ensureVisible(target);
+      await tester.pump();
+      await tester.tap(target);
+      // The sign-in spinner runs until the browser completes authorization.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump();
+    }
+    await tap(l10n.signInWithGoogle);
+    expect(copies, isEmpty);
+    await tap(l10n.copyDeviceCode);
+    expect(find.text(l10n.copiedToClipboard), findsOneWidget);
+    await tap(l10n.continueLabel);
+    await tap(l10n.copyDeviceCode);
+    expect(copies, ['00123456', '00123456']);
+    ctrl.finished.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('00123456'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(window.loginVisibility, [true, false]);
   });
 
   testWidgets('phone login links retain caption size and system scaling', (tester) async {

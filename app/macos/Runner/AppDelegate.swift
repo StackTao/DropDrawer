@@ -8,20 +8,42 @@ class AppDelegate: FlutterAppDelegate, NSMenuDelegate {
   private var statusItem: NSStatusItem?
   private var statusMenu: NSMenu?
 
+  private(set) static var loginVisible = false
+  // During startup the window is pre-positioned before Flutter reports its mode.
+  private static var regularWindow = false
+
+  static func setRegularWindow(_ regular: Bool) {
+    regularWindow = regular
+    updateActivationPolicy()
+  }
+
+  static func setLoginVisible(_ visible: Bool) {
+    loginVisible = visible
+    updateActivationPolicy()
+  }
+
+  private static func updateActivationPolicy() {
+    let policy: NSApplication.ActivationPolicy =
+      loginVisible || regularWindow || isDockIconShown ? .regular : .accessory
+    if NSApp.activationPolicy() != policy {
+      NSApp.setActivationPolicy(policy)
+    }
+  }
+
   static var isDockIconShown: Bool {
     UserDefaults.standard.bool(forKey: showDockIconKey)
   }
 
   static func setDockIconShown(_ shown: Bool) {
     UserDefaults.standard.set(shown, forKey: showDockIconKey)
-    NSApp.setActivationPolicy(shown ? .regular : .accessory)
+    updateActivationPolicy()
     if shown {
       NSApp.activate(ignoringOtherApps: true)
     }
   }
 
   override func applicationDidFinishLaunching(_ notification: Notification) {
-    NSApp.setActivationPolicy(Self.isDockIconShown ? .regular : .accessory)
+    Self.updateActivationPolicy()
     super.applicationDidFinishLaunching(notification)
     setupStatusBarItem()
     DispatchQueue.main.async {
@@ -55,7 +77,9 @@ class AppDelegate: FlutterAppDelegate, NSMenuDelegate {
     let isLeft = win?.currentDockSideIsLeft ?? false
 
     let toggleItem = NSMenuItem(
-      title: NativeStrings.text("trayToggle", "展开 / 收起"),
+      title: Self.loginVisible
+        ? NativeStrings.text("showLoginWindow", "打开登录窗口")
+        : NativeStrings.text("trayToggle", "展开 / 收起"),
       action: #selector(toggleDrawer),
       keyEquivalent: ""
     )
@@ -68,7 +92,7 @@ class AppDelegate: FlutterAppDelegate, NSMenuDelegate {
       keyEquivalent: ""
     )
     modeItem.target = self
-    menu.addItem(modeItem)
+    if !Self.loginVisible { menu.addItem(modeItem) }
 
     let sideItem = NSMenuItem(
       title: isLeft ? NativeStrings.text("dockRight", "停靠右侧") : NativeStrings.text("dockLeft", "停靠左侧"),
@@ -76,7 +100,7 @@ class AppDelegate: FlutterAppDelegate, NSMenuDelegate {
       keyEquivalent: ""
     )
     sideItem.target = self
-    menu.addItem(sideItem)
+    if !Self.loginVisible { menu.addItem(sideItem) }
 
     menu.addItem(NSMenuItem.separator())
 
@@ -87,6 +111,12 @@ class AppDelegate: FlutterAppDelegate, NSMenuDelegate {
     )
     quitItem.target = self
     menu.addItem(quitItem)
+  }
+
+  override func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+    guard let window = MainFlutterWindow.sharedInstance, !window.currentIsEdgeMode else { return true }
+    window.showRegularWindow()
+    return false
   }
 
   @objc private func toggleDrawer() {

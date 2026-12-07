@@ -35,6 +35,7 @@ class _LoginScreenState extends State<LoginScreen> {
   int _codeCooldown = 0;
   bool _sendingCode = false;
   bool _loading = false;
+  String? _googleCode;
   bool _waitingForGoogle = false;
   bool _cancelGoogle = false;
   String? _error;
@@ -43,6 +44,7 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   void initState() {
     super.initState();
+    unawaited(widget.controller.windowService.setLoginVisible(true));
     _serverCtrl = TextEditingController(text: widget.controller.serverUrl);
     _serverCtrl.addListener(_onServerUrlChanged);
     unawaited(_loadServerAuthConfig());
@@ -50,6 +52,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   void dispose() {
+    unawaited(widget.controller.windowService.setLoginVisible(false));
     _configDebounce?.cancel();
     _cooldownTimer?.cancel();
     _serverCtrl.removeListener(_onServerUrlChanged);
@@ -217,7 +220,10 @@ class _LoginScreenState extends State<LoginScreen> {
           return !(window.isAndroid || window.isIOS) ||
               WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
         },
-        confirmDevice: (code) => showOAuthConfirmation(context, code),
+        confirmDevice: (code) {
+          _googleCode = code;
+          return showOAuthConfirmation(context, code);
+        },
         onBrowserOpened: () => setState(() => _waitingForGoogle = true),
       );
     } catch (e) {
@@ -230,6 +236,7 @@ class _LoginScreenState extends State<LoginScreen> {
       if (mounted) {
         setState(() {
           _loading = false;
+          _googleCode = null;
           _waitingForGoogle = false;
         });
       }
@@ -498,6 +505,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             fontSize: 12,
                           ),
                         ),
+                        if (_googleCode case final code?) DeviceCode(code),
                         TextButton(
                           onPressed: _cancelGoogle
                               ? null
