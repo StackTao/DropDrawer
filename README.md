@@ -101,7 +101,7 @@ The iPhone drawer offers quick access to files, photos, and the clipboard. Synce
 
 Choose Apple silicon for M-series Macs or Intel x64 for Intel Macs. For all features, including AI delivery, use macOS 14 or later. See the [Mac build guide](docs/APP_UPDATES.md#building-and-distributing-both-mac-installers).
 
-Windows and Linux desktop users can update manually from the [official download page](https://drop.stacktao.cn/#download).
+On Windows and Linux, upgrade manually from v0.1.26 or earlier using the [official download page](https://drop.stacktao.cn/#download). Builds with the update public key can install subsequent signed updates in the app.
 
 ### Your first transfer
 

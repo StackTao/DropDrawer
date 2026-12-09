@@ -344,19 +344,42 @@ class AppUpdateService {
   static bool _requiresSignature(String name) =>
       name.startsWith('DropDrawer-Windows-') || name.startsWith('DropDrawer-Linux-');
 
+  Future<List<int>> _readSignature(Uri url) async {
+    final response = await _openAsset(url.replace(path: '${url.path}.sig'));
+    final timeout = url.host == _mirrorHost ? _mirrorTimeout : _timeout;
+    final bytes = <int>[];
+    await for (final chunk in response.stream.timeout(timeout)) {
+      if (bytes.length + chunk.length > 64) {
+        throw const UpdateException(UpdateFailure.corrupted);
+      }
+      bytes.addAll(chunk);
+    }
+    if (bytes.length != 64) throw const UpdateException(UpdateFailure.corrupted);
+    return bytes;
+  }
+
+  Future<List<int>> _downloadSignature(ReleaseAsset asset) async {
+    final mirror = asset.mirrorUrl;
+    if (mirror != null) {
+      try {
+        return await _readSignature(mirror);
+      } on UpdateException {
+        rethrow;
+      } on Exception {
+        // The mirror may still be syncing. Verify the GitHub copy with the same key.
+      }
+    }
+    return _readSignature(asset.url);
+  }
+
   Future<void> _verifySignature(ReleaseAsset asset) async {
     if (!_requiresSignature(asset.name)) return;
     final publicKey = base64.decode(releasePublicKey);
     if (publicKey.length != 32) throw const UpdateException(UpdateFailure.corrupted);
-    final response = await _openAsset(asset.url.replace(path: '${asset.url.path}.sig'));
-    final signature = <int>[];
-    await for (final chunk in response.stream.timeout(_timeout)) {
-      if (signature.length + chunk.length > 64) throw const UpdateException(UpdateFailure.corrupted);
-      signature.addAll(chunk);
-    }
+    final signature = await _downloadSignature(asset);
     final tag = asset.url.pathSegments.reversed.elementAt(1);
     final message = utf8.encode('$tag\n${asset.name}\n${asset.sha256Digest}\n');
-    if (signature.length != 64 || !await signing.Ed25519().verify(message, signature: signing.Signature(
+    if (!await signing.Ed25519().verify(message, signature: signing.Signature(
       signature, publicKey: signing.SimplePublicKey(publicKey, type: signing.KeyPairType.ed25519),
     ))) {
       throw const UpdateException(UpdateFailure.corrupted);

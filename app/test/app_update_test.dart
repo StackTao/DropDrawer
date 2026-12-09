@@ -226,17 +226,23 @@ void main() {
       const body = 'test package';
       final digest = sha256.convert(utf8.encode(body));
       final signature = await signing.Ed25519().sign(utf8.encode('$tag\n$name\n$digest\n'), keyPair: pair);
-      var valid = true;
       final temp = await Directory.systemTemp.createTemp();
       addTearDown(() => temp.delete(recursive: true));
+      final requests = <Uri>[];
+      var mirrored = http.Response.bytes(signature.bytes, 200);
       final service = AppUpdateService(
         releasePublicKey: base64.encode(key.bytes), tempDir: () async => temp,
         client: MockClient((req) async {
-          if (req.url.host == 'api.github.com') {
-            return http.Response(jsonEncode([_release(tag, [_asset(name, body), {'name': '$name.sig', 'size': 64}])]), 200);
+          requests.add(req.url);
+          if (req.url.path.endsWith('releases.json')) {
+            return http.Response(jsonEncode([
+              _release(tag, [_asset(name, body), {'name': '$name.sig', 'size': 64}]),
+            ]), 200);
           }
           if (req.url.path.endsWith('.sig')) {
-            return http.Response.bytes(valid ? signature.bytes : List.filled(64, 0), 200);
+            return req.url.host == 'drop.stacktao.cn'
+                ? mirrored
+                : http.Response.bytes(signature.bytes, 200);
           }
           return http.Response(body, 200);
         }),
@@ -244,9 +250,25 @@ void main() {
       addTearDown(service.close);
       final update = (await service.check(Version.parse('0.10.0'), UpdatePlatform.windowsX64)).update!;
       expect(update.manualOnly, isFalse);
-      expect(await (await service.download(update, onProgress: (_, _) {})).readAsString(), body);
-      valid = false;
-      await expectLater(service.download(update, onProgress: (_, _) {}), throwsA(isA<UpdateException>()));
+      Future<File> download() => service.download(update, onProgress: (_, _) {});
+      expect(await (await download()).readAsString(), body);
+      expect(requests.map((u) => u.host), everyElement('drop.stacktao.cn'));
+      expect(requests[1].path, '/api/updates/download/$tag/$name.sig');
+
+      requests.clear();
+      mirrored = http.Response('', 404);
+      expect(await (await download()).readAsString(), body);
+      expect(requests[1].toString(),
+          'https://github.com/StackTao/DropDrawer/releases/download/$tag/$name.sig');
+
+      for (final length in [63, 64, 65]) {
+        requests.clear();
+        mirrored = http.Response.bytes(List.filled(length, 0), 200);
+        await expectLater(download(), throwsA(isA<UpdateException>().having(
+          (e) => e.reason, 'reason', UpdateFailure.corrupted,
+        )));
+        expect(requests, hasLength(1));
+      }
     });
 
     test('a healthy mirror never spends the GitHub quota, even when current', () async {

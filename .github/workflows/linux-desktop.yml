@@ -73,7 +73,6 @@ jobs:
 
       - name: Build and pack
         env:
-          DROPDRAWER_UPDATE_PUBLIC_KEY: ${{ vars.DROPDRAWER_UPDATE_PUBLIC_KEY }}
           DROPDRAWER_RELEASE_TAG: ${{ inputs.release_tag }}
         run: scripts/build_linux_release.sh
 

@@ -58,14 +58,15 @@ jobs:
       - name: Build Flutter app
         working-directory: app
         env:
-          DROPDRAWER_UPDATE_PUBLIC_KEY: ${{ vars.DROPDRAWER_UPDATE_PUBLIC_KEY }}
           DROPDRAWER_RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $env:PUB_CACHE = Join-Path $env:RUNNER_TEMP 'pub-cache'
           flutter pub get --enforce-lockfile
           flutter test --no-pub
-          flutter build windows --release --no-pub "--dart-define=DROPDRAWER_RELEASE_TAG=$env:DROPDRAWER_RELEASE_TAG" "--dart-define=DROPDRAWER_UPDATE_PUBLIC_KEY=$env:DROPDRAWER_UPDATE_PUBLIC_KEY"
+          $key = (Get-Content -Raw ../scripts/update_public_key.txt).Trim()
+          if ([Convert]::FromBase64String($key).Length -ne 32) { throw 'Invalid update public key' }
+          flutter build windows --release --no-pub "--dart-define=DROPDRAWER_RELEASE_TAG=$env:DROPDRAWER_RELEASE_TAG" "--dart-define=DROPDRAWER_UPDATE_PUBLIC_KEY=$key"
 
       - name: Build native P2P library
         run: |

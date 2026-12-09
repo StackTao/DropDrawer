@@ -24,7 +24,7 @@ Only **release builds** take part. A release build embeds its tag with `--dart-d
    | Android | Run the **Android APK** workflow with `release_tag`. It signs with the distribution key from the repository secrets below. | `DropDrawer-Android-arm64.apk` and `DropDrawer-Android-universal.apk` |
    | Linux | Run the **Linux desktop** workflow with `release_tag`. An AppImage replaces itself; a folder install made by `install.sh` (in the home folder) swaps in the tarball's folder. Other installs are not updated in the app. | `DropDrawer-Linux-x64.AppImage` and `DropDrawer-Linux-x64.tar.gz` |
 
-4. Create a public, non-draft GitHub release for the tag and attach the assets under exactly these names. GitHub records each asset's SHA-256 digest, which clients check after downloading. Assets without a digest are ignored.
+4. Create a GitHub release **draft** for the tag. Collect the reviewed packages, CLI archive and both install scripts in a clean directory. Run the signing and draft upload command below before publishing. Confirm the draft contains all three signatures and the checksum list.
 
 ### Building and distributing both Mac installers
 
@@ -42,16 +42,19 @@ Before release, test clean launch, sign-in, drag and drop, clipboard, shortcuts,
 
 ### Windows and Linux release signatures
 
-Set the build variable `DROPDRAWER_UPDATE_PUBLIC_KEY` to the base64-encoded raw 32-byte Ed25519 public key. The Windows and Linux workflows embed this repository variable at build time. Without a pinned key or a matching signature attachment, Windows and Linux announce new versions and link to the official download page for manual installation. Invalid signatures still block installation. Keep the private key in the independent release-signing environment.
+Windows and Linux releases through v0.1.26 need one manual upgrade to a build containing the public key. Subsequent signed updates can install in the app. Missing signatures keep the manual download option. Invalid signatures stop installation. The client tries the official mirror first for both signatures and packages.
 
-After reviewing the built package there, sign its tag, exact filename and lowercase SHA-256 digest as UTF-8, with one LF after each field. With OpenSSL 3 and a PEM Ed25519 private key, the following creates the detached signature. Upload the 64-byte `.sig` alongside the original asset.
+Both official builds read the same base64 Ed25519 public key from `scripts/update_public_key.txt` at build time. Keep the matching PEM private key at `~/.config/dropdrawer-release/update-ed25519.pem` on the signing machine with mode 0600. Keep an encrypted offline backup. Never upload the private key to GitHub, CI or the mirror. Replacing the public key without a migration requires another manual upgrade. Independent distributors must use their own key pair.
+
+Run these commands from the tagged checkout with OpenSSL 3 and GitHub CLI. Set `OPENSSL` to the executable path if needed. Use an empty draft or a draft containing only matching files.
 
 ```sh
-name=$(basename "$package")
-digest=$(openssl dgst -sha256 -r "$package" | cut -d' ' -f1)
-printf '%s\n' "$tag" "$name" "$digest" > "$workdir/manifest"
-openssl pkeyutl -sign -rawin -inkey "$signing_key" -in "$workdir/manifest" -out "$package.sig"
+tag=$(git describe --tags --exact-match)
+python3 scripts/sign_updates.py "$tag" "dist/DropDrawer-$tag" --upload-draft
+python3 scripts/sign_updates.py "$tag" "dist/DropDrawer-$tag" --verify
 ```
+
+The first command signs the Windows installer and both Linux packages, verifies the signatures, regenerates `SHA256SUMS.txt`, uploads missing draft files and checks GitHub digests. Omit `--upload-draft` to prepare files locally. Neither command publishes. Each 64-byte `.sig` covers the UTF-8 tag, exact filename and lowercase SHA-256 digest with an LF after each field. After publishing, confirm all three signatures appear in the official feed.
 
 ### Upgrading a Linux preview installation
 

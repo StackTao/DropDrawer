@@ -50,6 +50,11 @@ case "$APPIMAGE_ARCH" in
     ;;
 esac
 
+UPDATE_KEY=$(tr -d '\r\n' < "$ROOT_DIR/scripts/update_public_key.txt")
+if [[ ! "$UPDATE_KEY" =~ ^[A-Za-z0-9+/]{43}=$ ]]; then
+  echo "Invalid update public key" >&2
+  exit 1
+fi
 RELEASE_TAG="${DROPDRAWER_RELEASE_TAG:-}"
 if [[ -n "$RELEASE_TAG" ]]; then
   "$ROOT_DIR/scripts/check_release_tag.sh" "$RELEASE_TAG"
@@ -67,7 +72,7 @@ echo "[2/4] Building Flutter Linux release bundle..."
   cd "$ROOT_DIR/app"
   flutter build linux --release \
     "--dart-define=DROPDRAWER_RELEASE_TAG=$RELEASE_TAG" \
-    "--dart-define=DROPDRAWER_UPDATE_PUBLIC_KEY=${DROPDRAWER_UPDATE_PUBLIC_KEY:-}" \
+    "--dart-define=DROPDRAWER_UPDATE_PUBLIC_KEY=$UPDATE_KEY" \
     "--target-platform=linux-$ARCH"
 )
 BUNDLE="$ROOT_DIR/app/build/linux/$ARCH/release/bundle"

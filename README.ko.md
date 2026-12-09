@@ -101,7 +101,7 @@ DropDrawer는 파일을 전송하고 임시로 보관하는 자체 호스팅 지
 
 M 시리즈는 Apple Silicon, Intel Mac은 x64를 선택하세요. AI 파일 전송을 포함한 모든 기능을 사용하려면 macOS 14 이상을 권장합니다.
 
-Windows와 Linux 데스크톱 앱은 [공식 다운로드 페이지](https://drop.stacktao.cn/#download)에서 수동으로 업데이트할 수 있습니다.
+Windows와 Linux에서 v0.1.26 이하 버전을 사용 중이라면 [공식 다운로드 페이지](https://drop.stacktao.cn/#download)에서 업데이트 공개 키가 포함된 버전을 수동으로 설치하세요. 이후에는 앱에서 서명된 업데이트를 설치할 수 있습니다.
 
 ### 명령 한 줄로 CLI와 Skill 설치
 

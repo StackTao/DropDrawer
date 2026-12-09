@@ -42,6 +42,7 @@ jobs:
           cargo build --locked --bin dropdrawer-server
           python3 cli/test_push.py
           python3 scripts/test_update_mirror.py
+          python3 scripts/test_sign_updates.py
 
   docker:
     runs-on: ubuntu-latest

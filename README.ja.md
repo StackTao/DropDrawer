@@ -101,7 +101,7 @@ DropDrawer は、ファイルを転送・一時保管できるセルフホスト
 
 M シリーズは Apple Silicon、Intel 搭載 Mac は x64 を選択してください。AI ファイル送信を含む全機能の利用には macOS 14 以降を推奨します。
 
-Windows と Linux のデスクトップ版は[公式ダウンロードページ](https://drop.stacktao.cn/#download)から手動で更新できます。
+Windows と Linux で v0.1.26 以前から更新する場合は、[公式ダウンロードページ](https://drop.stacktao.cn/#download)から更新用公開鍵を含む版を手動でインストールしてください。以降は署名付きの更新をアプリ内でインストールできます。
 
 ### CLI と Skill を一行でインストール
 

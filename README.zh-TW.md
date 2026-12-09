@@ -101,7 +101,7 @@ DropDrawer 是一款可自行架設的跨平台檔案傳輸與暫存工具。桌
 
 M 系列請選 Apple Silicon，Intel 處理器請選 x64。若要使用 AI 檔案投遞等完整功能，建議使用 macOS 14 或更新版本。
 
-Windows 與 Linux 桌面版請從[官網下載頁](https://drop.stacktao.cn/#download)手動更新。
+Windows 與 Linux 使用者從 v0.1.26 或更早版本升級時，請先從[官網下載頁](https://drop.stacktao.cn/#download)手動安裝內含更新公鑰的版本。之後即可在應用程式內安裝已簽署的更新。
 
 ### 一行安裝 CLI 和 Skill
 
