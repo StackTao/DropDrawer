@@ -4,6 +4,7 @@ mod transfers;
 
 use transfers::{CANCEL_CODE, Cancelled, PROBE_CODE, Transfer, Transfers, while_connected};
 
+mod preferred_relay;
 mod relay_probe;
 
 use std::ffi::OsString;
@@ -16,7 +17,7 @@ use chrono::{DateTime, Utc};
 use dashmap::{DashMap, DashSet};
 use futures_util::StreamExt;
 use iroh::{
-    Endpoint, EndpointAddr, EndpointId, RelayMap, RelayUrl, SecretKey, TransportAddr, Watcher,
+    Endpoint, EndpointAddr, EndpointId, RelayUrl, SecretKey, TransportAddr,
     endpoint::{Connection, ConnectionError, RelayMode, StoppedError, VarInt},
 };
 use protocol::{P2pPathKind, P2pTransferProgress};
@@ -291,15 +292,19 @@ impl P2pNode {
                 .await?
         };
 
+        let transfers = Arc::new(Transfers::default());
         if let Some(url) = preferred_relay {
+            let activity = transfers.clone();
             let ep = endpoint.clone();
             tokio::spawn(async move {
                 ep.closed()
-                    .run_until(fall_back_on_relay_failure(
+                    .run_until(preferred_relay::monitor(
                         &ep,
                         &url,
                         RelayMode::Default.relay_map(),
+                        &activity.relay_activity,
                         PREFERRED_RELAY_GRACE,
+                        Duration::from_secs(30),
                     ))
                     .await;
             });
@@ -312,7 +317,6 @@ impl P2pNode {
             hash_permits: Semaphore::new(MAX_CONCURRENT_HASHES),
             require_auth_token,
         });
-        let transfers = Arc::new(Transfers::default());
         let incoming_transfers = transfers.clone();
 
         let ep_clone = endpoint.clone();
@@ -332,10 +336,11 @@ impl P2pNode {
                 let transfers = incoming_transfers.clone();
                 tokio::spawn(async move {
                     let _slot = slot;
+                    let _active = transfers.relay_activity.read().await;
                     match incoming.await {
                         Ok(conn) => {
                             if let Err(err) =
-                                handle_incoming_connection(conn, source, transfers).await
+                                handle_incoming_connection(conn, source, transfers.clone()).await
                             {
                                 tracing::warn!("incoming P2P connection error: {err}");
                             }
@@ -499,6 +504,7 @@ impl P2pNode {
         mut transfer: Transfer,
         req: DownloadFileReq,
     ) -> anyhow::Result<P2pTransferProgress> {
+        let _active = self.transfers.relay_activity.read().await;
         let result = self.receive_file(&mut transfer, req).await;
         transfer.finish(&result);
         result.map(|()| transfer.progress.clone())
@@ -1183,37 +1189,6 @@ fn hash_open_file(file: &mut std::fs::File) -> anyhow::Result<FileDigest> {
     Ok((total, hasher.finalize().to_hex().to_string()))
 }
 
-/// Start with only the preferred relay so public relay latency cannot override
-/// this choice. Switch the same endpoint to public relays after a sustained
-/// outage, retaining its identity and all direct connections.
-async fn fall_back_on_relay_failure(
-    endpoint: &Endpoint,
-    preferred: &RelayUrl,
-    public_relays: RelayMap,
-    grace: Duration,
-) {
-    let mut status = endpoint.home_relay_status();
-    loop {
-        if tokio::time::timeout(grace, endpoint.online()).await.is_err() {
-            break;
-        }
-        while status.get().iter().any(|relay| relay.is_connected()) {
-            if status.updated().await.is_err() {
-                return;
-            }
-        }
-    }
-    for url in public_relays.urls::<Vec<_>>() {
-        if let Some(config) = public_relays.get(&url) {
-            endpoint.insert_relay(url, config).await;
-        }
-    }
-    if !public_relays.contains(preferred) {
-        endpoint.remove_relay(preferred).await;
-    }
-    tracing::info!("preferred P2P relay unavailable; switched to public relays");
-}
-
 async fn load_or_create_secret_key(path: &Path) -> anyhow::Result<SecretKey> {
     if path.exists() {
         let bytes = tokio::fs::read(path).await?;
@@ -1245,31 +1220,6 @@ async fn load_or_create_secret_key(path: &Path) -> anyhow::Result<SecretKey> {
 mod tests {
     use super::*;
     use tempfile::TempDir;
-
-    #[tokio::test]
-    async fn unreachable_preferred_relay_uses_fallback_on_same_endpoint() {
-        let preferred: RelayUrl = "http://127.0.0.1:1".parse().unwrap();
-        let fallback: RelayUrl = "http://127.0.0.1:2".parse().unwrap();
-        let endpoint = Endpoint::builder(iroh::endpoint::presets::Minimal)
-            .relay_mode(RelayMode::Custom(preferred.clone().into()))
-            .bind()
-            .await
-            .unwrap();
-        let id = endpoint.id();
-        let fallback_map: RelayMap = fallback.clone().into();
-        let config = fallback_map.get(&fallback).unwrap();
-        fall_back_on_relay_failure(
-            &endpoint,
-            &preferred,
-            fallback_map,
-            Duration::from_millis(50),
-        )
-        .await;
-        assert!(endpoint.remove_relay(&preferred).await.is_none());
-        assert!(endpoint.insert_relay(fallback, config).await.is_some());
-        assert_eq!(endpoint.id(), id);
-        endpoint.close().await;
-    }
 
     #[tokio::test]
     async fn either_peer_can_cancel_a_pull_and_retry() {

@@ -22,6 +22,8 @@ const MAX_BUFFERED_EVENTS: usize = 256;
 
 #[derive(Default)]
 pub(super) struct Transfers {
+    // Transfers share the read side. Voluntary relay changes require an idle node.
+    pub(super) relay_activity: tokio::sync::RwLock<()>,
     cancellations: DashMap<String, oneshot::Sender<()>>,
     events: Mutex<Events>,
 }
