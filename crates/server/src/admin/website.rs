@@ -65,6 +65,7 @@ fn is_package(name: &str) -> bool {
     matches!(
         name,
         "DropDrawer-macOS-arm64.dmg"
+            | "DropDrawer-macOS-x64.dmg"
             | "DropDrawer-macOS.dmg"
             | "DropDrawer-Windows-x64-Setup.exe"
             | "DropDrawer-Linux-x64.AppImage"
@@ -172,7 +173,8 @@ mod tests {
                     {"id": 3, "name": "DropDrawer-Linux-x64.AppImage.sig", "download_count": 4}
                 ]}]))).into_response(),
                 2 => Json(json!([{"assets": [package]}, {"assets": [
-                    {"id": 4, "name": "DropDrawer-iOS-native-arm64-unsigned.ipa", "download_count": 6}
+                    {"id": 4, "name": "DropDrawer-iOS-native-arm64-unsigned.ipa", "download_count": 6},
+                    {"id": 5, "name": "DropDrawer-macOS-x64.dmg", "download_count": 3}
                 ]}])).into_response(),
                 _ => StatusCode::BAD_REQUEST.into_response(),
             }
@@ -182,6 +184,6 @@ mod tests {
         let server = tokio::spawn(async move { axum::serve(listener, routes).await.unwrap() });
         let result = fetch_downloads(&reqwest::Client::new(), &url).await;
         server.abort();
-        assert_eq!(result.unwrap(), 15);
+        assert_eq!(result.unwrap(), 18);
     }
 }

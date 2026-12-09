@@ -1669,11 +1669,14 @@ footer { border-top: 1px solid var(--line); padding-block: 30px calc(30px + env(
       </div>
 
       <div class="dl-grid reveal">
-        <article class="dl-card" data-plat="macos">
+        <article class="dl-card" id="mac-download" data-plat="macos">
           <div class="dl-medallion" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M16.4 12.6c0-2.5 2-3.7 2.1-3.8-1.2-1.7-3-1.9-3.6-2-1.5-.2-3 .9-3.8.9-.8 0-2-.9-3.3-.9-1.7 0-3.3 1-4.2 2.6-1.8 3.1-.5 7.7 1.3 10.2.9 1.2 1.9 2.6 3.2 2.6 1.3-.1 1.8-.8 3.3-.8 1.6 0 2 .8 3.3.8 1.4 0 2.3-1.2 3.1-2.5 1-1.4 1.4-2.8 1.4-2.9-.1 0-2.8-1-2.8-4.2ZM13.9 5.2c.7-.8 1.2-2 1-3.2-1 .1-2.2.7-2.9 1.5-.6.7-1.2 1.9-1 3.1 1.1.1 2.2-.6 2.9-1.4Z"/></svg></div>
-          <div class="dl-head"><h3>macOS</h3><span class="dl-tag">Apple Silicon</span></div>
-          <p>原生贴边抽屉、全局热键、拖拽进出访达与自动更新。</p>
-          <a class="btn btn-ghost btn-sm" href="https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-macOS-arm64.dmg">下载 DMG</a>
+          <div class="dl-head"><h3>macOS</h3><span class="dl-tag">DMG</span></div>
+          <p>在「关于本机」查看芯片。M 系列选 Apple Silicon，Intel 处理器选 Intel。完整功能建议使用 macOS 14 或更高版本。</p>
+          <div class="dl-actions">
+            <a class="btn btn-ghost btn-sm" href="https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-macOS-arm64.dmg">Apple Silicon</a>
+            <a class="btn btn-ghost btn-sm" id="mac-intel" href="https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-macOS-x64.dmg">Intel · x64</a>
+          </div>
         </article>
         <article class="dl-card" data-plat="windows">
           <div class="dl-medallion" aria-hidden="true"><svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor"><path d="M3 5.5 10.4 4.5v7H3ZM11.4 4.4 21 3v8.5h-9.6ZM3 12.5h7.4v7L3 18.5ZM11.4 12.5H21V21l-9.6-1.4Z"/></svg></div>
@@ -1940,8 +1943,7 @@ footer { border-top: 1px solid var(--line); padding-block: 30px calc(30px + env(
     "创建账号后设为 false 可关闭新用户注册。": "Set to false after creating accounts to close sign-ups.",
     "可选配置。填写 Google OAuth 客户端 ID、密钥和回调地址。": "Optional. Your Google OAuth client ID, secret and redirect URI.",
     "全平台原生客户端": "Native apps for every platform",
-    "原生贴边抽屉、全局热键、拖拽进出访达与自动更新。": "Native edge drawer, global hotkey, drag in and out of Finder, and automatic updates.",
-    "下载 DMG": "Download DMG",
+    "在「关于本机」查看芯片。M 系列选 Apple Silicon，Intel 处理器选 Intel。完整功能建议使用 macOS 14 或更高版本。": "Check About This Mac. Choose Apple Silicon for M-series chips or Intel for Intel processors. For all features, use macOS 14 or later.",
     "下载安装程序": "Download installer",
     "原生系统相册、系统分享接收、零权限存相册与 P2P。": "Native photo library, system share sheet, saving to Photos without extra permissions, and P2P.",
     "下载 ARM64 APK": "Download ARM64 APK",
@@ -1966,7 +1968,7 @@ footer { border-top: 1px solid var(--line); padding-block: 30px calc(30px + env(
     "x64 · 预览": "x64 · Preview",
     "下载 AppImage": "Download AppImage",
     "下载 tar.gz": "Download tar.gz",
-    "下载 macOS 版（Apple 芯片）": "Download for macOS (Apple silicon)",
+    "下载 macOS 版": "Download for macOS",
     "会议纪要 · 架构评审": "Meeting notes · Architecture review",
     "所有文件仅设备间 P2P 直连 · 不占云盘": "Every file goes P2P between devices · No cloud storage used",
     "所有文件放入时自动缓存到云盘": "Every file is cached to the cloud when added",
@@ -2344,7 +2346,7 @@ footer { border-top: 1px solid var(--line); padding-block: 30px calc(30px + env(
     navDlIco.innerHTML = WIN_SVG;
   } else if (/Macintosh|Mac OS X/i.test(ua)) {
     platform = 'macos';
-    ctaLabel.textContent = t("下载 macOS 版（Apple 芯片）");
+    ctaLabel.textContent = t("下载 macOS 版");
     ctaIco.innerHTML = APPLE_SVG;
     navDlIco.innerHTML = APPLE_SVG;
   } else if (/Linux|X11/i.test(ua) && !/CrOS/i.test(ua)) {
@@ -2355,10 +2357,10 @@ footer { border-top: 1px solid var(--line); padding-block: 30px calc(30px + env(
     const card = $('.dl-card[data-plat="' + platform + '"]');
     const button = $('.btn', card);
     card.classList.add('featured');
-    button.classList.replace('btn-ghost', 'btn-primary');
+    if (platform !== 'macos') button.classList.replace('btn-ghost', 'btn-primary');
     // Visitors see their own platform first; on a phone the grid is one column.
     card.parentElement.prepend(card);
-    const downloadTarget = isIOS ? '#ios-download' : button.href;
+    const downloadTarget = isIOS ? '#ios-download' : platform === 'macos' ? '#mac-download' : button.href;
     $('#hero-primary-cta').href = downloadTarget;
     $('#nav-dl-btn').href = downloadTarget;
   }
@@ -2367,6 +2369,7 @@ footer { border-top: 1px solid var(--line); padding-block: 30px calc(30px + env(
   async function updateDownloadLinks() {
     let tag = document.querySelector('[data-release-version]').textContent;
     const official = location.origin === 'https://drop.stacktao.cn';
+    let mirrored = false;
     const sources = official ? ['/api/updates/releases.json'] : [];
     sources.push('https://api.github.com/repos/StackTao/DropDrawer/releases/latest');
     for (const source of sources) {
@@ -2376,11 +2379,19 @@ footer { border-top: 1px solid var(--line); padding-block: 30px calc(30px + env(
         const data = await response.json();
         const latest = (Array.isArray(data) ? data : [data]).find(
           row => !row.draft && !row.prerelease && /^v[0-9]+\.[0-9]+\.[0-9]+$/.test(row.tag_name));
-        if (latest) { tag = latest.tag_name; break; }
+        if (latest) {
+          tag = latest.tag_name;
+          mirrored = source.startsWith('/');
+          const intel = $('#mac-intel');
+          if (!latest.assets?.some(asset => intel.href.endsWith('/' + asset.name))) {
+            intel.style.display = 'none';
+          }
+          break;
+        }
       } catch { /* Try the next source, then keep the version shipped with the page. */ }
     }
     document.querySelectorAll('[data-release-version]').forEach(label => { label.textContent = tag; });
-    if (!official) return;
+    if (!mirrored) return;
     const base = '/api/updates/download/' + tag + '/';
     const manifest = await fetch(base + 'SHA256SUMS.txt', { method: 'HEAD', signal: AbortSignal.timeout(4500) });
     if (!manifest.ok) return;

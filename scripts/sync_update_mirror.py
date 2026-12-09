@@ -18,6 +18,7 @@ RELEASES = "https://api.github.com/repos/StackTao/DropDrawer/releases?per_page=2
 DOWNLOADS = "https://github.com/StackTao/DropDrawer/releases/download"
 ASSET_NAMES = frozenset({
     "DropDrawer-macOS-arm64.dmg",
+    "DropDrawer-macOS-x64.dmg",
     "DropDrawer-macOS.dmg",
     "DropDrawer-Windows-x64-Setup.exe",
     "DropDrawer-Android-arm64.apk",

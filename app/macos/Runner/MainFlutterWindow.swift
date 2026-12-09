@@ -1854,6 +1854,15 @@ private enum UpdateInstaller {
       return "unavailable"
     }
     guard satisfiesOwnRequirement(newApp) else { return "signature_mismatch" }
+    // A correctly signed DMG can still contain the other Mac architecture.
+    #if arch(x86_64)
+    let requiredCPU = NSBundleExecutableArchitectureX86_64
+    #else
+    let requiredCPU = NSBundleExecutableArchitectureARM64
+    #endif
+    guard Bundle(url: newApp)?.executableArchitectures?.contains(NSNumber(value: requiredCPU)) == true else {
+      return "unavailable"
+    }
 
     // Stage next to the current bundle so the final swap is a same-volume rename.
     let staged = parent.appendingPathComponent(".DropDrawer-update-\(UUID().uuidString).app")

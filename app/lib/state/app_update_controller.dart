@@ -242,7 +242,7 @@ class AppUpdateController extends ChangeNotifier {
       case UpdateInstallResult.permissionRequired:
         _fail(l10n.allowDropdrawerToInstallAppsThen);
       case UpdateInstallResult.signatureMismatch:
-        if (platform == UpdatePlatform.macosArm64) {
+        if (platform.isMacOS) {
           manualPackage = package;
           _fail(l10n.theNewVersionIsSignedDifferently);
         } else {

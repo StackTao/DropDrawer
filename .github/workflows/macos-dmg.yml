@@ -18,7 +18,17 @@ permissions:
 
 jobs:
   macos-dmg:
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+            rust: aarch64-apple-darwin
+          - runner: macos-15-intel
+            arch: x64
+            rust: x86_64-apple-darwin
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     env:
       FLUTTER_VERSION: "3.44.0"
@@ -40,7 +50,7 @@ jobs:
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: stable
-          targets: aarch64-apple-darwin
+          targets: ${{ matrix.rust }}
 
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
@@ -57,6 +67,10 @@ jobs:
       - name: Fetch Flutter dependencies
         working-directory: app
         run: flutter pub get --enforce-lockfile
+
+      - name: Test update selection on the native architecture
+        working-directory: app
+        run: flutter test --no-pub test/app_update_test.dart
 
       - name: Import macOS signing certificate
         if: env.HAS_MACOS_CERT == 'true'
@@ -91,8 +105,19 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.DROPDRAWER_APPLE_TEAM_ID }}
           APPLE_APP_PASSWORD: ${{ secrets.DROPDRAWER_APPLE_APP_PASSWORD }}
         run: |
-          cargo build --release --locked -p p2p-core
-          ./scripts/build_macos_release.sh
+          DROPDRAWER_MACOS_ARCH=${{ matrix.arch }} ./scripts/build_macos_release.sh
+          hdiutil verify dist/DropDrawer-macOS-${{ matrix.arch }}.dmg
+
+      - name: Smoke test the packaged app on its native CPU
+        run: |
+          app="dist/${{ matrix.arch }}/DropDrawer.app/Contents"
+          export DROPDRAWER_TEST_DELIVERY_HELPER="$PWD/$app/Helpers/dropdrawer-push"
+          (cd app && flutter test --no-pub test/desktop_delivery_test.dart)
+          "$app/MacOS/dropdrawer_app" &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          sleep 8
+          kill -0 "$pid"
 
       - name: Clean up temporary signing keychain
         if: always()
@@ -102,7 +127,7 @@ jobs:
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: DropDrawer-macOS-DMG
-          path: dist/DropDrawer-macOS.dmg
+          name: DropDrawer-macOS-${{ matrix.arch }}-DMG
+          path: dist/DropDrawer-macOS-${{ matrix.arch }}.dmg
           if-no-files-found: error
           retention-days: 30

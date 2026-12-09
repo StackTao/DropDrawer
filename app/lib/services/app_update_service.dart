@@ -56,6 +56,7 @@ enum LinuxInstall {
 /// purpose: the App Store and TestFlight deliver their own updates.
 enum UpdatePlatform {
   macosArm64,
+  macosX64,
   windowsX64,
   linuxX64,
   linuxArm64,
@@ -65,6 +66,7 @@ enum UpdatePlatform {
 
   static UpdatePlatform get current => switch (Abi.current()) {
     Abi.macosArm64 => macosArm64,
+    Abi.macosX64 => macosX64,
     Abi.windowsX64 => windowsX64,
     Abi.linuxX64 when LinuxInstall.current != LinuxInstall.none => linuxX64,
     Abi.linuxArm64 when LinuxInstall.current != LinuxInstall.none => linuxArm64,
@@ -73,11 +75,14 @@ enum UpdatePlatform {
     _ => unsupported,
   };
 
+  bool get isMacOS => this == macosArm64 || this == macosX64;
+
   bool get isDesktop =>
-      this == macosArm64 || this == windowsX64 || this == linuxX64 || this == linuxArm64;
+      isMacOS || this == windowsX64 || this == linuxX64 || this == linuxArm64;
 
   List<String> get assetNames => switch (this) {
     macosArm64 => const ['DropDrawer-macOS-arm64.dmg', 'DropDrawer-macOS.dmg'],
+    macosX64 => const ['DropDrawer-macOS-x64.dmg'],
     windowsX64 => const ['DropDrawer-Windows-x64-Setup.exe'],
     linuxX64 => _linuxAssets('x64'),
     linuxArm64 => _linuxAssets('arm64'),

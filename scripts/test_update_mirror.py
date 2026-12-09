@@ -9,6 +9,13 @@ import sync_update_mirror as mirror
 
 
 class MirrorTest(unittest.TestCase):
+    def test_both_mac_installers_reach_the_same_feed(self):
+        names = ["DropDrawer-macOS-arm64.dmg", "DropDrawer-macOS-x64.dmg"]
+        rows = [dict(name=name, size=1, digest="sha256:" + "a" * 64) for name in names]
+        release = dict(tag_name="v1.0.0", assets=rows)
+        feed = json.loads(mirror.release_feed(mirror.select_assets([release])))
+        self.assertEqual(feed, [release])
+
     def test_feed_switches_with_verified_files_and_survives_failed_sync(self):
         name = "DropDrawer-Windows-x64-Setup.exe"
         row = {"name": name, "size": 3, "digest": "sha256:" + hashlib.sha256(b"exe").hexdigest()}

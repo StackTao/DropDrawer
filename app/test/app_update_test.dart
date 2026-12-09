@@ -148,6 +148,33 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   group('AppUpdateService', () {
+    test('Mac updates select only the matching CPU and keep legacy DMGs ARM-only', () async {
+      const arm = 'DropDrawer-macOS-arm64.dmg';
+      const intel = 'DropDrawer-macOS-x64.dmg';
+      const legacy = 'DropDrawer-macOS.dmg';
+      final rows = [
+        _release('v3.0.0', [_asset(legacy, 'old')]),
+        _release('v2.0.0', [_asset(arm, 'arm'), _asset(intel, 'intel')]),
+      ];
+      final service = AppUpdateService(
+        client: MockClient((_) async => http.Response(jsonEncode(rows), 200)),
+      );
+      addTearDown(service.close);
+      final from = Version.parse('1.0.0');
+      Future<AppUpdate?> check(UpdatePlatform platform) async =>
+          (await service.check(from, platform)).update;
+      expect(UpdatePlatform.macosX64.isDesktop, isTrue);
+      expect((await check(UpdatePlatform.macosX64))!.package.name, intel);
+      expect((await check(UpdatePlatform.macosArm64))!.package.name, legacy);
+      rows.removeAt(0);
+      expect((await check(UpdatePlatform.macosArm64))!.package.name, arm);
+      rows.single['assets'] = [_asset(arm, 'arm'), _asset(legacy, 'old')];
+      expect(await check(UpdatePlatform.macosX64), isNull);
+      rows.single['assets'] = [_asset(intel, 'intel')];
+      expect(await check(UpdatePlatform.macosArm64), isNull);
+    });
+
+
     test('picks the newest compatible package and skips drafts and downgrades', () async {
       final service = AppUpdateService(
         client: MockClient(
@@ -437,19 +464,21 @@ void main() {
       expect(c.showBanner, isTrue);
     });
 
-    test('macOS signature mismatch falls back to a manual install', () async {
-      final window = _FakeWindow()..installResult = UpdateInstallResult.signatureMismatch;
-      final service = _FakeService(result: (update: _update('0.2.0'), hasNewerRelease: true));
-      final c = await _controller(service: service, window: window);
-      addTearDown(c.dispose);
-      await c.check();
-      await c.install();
-      expect(c.phase, UpdatePhase.failed);
-      expect(c.message, contains('签名'));
-      expect(c.manualPackage, isNotNull);
-      await c.openManualPackage();
-      expect(window.opened, [c.manualPackage!.path]);
-    });
+    for (final platform in [UpdatePlatform.macosArm64, UpdatePlatform.macosX64]) {
+      test('$platform signature mismatch falls back to a manual install', () async {
+        final window = _FakeWindow()..installResult = UpdateInstallResult.signatureMismatch;
+        final service = _FakeService(result: (update: _update('0.2.0'), hasNewerRelease: true));
+        final c = await _controller(service: service, window: window, platform: platform);
+        addTearDown(c.dispose);
+        await c.check();
+        await c.install();
+        expect(c.phase, UpdatePhase.failed);
+        expect(c.message, contains('签名'));
+        expect(c.manualPackage, isNotNull);
+        await c.openManualPackage();
+        expect(window.opened, [c.manualPackage!.path]);
+      });
+    }
 
     test('Android signature mismatch explains reinstalling', () async {
       final window = _FakeWindow(mobile: true)..installResult = UpdateInstallResult.signatureMismatch;

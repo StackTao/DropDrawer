@@ -93,10 +93,13 @@ DropDrawer는 파일을 전송하고 임시로 보관하는 자체 호스팅 지
 | 플랫폼 | 설치 파일 또는 빌드 방법 |
 | --- | --- |
 | macOS (Apple silicon) | [DMG](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-macOS-arm64.dmg) |
+| macOS (Intel x64) | [DMG](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-macOS-x64.dmg) |
 | Windows (x64) | [Setup.exe](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Windows-x64-Setup.exe) |
 | Linux (x64, 미리보기) | [AppImage](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Linux-x64.AppImage) · [tar.gz](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Linux-x64.tar.gz) (`./install.sh`) |
 | Android | [ARM64 APK](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Android-arm64.apk) · [Universal APK](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Android-universal.apk) |
 | iOS 16.2+ | [IPA](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-iOS-native-arm64-unsigned.ipa) (서명 후 설치) |
+
+M 시리즈는 Apple Silicon, Intel Mac은 x64를 선택하세요. AI 파일 전송을 포함한 모든 기능을 사용하려면 macOS 14 이상을 권장합니다.
 
 Windows와 Linux 데스크톱 앱은 [공식 다운로드 페이지](https://drop.stacktao.cn/#download)에서 수동으로 업데이트할 수 있습니다.
 

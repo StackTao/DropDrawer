@@ -93,10 +93,13 @@ The iPhone drawer offers quick access to files, photos, and the clipboard. Synce
 | Platform | Installer or build option |
 | --- | --- |
 | macOS (Apple silicon) | [DMG](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-macOS-arm64.dmg) |
+| macOS (Intel x64) | [DMG](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-macOS-x64.dmg) |
 | Windows (x64) | [Setup.exe](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Windows-x64-Setup.exe) |
 | Linux (x64, preview) | [AppImage](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Linux-x64.AppImage) · [tar.gz](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Linux-x64.tar.gz) (`./install.sh`) |
 | Android | [ARM64 APK](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Android-arm64.apk) · [Universal APK](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Android-universal.apk) |
 | iOS 16.2+ | [IPA](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-iOS-native-arm64-unsigned.ipa) (sign before installing) |
+
+Choose Apple silicon for M-series Macs or Intel x64 for Intel Macs. For all features, including AI delivery, use macOS 14 or later. See the [Mac build guide](docs/APP_UPDATES.md#building-and-distributing-both-mac-installers).
 
 Windows and Linux desktop users can update manually from the [official download page](https://drop.stacktao.cn/#download).
 

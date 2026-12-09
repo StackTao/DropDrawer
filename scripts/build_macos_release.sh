@@ -4,6 +4,11 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
+case "${DROPDRAWER_MACOS_ARCH:-$(uname -m)}" in
+  arm64) ARCH=arm64; PACKAGE_ARCH=arm64; RUST_TARGET=aarch64-apple-darwin ;;
+  x64|x86_64) ARCH=x86_64; PACKAGE_ARCH=x64; RUST_TARGET=x86_64-apple-darwin ;;
+  *) echo "Expected arm64 or x64" >&2; exit 1 ;;
+esac
 INSTALL_TO_APPS=false
 NOTARIZE="${DROPDRAWER_NOTARIZE:-false}"
 for arg in "$@"; do
@@ -11,8 +16,16 @@ for arg in "$@"; do
     INSTALL_TO_APPS=true
   elif [[ "$arg" == "--notarize" ]]; then
     NOTARIZE=true
+  else
+    echo "Unknown option: $arg" >&2
+    exit 1
   fi
 done
+
+if [[ "$INSTALL_TO_APPS" == true && "$ARCH" != "$(uname -m)" ]]; then
+  echo "Refusing to replace the installed app with a cross build" >&2
+  exit 1
+fi
 
 # Release builds embed their tag for in-app updates; untagged builds are
 # development builds and never check for updates.
@@ -24,33 +37,61 @@ else
 fi
 
 echo "[1/5] Building native Rust P2P engine (release)..."
-cargo build --release -p p2p-core --offline
-DYLIB="$ROOT_DIR/target/release/libdropdrawer_p2p.dylib"
+# The SIMD proc macro in curve25519-dalek fails to load when cross-compiling
+# from Apple silicon. Native Intel builds retain the default optimized backend.
+if [[ "$ARCH" == x86_64 && "$(uname -m)" == arm64 ]]; then
+  export CARGO_TARGET_X86_64_APPLE_DARWIN_RUSTFLAGS="${CARGO_TARGET_X86_64_APPLE_DARWIN_RUSTFLAGS:+$CARGO_TARGET_X86_64_APPLE_DARWIN_RUSTFLAGS }"'--cfg=curve25519_dalek_backend="serial"'
+fi
+if [[ "$ARCH" == arm64 && "$(uname -m)" == arm64 ]]; then
+  # Preserve the native ARM linker defaults used by existing releases.
+  cargo build --release --locked -p p2p-core
+  DYLIB="$ROOT_DIR/target/release/libdropdrawer_p2p.dylib"
+else
+  MACOSX_DEPLOYMENT_TARGET=12.0 cargo build --release --locked -p p2p-core --target "$RUST_TARGET"
+  DYLIB="$ROOT_DIR/target/$RUST_TARGET/release/libdropdrawer_p2p.dylib"
+fi
 
 echo "[2/5] Building Flutter macOS Release app..."
-SNE_MANIFEST="$(ls -d "$HOME/.pub-cache/hosted/pub.dev"/super_native_extensions-*/rust/Cargo.toml 2>/dev/null | head -n 1 || true)"
+(cd app && flutter pub get --enforce-lockfile)
+SNE_MANIFEST=$(ruby -rjson -ruri -e '
+  config = File.expand_path("app/.dart_tool/package_config.json")
+  package = JSON.parse(File.read(config))["packages"].find { |p| p["name"] == "super_native_extensions" }
+  puts File.join(URI::DEFAULT_PARSER.unescape(URI.join("file://" + config, package.fetch("rootUri")).path), "rust/Cargo.toml")
+')
 SNE_TARGET_DIR="$ROOT_DIR/app/build/macos/Build/Intermediates.noindex/Pods.build/Release/super_native_extensions.build"
-if [[ -n "$SNE_MANIFEST" ]]; then
-  echo "  Pre-building super_native_extensions (arm64 release)..."
+if [[ -f "$SNE_MANIFEST" ]]; then
+  echo "  Pre-building super_native_extensions ($ARCH release)..."
   CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_PANIC=unwind \
     cargo build --manifest-path "$SNE_MANIFEST" -p super_native_extensions --release \
-    --target aarch64-apple-darwin --target-dir "$SNE_TARGET_DIR"
+    --target "$RUST_TARGET" --target-dir "$SNE_TARGET_DIR"
 fi
-(cd "$ROOT_DIR/app" && flutter analyze && CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_PANIC=unwind flutter build macos --release \
+# Apply the same architecture to Runner, Pods and Flutter native assets.
+config=$(mktemp -d)
+trap 'rm -f "$config/arch.xcconfig"; rmdir "$config"' EXIT
+printf 'ARCHS = %s\nONLY_ACTIVE_ARCH = NO\n' "$ARCH" > "$config/arch.xcconfig"
+(cd "$ROOT_DIR/app" && flutter analyze --no-pub && XCODE_XCCONFIG_FILE="$config/arch.xcconfig" CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_PANIC=unwind flutter build macos --no-pub --release \
   "--dart-define=DROPDRAWER_RELEASE_TAG=$RELEASE_TAG")
 
 RAW_APP="$ROOT_DIR/app/build/macos/Build/Products/Release/dropdrawer_app.app"
 DIST_DIR="$ROOT_DIR/dist"
-STAGING_DIR="$DIST_DIR/dmg_staging"
-APP_BUNDLE="$DIST_DIR/DropDrawer.app"
-DMG_PATH="$DIST_DIR/DropDrawer-macOS.dmg"
+STAGING_DIR="$DIST_DIR/dmg_staging-$PACKAGE_ARCH"
+APP_BUNDLE="$DIST_DIR/$PACKAGE_ARCH/DropDrawer.app"
+DMG_PATH="$DIST_DIR/DropDrawer-macOS-$PACKAGE_ARCH.dmg"
 
 echo "[3/5] Preparing DropDrawer.app and embedding libdropdrawer_p2p.dylib..."
 rm -rf "$APP_BUNDLE" "$STAGING_DIR" "$DMG_PATH"
-mkdir -p "$DIST_DIR"
+mkdir -p "$DIST_DIR/$PACKAGE_ARCH"
 cp -R "$RAW_APP" "$APP_BUNDLE"
 mkdir -p "$APP_BUNDLE/Contents/Frameworks"
 cp "$DYLIB" "$APP_BUNDLE/Contents/Frameworks/libdropdrawer_p2p.dylib"
+
+# dart compile exe produces a host executable. Cross builds need the
+# matching Dart SDK for the target architecture (run via Rosetta on arm64).
+helper="$APP_BUNDLE/Contents/Helpers/dropdrawer-push"
+if ! lipo "$helper" -verify_arch "$ARCH" 2>/dev/null; then
+  : "${DROPDRAWER_TARGET_DART:?Set this to the target SDK dart executable}"
+  (cd app && "$DROPDRAWER_TARGET_DART" compile exe tool/dropdrawer_push.dart -o "$helper")
+fi
 
 echo "[4/5] Signing DropDrawer.app..."
 SIGN_ID="${DROPDRAWER_SIGN_IDENTITY:-}"
@@ -82,6 +123,7 @@ else
     "$APP_BUNDLE"
 fi
 codesign --verify --deep --strict "$APP_BUNDLE"
+"$ROOT_DIR/scripts/check_macos_bundle.sh" "$APP_BUNDLE" "$ARCH"
 
 echo "[5/5] Creating distributable DMG: $DMG_PATH"
 mkdir -p "$STAGING_DIR"

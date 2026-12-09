@@ -93,10 +93,13 @@ DropDrawer 是一款可自行架設的跨平台檔案傳輸與暫存工具。桌
 | 平台 | 安裝套件或建置方式 |
 | --- | --- |
 | macOS（Apple silicon） | [DMG](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-macOS-arm64.dmg) |
+| macOS（Intel x64） | [DMG](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-macOS-x64.dmg) |
 | Windows（x64） | [Setup.exe](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Windows-x64-Setup.exe) |
 | Linux（x64，預覽） | [AppImage](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Linux-x64.AppImage) · [tar.gz](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Linux-x64.tar.gz) (`./install.sh`) |
 | Android | [ARM64 APK](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Android-arm64.apk) · [Universal APK](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Android-universal.apk) |
 | iOS 16.2+ | [IPA](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-iOS-native-arm64-unsigned.ipa) (請自行簽署後安裝) |
+
+M 系列請選 Apple Silicon，Intel 處理器請選 x64。若要使用 AI 檔案投遞等完整功能，建議使用 macOS 14 或更新版本。
 
 Windows 與 Linux 桌面版請從[官網下載頁](https://drop.stacktao.cn/#download)手動更新。
 

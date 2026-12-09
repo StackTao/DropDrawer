@@ -134,27 +134,32 @@ void main() {
       );
       final bridge = DesktopDelivery(() => account, environment: env);
       addTearDown(bridge.stop);
-      final config = jsonDecode(
-        await File('.dart_tool/package_config.json').readAsString(),
-      );
-      final flutter = Directory.fromUri(
-        Uri.parse(config['flutterRoot'] as String),
-      );
-      final dart = File(
-        '${flutter.path}/bin/cache/dart-sdk/bin/dart${Platform.isWindows ? '.exe' : ''}',
-      );
       final helper = File(
         '${home.path}/dropdrawer-push${Platform.isWindows ? '.exe' : ''}',
       );
-      final build = await Process.run(dart.path, [
-        'compile',
-        'exe',
-        '--packages=.dart_tool/package_config.json',
-        'tool/dropdrawer_push.dart',
-        '-o',
-        helper.path,
-      ]);
-      expect(build.exitCode, 0, reason: '${build.stdout} ${build.stderr}');
+      final packaged = Platform.environment['DROPDRAWER_TEST_DELIVERY_HELPER'];
+      if (packaged != null) {
+        await File(packaged).copy(helper.path);
+      } else {
+        final config = jsonDecode(
+          await File('.dart_tool/package_config.json').readAsString(),
+        );
+        final flutter = Directory.fromUri(
+          Uri.parse(config['flutterRoot'] as String),
+        );
+        final dart = File(
+          '${flutter.path}/bin/cache/dart-sdk/bin/dart${Platform.isWindows ? '.exe' : ''}',
+        );
+        final build = await Process.run(dart.path, [
+          'compile',
+          'exe',
+          '--packages=.dart_tool/package_config.json',
+          'tool/dropdrawer_push.dart',
+          '-o',
+          helper.path,
+        ]);
+        expect(build.exitCode, 0, reason: '${build.stdout} ${build.stderr}');
+      }
       final skill = File(
         '${home.path}/.agents/skills/dropdrawer-push/SKILL.md',
       );

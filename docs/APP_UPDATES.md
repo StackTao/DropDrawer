@@ -4,7 +4,7 @@ Release builds check the [official update feed](https://drop.stacktao.cn/api/upd
 
 | Platform | What **更新** does |
 | --- | --- |
-| macOS (Apple silicon) | Downloads the DMG, checks its size and SHA-256, and mounts it. If the app inside is signed by the same certificate as the running app, DropDrawer quits, replaces itself and relaunches. Otherwise it offers to open the DMG for a manual install. |
+| macOS (Apple silicon and Intel) | Downloads the DMG, checks its size and SHA-256, and mounts it. If the app inside is signed by the same certificate as the running app, DropDrawer quits, replaces itself and relaunches. Otherwise it offers to open the DMG for a manual install. |
 | Windows (x64) | Verifies a detached Ed25519 release signature, downloads the installer, checks its size and SHA-256, and runs it with `/SILENT /UPDATE=1`. The installer closes DropDrawer, upgrades it and starts the new version. |
 | Android | Downloads the APK, checks its size and SHA-256, and opens the system installer. If the APK is signed with a different key than the installed app, DropDrawer explains that the old version must be uninstalled first. |
 | Native iOS | Opens the release page. Download and sign the IPA before installing. |
@@ -19,12 +19,26 @@ Only **release builds** take part. A release build embeds its tag with `--dart-d
 
    | Platform | Build | Release asset |
    | --- | --- | --- |
-   | macOS | `DROPDRAWER_RELEASE_TAG=v0.2.0 ./scripts/build_macos_release.sh`. A release build must be signed with a certificate (set `DROPDRAWER_SIGN_IDENTITY` if needed); always use the same one, or installed apps cannot update themselves. | `DropDrawer-macOS-arm64.dmg`, or the script's own output name `DropDrawer-macOS.dmg` |
+   | macOS | `DROPDRAWER_RELEASE_TAG=v0.2.0 ./scripts/build_macos_release.sh`. A release build must be signed with a certificate (set `DROPDRAWER_SIGN_IDENTITY` if needed); always use the same one, or installed apps cannot update themselves. | `DropDrawer-macOS-arm64.dmg` and `DropDrawer-macOS-x64.dmg` |
    | Windows | Run the **Windows installer** workflow with `release_tag`. | `DropDrawer-Windows-x64-Setup.exe` |
    | Android | Run the **Android APK** workflow with `release_tag`. It signs with the distribution key from the repository secrets below. | `DropDrawer-Android-arm64.apk` and `DropDrawer-Android-universal.apk` |
    | Linux | Run the **Linux desktop** workflow with `release_tag`. An AppImage replaces itself; a folder install made by `install.sh` (in the home folder) swaps in the tarball's folder. Other installs are not updated in the app. | `DropDrawer-Linux-x64.AppImage` and `DropDrawer-Linux-x64.tar.gz` |
 
 4. Create a public, non-draft GitHub release for the tag and attach the assets under exactly these names. GitHub records each asset's SHA-256 digest, which clients check after downloading. Assets without a digest are ignored.
+
+### Building and distributing both Mac installers
+
+The **macOS DMG** workflow builds on native Apple silicon and Intel runners. Use the same release tag and signing identity for both. Attach both DMGs with their original filenames and include both in the release checksums. Update the mirror sync script and the website before announcing Intel support. Older unsuffixed DMGs remain eligible only on Apple silicon. The standalone CLI installer already selects the matching CPU automatically.
+
+Local builds default to the host CPU. On Apple silicon, install Rosetta and the Rust target with `rustup target add x86_64-apple-darwin`. Obtain the Intel Dart SDK matching Flutter's engine revision from the official Flutter artifacts (`flutter_infra_release/flutter/<engine revision>/dart-sdk-darwin-x64.zip`). Then run:
+
+```sh
+DROPDRAWER_MACOS_ARCH=x64 DROPDRAWER_TARGET_DART=/absolute/path/to/dart-sdk/bin/dart ./scripts/build_macos_release.sh
+```
+
+Build sequentially in one checkout. Apps are staged under `dist/arm64/` and `dist/x64/`. The packager checks every Mach-O image, reports deployment targets and verifies signatures. The Runner targets macOS 12. Flutter's Objective-C dependency targets 13 and the embedded AI helper targets 14 with Flutter 3.44.0. Use macOS 14 or later for full functionality. Verify older systems on hardware before advertising support.
+
+Before release, test clean launch, sign-in, drag and drop, clipboard, shortcuts, LAN transfer between architectures, cloud transfer and Skill delivery. Upgrade a signed test build on each CPU and verify the app reopens with the existing account. Check that a wrong-architecture image is rejected.
 
 ### Windows and Linux release signatures
 

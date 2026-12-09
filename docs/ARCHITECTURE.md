@@ -143,7 +143,7 @@ Dart 侧通过 [drawer_window_service.dart](../app/lib/services/drawer_window_se
 - **菜单与状态栏 (`AppDelegate.swift`)**：原生 `NSMenu`（含 SF Symbols），状态栏左键菜单常驻，支持 `⌘Q` 退出。登录和常规窗口始终显示 Dock 图标，关闭窗口后可从 Dock 重新打开。切回边缘抽屉时按用户偏好显示或隐藏图标。Windows 登录和常规窗口保留任务栏入口，有托盘时关闭会最小化。边缘抽屉按任务栏偏好显示，托盘不可用时保留任务栏入口。
 - **全局快捷键**：基于 `CGEvent.tapCreate`（辅助功能）+ `NSEvent.addGlobalMonitorForEvents`（输入监控）+ 本地监听，支持实时录制与权限状态检测。
 - **文件与媒体**：原生 `ImageIO` 缩略图生成、剪贴板读写（文件/截图/文本）、`/usr/bin/ditto` 文件夹无损 ZIP 打包。
-- **签名与打包**：`scripts/build_macos_release.sh` 固定 `arm64` Release，预编译 `super_native_extensions`（`LTO=false`、`panic=unwind`），嵌入 `libdropdrawer_p2p.dylib` 并使用 Apple Development 证书签名（保证重新打包后 macOS 辅助功能 TCC 权限不失效）。
+- **签名与打包**：`scripts/build_macos_release.sh` 分别构建 Apple Silicon 和 Intel Release，检查包内原生组件架构，预编译 `super_native_extensions`（`LTO=false`、`panic=unwind`），嵌入 `libdropdrawer_p2p.dylib` 并使用 Apple Development 证书签名（保证重新打包后 macOS 辅助功能 TCC 权限不失效）。
 
 ### 4.2 Windows (`app/windows/runner/` + `deploy/windows/`)
 - **窗口与托盘 (`drawer_window.cpp`)**：单实例互斥锁 `Local\DropDrawer`、系统托盘图标与右键菜单、`WS_POPUP` 贴边抽屉、Windows 11 用 `DWMWA_WINDOW_CORNER_PREFERENCE` 系统圆角（Windows 10 回退 `CreateRoundRectRgn` 按 DPI 缩放裁剪，响应 `WM_DPICHANGED` 与 `WM_DISPLAYCHANGE`）、折叠手柄与展开态顶部拖条支持上下滑动与跨屏左右停靠。
