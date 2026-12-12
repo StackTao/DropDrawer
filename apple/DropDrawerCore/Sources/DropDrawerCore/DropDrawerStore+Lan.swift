@@ -47,7 +47,7 @@ final class StoreLanBackend: LanBackend {
         self.store = store
     }
 
-    private var bridge: P2PBridge? { store?.p2p }
+    var bridge: P2PBridge? { store?.p2p }
 
     func ensureNode() async -> Bool { await store?.ensureNodeForLan() ?? false }
 
