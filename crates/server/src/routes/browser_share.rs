@@ -262,7 +262,7 @@ pub(super) async fn offer(
         ));
     }
     state.browser_share_offers_by_ip.record_failure(&ip);
-    let (share, item) = transfer_item(
+    let (_share, item) = transfer_item(
         &state, &ip, &code, &request.item_id, request.passcode.as_deref(), request.preview_grant.as_deref(),
     ).await?;
     let sdp = data_offer(&request.sdp).ok_or_else(|| {
@@ -272,11 +272,13 @@ pub(super) async fn offer(
         )
     })?;
     let device = source_device(&state, &item).ok_or_else(unavailable)?;
+    // The source device belongs to whoever put the item there (a team member for team items).
+    let source_user = item.user_id.clone();
     let id = Uuid::new_v4().to_string();
     let start_token = Uuid::new_v4().to_string();
     let (tx, rx) = oneshot::channel();
     let session = Session {
-        source: (share.user_id.clone(), device.clone()),
+        source: (source_user.clone(), device.clone()),
         client: ip.clone(),
         code,
         item_id: item.id.clone(),
@@ -290,7 +292,7 @@ pub(super) async fn offer(
         return Err(unavailable());
     }
     let sent = state.send_to_device(
-        &share.user_id,
+        &source_user,
         &device,
         WsEvent::BrowserShareOffer {
             session_id: id.clone(),

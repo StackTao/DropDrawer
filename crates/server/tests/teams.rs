@@ -250,3 +250,225 @@ async fn names_are_validated_and_the_owner_can_rename_and_delete() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(get(&app, "/api/teams", &alice).await.1, json!([]));
 }
+
+// ---- Team items ----
+
+async fn device(app: &Router, token: &str, name: &str) -> String {
+    let (status, body) = post(app, "/api/devices", token, json!({"name": name, "platform": "macos"})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body["id"].as_str().unwrap().to_string()
+}
+
+async fn put_file(app: &Router, token: &str, team: Option<&str>, device: &str, bytes: &[u8]) -> Value {
+    let uri = match team {
+        Some(team) => format!("/api/drawer/items?space=team:{team}"),
+        None => "/api/drawer/items".to_string(),
+    };
+    let (status, item) = post(
+        app,
+        &uri,
+        token,
+        json!({"device_id": device, "kind": "file", "name": "plan.pdf", "size": bytes.len(),
+               "transfer_mode": "cloud_cached"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{item}");
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri(format!("/api/drawer/items/{}/upload", item["id"].as_str().unwrap()))
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .body(Body::from(bytes.to_vec()))
+        .unwrap();
+    assert_eq!(app.clone().oneshot(req).await.unwrap().status(), StatusCode::OK);
+    item
+}
+
+async fn download(app: &Router, token: &str, item: &str) -> (StatusCode, Vec<u8>) {
+    let req = Request::builder()
+        .uri(format!("/api/drawer/items/{item}/download"))
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let status = resp.status();
+    (status, axum::body::to_bytes(resp.into_body(), 1 << 20).await.unwrap().to_vec())
+}
+
+fn listen(state: &AppState, user: &str, device: &str) -> tokio::sync::mpsc::Receiver<protocol::WsEvent> {
+    let (tx, rx) = tokio::sync::mpsc::channel(32);
+    state.connections.insert((user.to_string(), device.to_string()), tx.into());
+    rx
+}
+
+fn drain(rx: &mut tokio::sync::mpsc::Receiver<protocol::WsEvent>) -> Vec<protocol::WsEvent> {
+    std::iter::from_fn(|| rx.try_recv().ok()).collect()
+}
+
+async fn user_id(app: &Router, token: &str) -> String {
+    get(app, "/api/auth/me", token).await.1["id"].as_str().unwrap().to_string()
+}
+
+#[tokio::test]
+async fn members_share_a_drawer_that_outsiders_and_leavers_cannot_reach() {
+    let (app, state, _tmp) = server();
+    let alice = register(&app, "alice").await;
+    let bob = register(&app, "bob").await;
+    let mallory = register(&app, "mallory").await;
+    let team = create_team(&app, &alice, "Studio").await;
+    let code = invite(&app, &alice, &team, json!({})).await;
+    join(&app, &bob, &code).await;
+    let alice_mac = device(&app, &alice, "Alice Mac").await;
+    let bob_mac = device(&app, &bob, "Bob Mac").await;
+    let mut bob_socket = listen(&state, &user_id(&app, &bob).await, &bob_mac);
+    let mut mallory_socket = listen(&state, &user_id(&app, &mallory).await, "m");
+
+    let item = put_file(&app, &alice, Some(&team), &alice_mac, b"team bytes").await;
+    let id = item["id"].as_str().unwrap();
+    assert_eq!(item["team_id"], team.as_str());
+    assert!(
+        drain(&mut bob_socket).iter().any(|e| matches!(e, protocol::WsEvent::ItemAdded(i) if i.id == id)),
+        "bob's device hears about the new team item"
+    );
+    assert!(drain(&mut mallory_socket).is_empty());
+
+    // The team list has it, with who put it there; personal drawers do not.
+    let space = format!("/api/drawer/items?space=team:{team}");
+    let (status, listed) = get(&app, &space, &bob).await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    assert_eq!(listed[0]["id"], id);
+    assert_eq!(listed[0]["added_by"], "alice");
+    assert_eq!(listed[0]["owner_device_name"], "Alice Mac");
+    assert_eq!(get(&app, "/api/drawer/items", &alice).await.1, json!([]));
+    assert_eq!(get(&app, &space, &mallory).await.0, StatusCode::NOT_FOUND);
+
+    // Bob downloads from Alice's storage; outsiders get nothing.
+    let plan = get(&app, &format!("/api/drawer/items/{id}/download-plan?requester_device_id={bob_mac}"), &bob).await.1;
+    assert_eq!(plan["cloud"]["url"], format!("/api/drawer/items/{id}/download"));
+    assert_eq!(download(&app, &bob, id).await, (StatusCode::OK, b"team bytes".to_vec()));
+    assert_eq!(download(&app, &mallory, id).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(
+        get(&app, &format!("/api/drawer/items/{id}/download-plan"), &mallory).await.0,
+        StatusCode::NOT_FOUND
+    );
+    // Only the member who put it there uploads its content.
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri(format!("/api/drawer/items/{id}/upload"))
+        .header(header::AUTHORIZATION, format!("Bearer {bob}"))
+        .body(Body::from("overwrite"))
+        .unwrap();
+    assert_eq!(app.clone().oneshot(req).await.unwrap().status(), StatusCode::NOT_FOUND);
+    // Outsiders cannot add to or share from the team either.
+    let (status, _) = post(
+        &app,
+        &space,
+        &mallory,
+        json!({"device_id": "m", "kind": "text", "name": "x", "size": 1, "text_content": "x", "transfer_mode": "cloud_cached"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(post(&app, &format!("/api/drawer/items/{id}/share"), &mallory, json!({})).await.0, StatusCode::NOT_FOUND);
+    let (status, share) = post(&app, &format!("/api/drawer/items/{id}/share"), &bob, json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{share}");
+
+    // Once Bob leaves, the next request finds nothing.
+    let bob_id = user_id(&app, &bob).await;
+    let (status, _) = call(&app, Method::DELETE, &format!("/api/teams/{team}/members/{bob_id}"), Some(&bob), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(drain(&mut bob_socket).iter().any(|e| matches!(e, protocol::WsEvent::TeamsChanged)));
+    assert_eq!(download(&app, &bob, id).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(get(&app, &space, &bob).await.0, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn any_member_can_remove_team_items_and_the_log_records_it() {
+    let (app, state, _tmp) = server();
+    let alice = register(&app, "alice").await;
+    let bob = register(&app, "bob").await;
+    let team = create_team(&app, &alice, "Studio").await;
+    join(&app, &bob, &invite(&app, &alice, &team, json!({})).await).await;
+    let alice_mac = device(&app, &alice, "Alice Mac").await;
+    let item = put_file(&app, &alice, Some(&team), &alice_mac, b"bytes").await;
+    let id = item["id"].as_str().unwrap();
+    let (status, text) = post(
+        &app,
+        &format!("/api/drawer/items?space=team:{team}"),
+        &bob,
+        json!({"device_id": "b", "kind": "text", "name": "wifi password", "size": 6,
+               "text_content": "hunter", "transfer_mode": "cloud_cached"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let mut alice_socket = listen(&state, &user_id(&app, &alice).await, &alice_mac);
+
+    let (status, _) = call(&app, Method::DELETE, &format!("/api/drawer/items/{id}"), Some(&bob), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(drain(&mut alice_socket).iter().any(|e| matches!(e, protocol::WsEvent::ItemDeleted { item_id } if item_id == id)));
+    assert!(state.db.list_all_items_put_by(&user_id(&app, &alice).await).unwrap().is_empty());
+
+    let (_, audit) = get(&app, &format!("/api/teams/{team}/audit"), &alice).await;
+    let entries: Vec<(String, Value)> = audit
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| (e["action"].as_str().unwrap().to_string(), e["detail"].clone()))
+        .collect();
+    assert!(entries.contains(&("item.add".into(), json!("plan.pdf"))));
+    assert!(entries.contains(&("item.remove".into(), json!("plan.pdf"))));
+    // Text items are logged without their name or content.
+    assert!(entries.contains(&("item.add".into(), Value::Null)));
+    assert!(!audit.to_string().contains("hunter") && !audit.to_string().contains("wifi"));
+}
+
+#[tokio::test]
+async fn deleting_a_team_removes_its_stored_files() {
+    let (app, state, tmp) = server();
+    let alice = register(&app, "alice").await;
+    let bob = register(&app, "bob").await;
+    let team = create_team(&app, &alice, "Temp").await;
+    join(&app, &bob, &invite(&app, &alice, &team, json!({})).await).await;
+    let bob_mac = device(&app, &bob, "Bob Mac").await;
+    put_file(&app, &bob, Some(&team), &bob_mac, b"team copy").await;
+    let personal = put_file(&app, &bob, None, &bob_mac, b"mine").await;
+    let stored = |dir: &std::path::Path| {
+        walk(dir).into_iter().filter(|p| p.is_file()).count()
+    };
+    assert_eq!(stored(&tmp.path().join("blobs")), 2);
+
+    let (status, _) = call(&app, Method::DELETE, &format!("/api/teams/{team}"), Some(&alice), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(stored(&tmp.path().join("blobs")), 1);
+    let left = state.db.list_all_items_put_by(&user_id(&app, &bob).await).unwrap();
+    assert_eq!(left.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), [personal["id"].as_str().unwrap()]);
+}
+
+#[tokio::test]
+async fn an_owner_closing_their_account_takes_the_team_with_it() {
+    let (app, state, tmp) = server();
+    let alice = register(&app, "alice").await;
+    let bob = register(&app, "bob").await;
+    let team = create_team(&app, &alice, "Gone").await;
+    join(&app, &bob, &invite(&app, &alice, &team, json!({})).await).await;
+    let bob_mac = device(&app, &bob, "Bob Mac").await;
+    put_file(&app, &bob, Some(&team), &bob_mac, b"team copy").await;
+    let mut bob_socket = listen(&state, &user_id(&app, &bob).await, &bob_mac);
+
+    let (status, body) = post(&app, "/api/auth/me/delete", &alice, json!({"password": "test-password"})).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(get(&app, "/api/teams", &bob).await.1, json!([]));
+    assert!(drain(&mut bob_socket).iter().any(|e| matches!(e, protocol::WsEvent::TeamsChanged)));
+    assert_eq!(walk(&tmp.path().join("blobs")).into_iter().filter(|p| p.is_file()).count(), 0);
+}
+
+fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .flat_map(|e| {
+            let path = e.path();
+            if path.is_dir() { walk(&path) } else { vec![path] }
+        })
+        .collect()
+}

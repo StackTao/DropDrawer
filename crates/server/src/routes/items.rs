@@ -1,5 +1,5 @@
-//! Drawer items: create, delete, cloud upload plans and streaming uploads,
-//! download plans (P2P, LAN replicas, cloud) and server-side downloads.
+//! Drawer items: list, create and delete (personal or team drawers), cloud
+//! upload plans and streaming uploads. Downloads are in `downloads.rs`.
 
 use super::*;
 
@@ -12,6 +12,35 @@ pub(super) struct ListItemsQuery {
     /// clients omit it and see everything (tokens are per account anyway).
     #[serde(default)]
     device_id: Option<String>,
+    /// `personal` (the default) or `team:<id>`.
+    #[serde(default)]
+    space: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct SpaceQuery {
+    #[serde(default)]
+    space: Option<String>,
+}
+
+pub(super) fn item_gone() -> (StatusCode, String) {
+    (StatusCode::NOT_FOUND, t!("条目不存在或已被移出", "The item doesn't exist or was removed").to_string())
+}
+
+/// The caller's personal item, or an item of one of their teams.
+pub(super) fn readable_item(state: &AppState, user_id: &str, id: &str) -> Result<DrawerItemRow, (StatusCode, String)> {
+    crate::access::accessible_item(&state.db, id, user_id)
+        .map_err(internal_err)?
+        .ok_or_else(item_gone)
+}
+
+/// Only the member who put an item there uploads its content.
+fn own_item(state: &AppState, user_id: &str, id: &str) -> Result<DrawerItemRow, (StatusCode, String)> {
+    let item = readable_item(state, user_id, id)?;
+    if item.user_id != user_id {
+        return Err(item_gone());
+    }
+    Ok(item)
 }
 
 pub(super) async fn list_drawer_items(
@@ -19,9 +48,13 @@ pub(super) async fn list_drawer_items(
     State(state): State<Arc<AppState>>,
     Query(query): Query<ListItemsQuery>,
 ) -> Result<Json<Vec<DrawerItem>>, (StatusCode, String)> {
-    let mut items = state
-        .list_hydrated_items(&auth.user_id)
-        .map_err(internal_err)?;
+    let space = crate::access::Space::parse(query.space.as_deref())?;
+    crate::access::require_writable(&state.db, &space, &auth.user_id)?;
+    let mut items = match space.team_id() {
+        None => state.list_hydrated_items(&auth.user_id),
+        Some(team_id) => state.list_hydrated_team_items(team_id),
+    }
+    .map_err(internal_err)?;
     if let Some(device) = query.device_id.as_deref() {
         items.retain(|item| item.is_for_device(device));
     }
@@ -53,8 +86,12 @@ pub(super) async fn create_drawer_item(
     auth: AuthUser,
     State(state): State<Arc<AppState>>,
     headers: axum::http::HeaderMap,
+    Query(space): Query<SpaceQuery>,
     Json(req): Json<CreateDrawerItemRequest>,
 ) -> Result<Json<DrawerItem>, (StatusCode, String)> {
+    let space = crate::access::Space::parse(space.space.as_deref())?;
+    crate::access::require_writable(&state.db, &space, &auth.user_id)?;
+    let team_id = space.team_id().map(str::to_owned);
     // The share extension retries queued entries after a lost response. Give one
     // queue entry a stable UUID within this account/device, before checking quota.
     let (id, _retry_lock) = if let Some(key) = headers.get("idempotency-key") {
@@ -79,14 +116,18 @@ pub(super) async fn create_drawer_item(
     } else {
         (Uuid::new_v4().to_string(), None)
     };
-    let target_device_ids = checked_targets(&state, &auth.user_id, req.target_device_ids)?;
+    // Team items go to every member; choosing devices only applies to one's own drawer.
+    let target_device_ids = match team_id {
+        None => checked_targets(&state, &auth.user_id, req.target_device_ids)?,
+        Some(_) => Vec::new(),
+    };
     policy::ensure_item_slot(&state, &auth.user_id)?;
     let now = Utc::now();
     let expires_at = Some(policy::item_expiry(&state, req.ttl_hours, now));
 
     let is_text = req.kind == protocol::DrawerItemKind::Text;
     let row = DrawerItemRow {
-        team_id: None,
+        team_id: team_id.clone(),
         id: id.clone(),
         user_id: auth.user_id.clone(),
         owner_device_id: req.device_id,
@@ -116,7 +157,32 @@ pub(super) async fn create_drawer_item(
 
     state.broadcast_item(&hydrated, WsEvent::ItemAdded(hydrated.clone()));
     crate::push::notify_item_added(&state, &auth.user_id, &hydrated);
+    if let Some(team_id) = &team_id {
+        audit_item(&state, team_id, &auth.user_id, "item.add", &hydrated.id, &hydrated);
+    }
     Ok(Json(hydrated))
+}
+
+/// Records a team item action; text items are named only by kind (4b).
+fn audit_item(state: &AppState, team_id: &str, actor: &str, action: &str, item_id: &str, item: &DrawerItem) {
+    let detail = (item.kind != protocol::DrawerItemKind::Text).then_some(item.name.as_str());
+    if let Err(err) = state.db.add_team_audit(team_id, actor, action, Some(item_id), detail) {
+        tracing::warn!(team_id, "cannot record team audit entry: {err}");
+    }
+}
+
+/// Removes an item the caller can reach: their own, or any item of a team
+/// they are in. `Ok(false)` when there is no such item.
+async fn remove_item(state: &AppState, user_id: &str, id: &str) -> anyhow::Result<bool> {
+    let Some(item) = crate::access::accessible_item(&state.db, id, user_id)? else {
+        return Ok(false);
+    };
+    let hydrated = item.team_id.as_ref().map(|_| crate::db::hydrate_drawer_item(&item, &[], &[]));
+    let deleted = state.delete_drawer_item(&item.user_id, id).await?;
+    if let (true, Some(team_id), Some(hydrated)) = (deleted, &item.team_id, &hydrated) {
+        audit_item(state, team_id, user_id, "item.remove", id, hydrated);
+    }
+    Ok(deleted)
 }
 
 pub(super) async fn delete_drawer_item(
@@ -124,8 +190,7 @@ pub(super) async fn delete_drawer_item(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Result<StatusCode, (StatusCode, String)> {
-    let deleted = state
-        .delete_drawer_item(&auth.user_id, &id)
+    let deleted = remove_item(&state, &auth.user_id, &id)
         .await
         .map_err(|_| {
             tracing::warn!(item_id = %id, "drawer resource deletion failed");
@@ -151,12 +216,16 @@ pub(super) struct BatchDeleteRequest {
 pub(super) async fn batch_delete_drawer_items(
     auth: AuthUser,
     State(state): State<Arc<AppState>>,
+    Query(space): Query<SpaceQuery>,
     Json(req): Json<BatchDeleteRequest>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let space = crate::access::Space::parse(space.space.as_deref())?;
+    crate::access::require_writable(&state.db, &space, &auth.user_id)?;
     let mut targets = if req.clear_all {
-        state
-            .db
-            .list_all_drawer_items(&auth.user_id)
+        match space.team_id() {
+            None => state.db.list_all_drawer_items(&auth.user_id),
+            Some(team_id) => state.db.list_all_team_items(team_id),
+        }
             .map_err(internal_err)?
             .into_iter()
             .map(|item| item.id)
@@ -170,7 +239,7 @@ pub(super) async fn batch_delete_drawer_items(
     let mut deleted_ids = Vec::with_capacity(targets.len());
     let mut failed_ids = Vec::new();
     for id in targets {
-        match state.delete_drawer_item(&auth.user_id, &id).await {
+        match remove_item(&state, &auth.user_id, &id).await {
             Ok(true) => deleted_ids.push(id),
             Ok(false) => {}
             Err(_) => {
@@ -236,11 +305,7 @@ pub(super) async fn request_upload_plan(
     Json(req): Json<UploadPlanRequest>,
 ) -> Result<Json<UploadPlan>, (StatusCode, String)> {
     let _item_lock = state.lock_drawer_item(&id).await;
-    let item = state
-        .db
-        .get_drawer_item(&id, &auth.user_id)
-        .map_err(internal_err)?
-        .ok_or_else(|| (StatusCode::NOT_FOUND, t!("条目不存在或已被移出", "The item doesn't exist or was removed").to_string()))?;
+    let item = own_item(&state, &auth.user_id, &id)?;
 
     let backend_id = req
         .storage_backend_id
@@ -343,11 +408,7 @@ pub(super) async fn stream_upload_item(
     body: Body,
 ) -> Result<Json<DrawerItem>, (StatusCode, String)> {
     let _item_lock = state.lock_drawer_item(&id).await;
-    let item = state
-        .db
-        .get_drawer_item(&id, &auth.user_id)
-        .map_err(internal_err)?
-        .ok_or_else(|| (StatusCode::NOT_FOUND, t!("条目不存在或已被移出", "The item doesn't exist or was removed").to_string()))?;
+    let item = own_item(&state, &auth.user_id, &id)?;
 
     let backend = state
         .resolve_backend(
@@ -444,11 +505,7 @@ pub(super) async fn confirm_direct_upload(
     Json(req): Json<ConfirmUploadRequest>,
 ) -> Result<Json<DrawerItem>, (StatusCode, String)> {
     let _item_lock = state.lock_drawer_item(&id).await;
-    let item = state
-        .db
-        .get_drawer_item(&id, &auth.user_id)
-        .map_err(internal_err)?
-        .ok_or_else(|| (StatusCode::NOT_FOUND, t!("条目不存在或已被移出", "The item doesn't exist or was removed").to_string()))?;
+    let item = own_item(&state, &auth.user_id, &id)?;
     let backend = state
         .db
         .get_storage_backend(&req.storage_backend_id, &auth.user_id)
@@ -509,255 +566,4 @@ pub(super) async fn confirm_direct_upload(
         .ok_or_else(|| (StatusCode::NOT_FOUND, t!("条目不存在或已被移出", "The item doesn't exist or was removed").to_string()))?;
     state.broadcast_item(&hydrated, WsEvent::ItemUpdated(hydrated.clone()));
     Ok(Json(hydrated))
-}
-
-#[derive(Debug, Deserialize)]
-pub(super) struct DownloadPlanQuery {
-    #[serde(default)]
-    prefer_replica: bool,
-    #[serde(default)]
-    requester_device_id: Option<String>,
-}
-
-// Private addresses can be routed on a wider LAN than /24. Prefer subnet
-// matches, and let QUIC authenticate the peer and confirm actual reachability.
-pub(super) fn lan_candidates(requester: &[String], source: &[String]) -> (bool, Vec<String>) {
-    use std::net::{IpAddr, SocketAddr};
-    let ips: Vec<_> = requester
-        .iter()
-        .filter_map(|s| s.parse::<SocketAddr>().ok().map(|a| a.ip()))
-        .collect();
-    let mut same_prefix = false;
-    let mut addresses = Vec::new();
-    for address in source {
-        let Ok(socket) = address.parse::<SocketAddr>() else {
-            continue;
-        };
-        let mut usable = false;
-        for ip in &ips {
-            match (*ip, socket.ip()) {
-                (IpAddr::V4(a), IpAddr::V4(b)) if a != b && a.is_private() && b.is_private() => {
-                    usable = true;
-                    same_prefix |= a.octets()[..3] == b.octets()[..3];
-                }
-                (IpAddr::V6(a), IpAddr::V6(b))
-                    if a != b
-                        && !a.is_unicast_link_local()
-                        && !a.is_loopback()
-                        && !a.is_unspecified()
-                        && a.octets()[..8] == b.octets()[..8] =>
-                {
-                    usable = true;
-                    same_prefix = true;
-                }
-                _ => {}
-            }
-        }
-        if usable {
-            addresses.push(address.clone());
-        }
-    }
-    (same_prefix, addresses)
-}
-
-pub(super) async fn get_download_plan(
-    auth: AuthUser,
-    State(state): State<Arc<AppState>>,
-    Path(id): Path<String>,
-    Query(query): Query<DownloadPlanQuery>,
-) -> Result<Json<DownloadPlan>, (StatusCode, String)> {
-    let item = state
-        .db
-        .get_drawer_item(&id, &auth.user_id)
-        .map_err(internal_err)?
-        .filter(|item| !item.is_expired(Utc::now()))
-        .filter(|item| query.requester_device_id.as_deref().is_none_or(|d| item.is_for_device(d)))
-        .ok_or_else(|| (StatusCode::NOT_FOUND, t!("条目不存在或已被移出", "The item doesn't exist or was removed").to_string()))?;
-
-    let mut p2p = None;
-    if item.transfer_mode != TransferMode::CloudCached {
-        let devices = state
-            .list_devices_with_presence(&auth.user_id)
-            .map_err(internal_err)?;
-        let requester = devices
-            .iter()
-            .find(|d| Some(&d.id) == query.requester_device_id.as_ref());
-        let mut candidates = Vec::new();
-        if query.prefer_replica
-            && let (Some(rx), Some(hash)) = (
-                requester.filter(|d| d.iroh_node_id.is_some()),
-                item.blake3_hash.as_deref(),
-            )
-        {
-            for d in devices
-                .iter()
-                .filter(|d| d.online && d.id != rx.id && d.id != item.owner_device_id)
-            {
-                let has_replica = state
-                    .ready_files
-                    .get(&(auth.user_id.clone(), d.id.clone()))
-                    .is_some_and(|files| files.get(&id).is_some_and(|h| h == hash));
-                if !has_replica {
-                    continue;
-                }
-                let (same_prefix, addresses) = lan_candidates(&rx.direct_addrs, &d.direct_addrs);
-                if !addresses.is_empty() {
-                    candidates.push((!same_prefix, d, addresses, Some(hash.to_owned())));
-                }
-            }
-        }
-        candidates.sort_by_key(|(less_likely, ..)| *less_likely);
-        if let Some(owner) = devices
-            .iter()
-            .find(|d| d.id == item.owner_device_id && d.online)
-        {
-            candidates.push((false, owner, owner.direct_addrs.clone(), None));
-        }
-        for (_, source, direct_addrs, replica_hash) in candidates {
-            let Some(node_id) = source.iroh_node_id.clone() else {
-                continue;
-            };
-            let token = Uuid::new_v4().to_string();
-            if state.send_to_device(
-                &auth.user_id,
-                &source.id,
-                WsEvent::AuthorizeP2pToken {
-                    item_id: id.clone(),
-                    token: token.clone(),
-                    requester_device_id: query
-                        .requester_device_id
-                        .clone()
-                        .unwrap_or_else(|| "unknown".into()),
-                    expires_at: Utc::now() + Duration::minutes(10),
-                    requester_node_id: requester.and_then(|d| d.iroh_node_id.clone()),
-                },
-            ) {
-                p2p = Some(P2pSourceInfo {
-                    device_id: source.id.clone(),
-                    iroh_node_id: node_id,
-                    iroh_relay_url: source.iroh_relay_url.clone(),
-                    direct_addrs,
-                    transfer_token: token,
-                    replica_hash,
-                });
-                break;
-            }
-        }
-    }
-
-    let mut cloud = None;
-    if item.cloud_ready
-        && let (Some(backend_id), Some(storage_path)) = (
-            item.storage_backend_id.as_deref(),
-            item.storage_path.as_deref(),
-        )
-    {
-        let settings = state.runtime_settings();
-        let backend = state
-            .db
-            .get_storage_backend(backend_id, &auth.user_id)
-            .map_err(internal_err)?;
-        let backend = match backend {
-            Some(b)
-                if policy::ensure_endpoints_allowed(&settings, &b.config)
-                    .await
-                    .is_ok() =>
-            {
-                Some(b)
-            }
-            _ => None,
-        };
-        if let Some(backend) = backend {
-            let provider = state
-                .build_storage_provider(&backend)
-                .map_err(internal_err)?;
-            let content_sha256 = state.db.cloud_sha256(&item.id, backend_id, storage_path).map_err(internal_err)?;
-            match provider.resolve_download(storage_path).await {
-                Ok(DownloadResolution::DirectUrl(url)) => {
-                    cloud = Some(CloudDownloadInfo {
-                        url,
-                        content_sha256,
-                        is_direct_url: true,
-                        backend_name: backend.name,
-                    });
-                }
-                Ok(DownloadResolution::Stream { .. }) => {
-                    cloud = Some(CloudDownloadInfo {
-                        url: format!("/api/drawer/items/{}/download", item.id),
-                        content_sha256,
-                        is_direct_url: false,
-                        backend_name: backend.name,
-                    });
-                }
-                Err(err) => {
-                    tracing::warn!("cloud download resolution failed for {}: {err}", item.id);
-                }
-            }
-        }
-    }
-
-    Ok(Json(DownloadPlan {
-        item_id: item.id,
-        p2p,
-        cloud,
-    }))
-}
-
-pub(super) async fn download_item_content(
-    auth: AuthUser,
-    State(state): State<Arc<AppState>>,
-    Path(id): Path<String>,
-) -> Result<Response, (StatusCode, String)> {
-    let item = state
-        .db
-        .get_drawer_item(&id, &auth.user_id)
-        .map_err(internal_err)?
-        .filter(|item| !item.is_expired(Utc::now()))
-        .ok_or_else(|| (StatusCode::NOT_FOUND, t!("条目不存在或已被移出", "The item doesn't exist or was removed").to_string()))?;
-
-    let (Some(backend_id), Some(storage_path)) =
-        (item.storage_backend_id.as_deref(), item.storage_path.as_deref())
-    else {
-        return Err((
-            StatusCode::BAD_REQUEST,
-            "item is not cached on cloud storage".to_string(),
-        ));
-    };
-
-    let backend = state
-        .db
-        .get_storage_backend(backend_id, &auth.user_id)
-        .map_err(internal_err)?
-        .ok_or_else(|| (StatusCode::NOT_FOUND, t!("存储策略不存在", "Storage not found").to_string()))?;
-    let provider = provider_for(&state, &backend).await?;
-
-    match provider
-        .resolve_download(storage_path)
-        .await
-        .map_err(internal_err)?
-    {
-        DownloadResolution::DirectUrl(url) => Ok(Redirect::temporary(&url).into_response()),
-        DownloadResolution::Stream {
-            stream,
-            content_length,
-            content_type,
-        } => {
-            let mut builder = Response::builder().status(StatusCode::OK);
-            let ct = content_type.unwrap_or_else(|| "application/octet-stream".to_string());
-            builder = builder.header(header::CONTENT_TYPE, ct);
-            if let Some(len) = content_length {
-                builder = builder.header(header::CONTENT_LENGTH, len.to_string());
-            }
-            let encoded_name = urlencoding::encode(&item.name);
-            builder = builder.header(
-                header::CONTENT_DISPOSITION,
-                format!("attachment; filename*=UTF-8''{encoded_name}"),
-            );
-            builder = builder
-                .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
-                .header(header::CONTENT_SECURITY_POLICY, "sandbox");
-            let body = Body::from_stream(stream);
-            builder.body(body).map_err(internal_err)
-        }
-    }
 }

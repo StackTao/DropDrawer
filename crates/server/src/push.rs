@@ -394,9 +394,12 @@ fn item_notification(item: &DrawerItem) -> (String, String) {
         .as_deref()
         .map(str::trim)
         .filter(|name| !name.is_empty());
-    let title = match device {
-        Some(device) => tf!("来自 {device}", "From {device}"),
-        None => t!("抽屉里有新内容", "New in your drawer").to_string(),
+    let member = item.added_by.as_deref().filter(|_| item.team_id.is_some());
+    let title = match (member, device) {
+        (Some(member), Some(device)) => tf!("来自 {member} · {device}", "From {member} · {device}"),
+        (Some(member), None) => tf!("来自 {member}", "From {member}"),
+        (None, Some(device)) => tf!("来自 {device}", "From {device}"),
+        (None, None) => t!("抽屉里有新内容", "New in your drawer").to_string(),
     };
     let body = match item.kind {
         // Never send the text itself through Apple or Google.
@@ -408,10 +411,21 @@ fn item_notification(item: &DrawerItem) -> (String, String) {
 
 /// Notifies the account's other background or disconnected devices.
 /// Runs in the background; failures are logged, never returned to the sender.
+/// A team item reaches every member's devices except the one it came from.
 pub fn notify_item_added(state: &Arc<AppState>, user_id: &str, item: &DrawerItem) {
-    let wants = |device: &str| device != item.owner_device_id && item.is_for_device(device);
-    let message = item.clone();
-    notify_devices(state, user_id, wants, item.id.clone(), move || item_notification(&message));
+    let recipients = match item.team_id.as_deref() {
+        None => vec![user_id.to_string()],
+        Some(team_id) => state.db.team_member_ids(team_id).unwrap_or_else(|err| {
+            tracing::warn!(team_id, "cannot list team members: {err}");
+            Vec::new()
+        }),
+    };
+    for recipient in recipients {
+        let own = recipient == item.user_id;
+        let wants = |device: &str| !(own && device == item.owner_device_id) && item.is_for_device(device);
+        let message = item.clone();
+        notify_devices(state, &recipient, wants, item.id.clone(), move || item_notification(&message));
+    }
 }
 
 /// Tells the owner's background or disconnected devices that someone

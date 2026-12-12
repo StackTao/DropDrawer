@@ -4,10 +4,12 @@ use std::sync::{Arc, RwLock, Weak};
 use std::time::{Duration, Instant};
 
 use dashmap::{DashMap, DashSet};
-use protocol::{DeviceInfo, DrawerItem, StorageBackendConfig, WsEvent};
-use tokio::sync::{mpsc, Mutex, OwnedMutexGuard};
+use protocol::{DeviceInfo, StorageBackendConfig, WsEvent};
+use tokio::sync::{mpsc, Mutex};
 
-use crate::db::{hydrate_drawer_item, Database, StorageBackendRecord};
+use crate::db::{Database, StorageBackendRecord};
+
+mod items;
 use crate::google_login::{GoogleLogin, GoogleLoginConfig};
 use crate::mailer::{EmailSender, OutgoingEmail, SmtpEmailSender};
 use crate::net_guard::PrivateNetworkGuard;
@@ -540,141 +542,8 @@ impl AppState {
     }
 
     // Serialize storage changes for one item without holding a map guard across an await.
-    pub(crate) async fn lock_drawer_item(&self, item_id: &str) -> OwnedMutexGuard<()> {
-        if self.item_mutations.len() > 1024 {
-            self.item_mutations
-                .retain(|_, lock| lock.strong_count() != 0);
-        }
-        let lock = {
-            let mut entry = self.item_mutations.entry(item_id.to_owned()).or_default();
-            match entry.upgrade() {
-                Some(lock) => lock,
-                None => {
-                    let lock = Arc::new(Mutex::new(()));
-                    *entry = Arc::downgrade(&lock);
-                    lock
-                }
-            }
-        };
-        lock.lock_owned().await
-    }
-
     // Serialize dedup reuse & ref-counted deletion of one `(storage_backend_id, storage_path)` blob.
     // Lock ordering invariant: always acquire `lock_drawer_item` BEFORE `lock_storage_object`.
-    pub(crate) async fn lock_storage_object(
-        &self,
-        backend_id: &str,
-        storage_path: &str,
-    ) -> OwnedMutexGuard<()> {
-        if self.storage_locks.len() > 1024 {
-            self.storage_locks
-                .retain(|_, lock| lock.strong_count() != 0);
-        }
-        let lock = {
-            let mut entry = self
-                .storage_locks
-                .entry((backend_id.to_owned(), storage_path.to_owned()))
-                .or_default();
-            match entry.upgrade() {
-                Some(lock) => lock,
-                None => {
-                    let lock = Arc::new(Mutex::new(()));
-                    *entry = Arc::downgrade(&lock);
-                    lock
-                }
-            }
-        };
-        lock.lock_owned().await
-    }
-
-    pub(crate) async fn delete_unreferenced_object(
-        &self,
-        user: &str,
-        backend: &str,
-        key: &str,
-    ) -> anyhow::Result<()> {
-        let _lock = self.lock_storage_object(backend, key).await;
-        if self.db.count_other_storage_refs(user, backend, key, "")? == 0 {
-            let backend = self.resolve_backend(user, Some(backend))?;
-            crate::policy::ensure_endpoints_allowed(&self.runtime_settings(), &backend.config)
-                .await?;
-            self.build_storage_provider(&backend)?.delete(key).await?;
-        }
-        Ok(())
-    }
-
-    pub(crate) async fn delete_drawer_item(
-        &self,
-        user_id: &str,
-        item_id: &str,
-    ) -> anyhow::Result<bool> {
-        self.delete_drawer_item_with_storage_policy(user_id, item_id, false).await
-    }
-
-    async fn delete_drawer_item_with_storage_policy(
-        &self,
-        user_id: &str,
-        item_id: &str,
-        require_storage_delete: bool,
-    ) -> anyhow::Result<bool> {
-        let _item_lock = self.lock_drawer_item(item_id).await;
-        let Some(item) = self.db.get_drawer_item(item_id, user_id)? else {
-            return Ok(false);
-        };
-        if let Some(storage_path) = item.storage_path.as_deref() {
-            let backend_id = item
-                .storage_backend_id
-                .as_deref()
-                .ok_or_else(|| anyhow::anyhow!("missing storage backend for drawer file"))?;
-            let _storage_lock = self.lock_storage_object(backend_id, storage_path).await;
-            let other_refs = self.db.count_other_storage_refs(
-                user_id,
-                backend_id,
-                storage_path,
-                item_id,
-            )?;
-            if other_refs == 0 {
-                let backend = self.resolve_backend(user_id, Some(backend_id))?;
-                let settings = self.runtime_settings();
-                if let Err(err) =
-                    crate::policy::ensure_endpoints_allowed(&settings, &backend.config).await
-                {
-                    if require_storage_delete {
-                        return Err(err);
-                    }
-                    // Explicit item removal and TTL cleanup may drop the record
-                    // without contacting a blocked endpoint.
-                    tracing::warn!(item_id, "skipping remote blob deletion: {err}");
-                } else {
-                    self.build_storage_provider(&backend)?
-                        .delete(storage_path)
-                        .await?;
-                }
-            }
-            self.db.delete_drawer_item(item_id, user_id)?;
-        } else {
-            self.db.delete_drawer_item(item_id, user_id)?;
-        }
-        self.broadcast_user(
-            user_id,
-            WsEvent::ItemDeleted {
-                item_id: item_id.to_owned(),
-            },
-        );
-        Ok(true)
-    }
-
-    /// Deletes a team: its items first, through the normal path so their
-    /// stored objects are removed, then the team with its members and log.
-    pub(crate) async fn delete_team(&self, team_id: &str) -> anyhow::Result<()> {
-        for item in self.db.list_all_team_items(team_id)? {
-            self.delete_drawer_item_with_storage_policy(&item.user_id, &item.id, true)
-                .await?;
-        }
-        self.db.delete_team(team_id)?;
-        Ok(())
-    }
-
     /// Clears the per-IP login counters of an account (keys are `"{ip}|{name}"`).
     pub(crate) fn reset_login_failures(&self, username: &str, email: Option<&str>) {
         self.failed_account_logins.reset(&username.trim().to_lowercase());
@@ -682,36 +551,6 @@ impl AppState {
             self.failed_logins
                 .reset_suffix(&format!("|{}", name.trim().to_lowercase()));
         }
-    }
-
-    /// Deletes every drawer item of a user, storage files included: the teams
-    /// they own with all their items, and what they put in other teams. Returns
-    /// how many could not be removed; those keep their records so cleanup can retry.
-    pub(crate) async fn delete_all_drawer_items(&self, user_id: &str) -> anyhow::Result<usize> {
-        let mut failed = 0;
-        for team in self.db.list_teams_for_user(user_id)? {
-            if team.role != crate::db::TeamRole::Owner {
-                continue;
-            }
-            let members = self.db.team_member_ids(&team.id)?;
-            match self.delete_team(&team.id).await {
-                Ok(()) => members.iter().for_each(|m| self.broadcast_user(m, WsEvent::TeamsChanged)),
-                Err(err) => {
-                    tracing::warn!(team_id = %team.id, "could not delete team: {err:#}");
-                    failed += 1;
-                }
-            }
-        }
-        for item in self.db.list_all_items_put_by(user_id)? {
-            if let Err(err) = self
-                .delete_drawer_item_with_storage_policy(user_id, &item.id, true)
-                .await
-            {
-                tracing::warn!(item_id = %item.id, "could not delete drawer item: {err:#}");
-                failed += 1;
-            }
-        }
-        Ok(failed)
     }
 
     /// The only directory a user's server-local storage may live in.
@@ -740,82 +579,6 @@ impl AppState {
             self.fill_device_presence(d);
         }
         Ok(devices)
-    }
-
-    pub fn list_hydrated_items(&self, user_id: &str) -> anyhow::Result<Vec<DrawerItem>> {
-        let devices = self.list_devices_with_presence(user_id)?;
-        let backends = self.db.list_storage_backends(user_id)?;
-        let rows = self.db.list_drawer_items(user_id)?;
-        Ok(rows
-            .iter()
-            .map(|r| hydrate_drawer_item(r, &devices, &backends))
-            .collect())
-    }
-
-    pub fn hydrate_single_item(
-        &self,
-        user_id: &str,
-        item_id: &str,
-    ) -> anyhow::Result<Option<DrawerItem>> {
-        let Some(row) = self.db.get_drawer_item(item_id, user_id)? else {
-            return Ok(None);
-        };
-        let devices = self.list_devices_with_presence(user_id)?;
-        let backends = self.db.list_storage_backends(user_id)?;
-        Ok(Some(hydrate_drawer_item(&row, &devices, &backends)))
-    }
-
-    pub fn broadcast_user(&self, user_id: &str, event: WsEvent) {
-        self.deliver(|key| key.0 == user_id, &event);
-    }
-
-    /// Sends `event` to every connection of `user_id` except `device_id`.
-    pub fn broadcast_user_except(&self, user_id: &str, device_id: &str, event: WsEvent) {
-        self.deliver(|key| key.0 == user_id && key.1 != device_id, &event);
-    }
-
-    /// Sends an item event only to the devices the item is meant for.
-    pub fn broadcast_item(&self, item: &protocol::DrawerItem, event: WsEvent) {
-        self.deliver(|key| key.0 == item.user_id && item.is_for_device(&key.1), &event);
-    }
-
-    pub fn broadcast_all(&self, event: WsEvent) {
-        self.deliver(|_| true, &event);
-    }
-
-    pub fn send_to_device(&self, user_id: &str, device_id: &str, event: WsEvent) -> bool {
-        let key = (user_id.to_string(), device_id.to_string());
-        self.deliver(|k| *k == key, &event) > 0
-    }
-
-    /// Queues `event` for every connection whose key matches; returns how many
-    /// took it. Connections whose queue is full are dropped (see
-    /// [`WS_QUEUE_CAPACITY`]), after the map is no longer being iterated.
-    fn deliver(&self, matches: impl Fn(&(String, String)) -> bool, event: &WsEvent) -> usize {
-        let mut delivered = 0;
-        let mut stuck = Vec::new();
-        for entry in self.connections.iter().filter(|e| matches(e.key())) {
-            match entry.value().try_send(event.clone()) {
-                Ok(()) => delivered += 1,
-                Err(mpsc::error::TrySendError::Full(_)) => {
-                    stuck.push((entry.key().clone(), entry.value().clone()));
-                }
-                Err(mpsc::error::TrySendError::Closed(_)) => {}
-            }
-        }
-        for (key, tx) in stuck {
-            tracing::warn!(user_id = %key.0, device_id = %key.1, "dropping a WebSocket that stopped reading");
-            // Its queue is full, so the receiver would not see the sender go
-            // away until thousands of events drained. Signal the handler to end
-            // now; it clears the presence maps and broadcasts offline.
-            if let Some((_, connection)) = self
-                .connections
-                .remove_if(&key, |_, current| current.same_channel(&tx))
-            {
-                connection.close();
-            }
-        }
-        delivered
     }
 
     pub fn resolve_backend(

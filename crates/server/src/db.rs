@@ -671,6 +671,7 @@ pub fn hydrate_drawer_item(
         created_at: row.created_at,
         target_device_ids: row.target_device_ids.clone(),
         team_id: row.team_id.clone(),
+        added_by: None,
     }
 }
 

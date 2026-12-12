@@ -81,9 +81,7 @@ pub(super) async fn create_share_for_items(
 
     let mut items = Vec::with_capacity(unique_ids.len());
     for id in &unique_ids {
-        let item = state
-            .db
-            .get_drawer_item(id, user_id)
+        let item = crate::access::accessible_item(&state.db, id, user_id)
             .map_err(internal_err)?
             .filter(|item| !item.is_expired(Utc::now()))
             .ok_or_else(|| (StatusCode::NOT_FOUND, t!("抽屉条目不存在", "Drawer item not found").to_string()))?;
@@ -145,6 +143,14 @@ pub(super) async fn create_share_for_items(
         .db
         .create_share_link(&row, &unique_ids)
         .map_err(internal_err)?;
+    let mut teams: Vec<&str> = items.iter().filter_map(|it| it.team_id.as_deref()).collect();
+    teams.sort_unstable();
+    teams.dedup();
+    for team_id in teams {
+        if let Err(err) = state.db.add_team_audit(team_id, user_id, "share.create", Some(&code), None) {
+            tracing::warn!(team_id, "cannot record team audit entry: {err}");
+        }
+    }
 
     Ok(ShareLinkInfo {
         code: code.clone(),
@@ -342,7 +348,14 @@ pub(super) async fn public_share_meta(
     // A passcode protects the file list too: before unlocking, visitors see only
     // the share's title, item count and total size.
     let visible_items: &[DrawerItemRow] = if locked { &[] } else { &items };
-    let range_backends = state.db.range_backends(&share.user_id).map_err(internal_err)?;
+    // Team items in a share may sit on other members' storage.
+    let mut range_backends = std::collections::HashSet::new();
+    let mut putters: Vec<&str> = visible_items.iter().map(|it| it.user_id.as_str()).collect();
+    putters.sort_unstable();
+    putters.dedup();
+    for putter in putters {
+        range_backends.extend(state.db.range_backends(putter).map_err(internal_err)?);
+    }
     let serialized_items: Vec<serde_json::Value> = visible_items
         .iter()
         .map(|it| {

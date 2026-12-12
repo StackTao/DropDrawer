@@ -1,6 +1,7 @@
 pub(crate) mod browser_share;
 mod account;
 mod devices;
+mod downloads;
 mod google_drive_oauth;
 mod items;
 pub(crate) mod preview_external;
@@ -20,7 +21,7 @@ mod ws;
 use self::google_drive_oauth::{google_oauth_callback, start_google_oauth};
 use self::share_ticket::create_share_ticket;
 // Handlers live in one module per area; the router below refers to them by name.
-use self::{account::*, devices::*, items::*, shares::*, storage_backends::*, ws::*};
+use self::{account::*, devices::*, downloads::*, items::*, shares::*, storage_backends::*, ws::*};
 
 use std::{sync::Arc, time::Duration as StdDuration};
 

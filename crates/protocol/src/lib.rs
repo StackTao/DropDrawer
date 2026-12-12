@@ -418,6 +418,9 @@ pub struct DrawerItem {
     /// `user_id` is then the member who put it there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub team_id: Option<String>,
+    /// For team items, the username of the member who put it there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added_by: Option<String>,
 }
 
 impl DrawerItem {
