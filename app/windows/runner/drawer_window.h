@@ -46,6 +46,7 @@ class DrawerWindow {
   void OnTimer();
   void UpdateTaskbar();
   bool AddTrayIcon();
+  void ShowBalloon(const std::wstring& title, const std::wstring& body);
   void ShowTrayMenu();
   bool RegisterShortcut();
   bool SetShortcut(UINT key, UINT modifiers);

@@ -2760,4 +2760,27 @@ class AppLocalizationsEn extends AppLocalizations {
   String itemDeliveredTo(String name, String device) {
     return '“$name” was delivered to $device';
   }
+
+  @override
+  String get clipboardSync => 'Clipboard sync';
+
+  @override
+  String get clipboardSyncHint =>
+      'Text you copy on this computer is sent live to your other online devices, and text copied there lands on this clipboard. The server relays it and never stores it.';
+
+  @override
+  String get clipboardSyncPhoneHint =>
+      'While the app is open, text copied on your other devices lands on this clipboard. The server relays it and never stores it.';
+
+  @override
+  String get systemNotifications => 'System notifications';
+
+  @override
+  String get systemNotificationsHint =>
+      'When DropDrawer isn\'t in front, show a system notification for new items, deliveries and share downloads.';
+
+  @override
+  String clipboardFrom(String device) {
+    return 'Got text copied on $device';
+  }
 }

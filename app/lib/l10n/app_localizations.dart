@@ -4311,6 +4311,42 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'「{name}」已送达 {device}'**
   String itemDeliveredTo(String name, String device);
+
+  /// No description provided for @clipboardSync.
+  ///
+  /// In zh, this message translates to:
+  /// **'剪贴板同步'**
+  String get clipboardSync;
+
+  /// No description provided for @clipboardSyncHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'在这台电脑上复制的文字会实时发到你其他在线的设备，别处复制的文字也会写进这里的剪贴板。服务器只转发，不保存。'**
+  String get clipboardSyncHint;
+
+  /// No description provided for @clipboardSyncPhoneHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开应用时，其他设备上复制的文字会写进这里的剪贴板。服务器只转发，不保存。'**
+  String get clipboardSyncPhoneHint;
+
+  /// No description provided for @systemNotifications.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统通知'**
+  String get systemNotifications;
+
+  /// No description provided for @systemNotificationsHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'DropDrawer 不在前台时，用系统通知提醒新内容、送达和外链下载。'**
+  String get systemNotificationsHint;
+
+  /// No description provided for @clipboardFrom.
+  ///
+  /// In zh, this message translates to:
+  /// **'已收到 {device} 复制的文字'**
+  String clipboardFrom(String device);
 }
 
 class _AppLocalizationsDelegate

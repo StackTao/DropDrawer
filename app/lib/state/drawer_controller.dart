@@ -5,6 +5,7 @@ import 'dart:math' as math;
 
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:http/http.dart' as http;
 import 'package:mime/mime.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -22,6 +23,7 @@ import '../services/app_log.dart';
 import '../services/p2p_ffi.dart';
 import '../services/transfer_reporter.dart';
 import 'app_update_controller.dart';
+import 'clipboard_sync.dart';
 import '../l10n/l10n.dart';
 
 /// Keep a listener group only while a row or detail view is mounted.
@@ -559,6 +561,8 @@ class DropDrawerController extends ChangeNotifier {
       statusBanner = l10n.sessionStoreLocked;
     }
 
+    systemNotifications = prefs.getBool('system_notifications') ?? true;
+    _applyClipboardSync(prefs.getBool('clipboard_sync') ?? false);
     if (!windowService.isMobile && prefs.getBool('desktop_delivery') == true) {
       await setDesktopDelivery(true, restore: true);
     }
@@ -1295,16 +1299,17 @@ class DropDrawerController extends ChangeNotifier {
   }
 
   /// Tells this account's other devices that a P2P send was confirmed saved.
-  void _announceDelivered(String itemId, String recipientNodeId) {
+  void _announceDelivered(String itemId, String recipientNodeId) =>
+      _sendWs('item_delivered', {'item_id': itemId, 'recipient_node_id': recipientNodeId});
+
+  /// Best-effort command over the live socket; dropped while disconnected.
+  void _sendWs(String type, Map<String, dynamic> payload) {
     final channel = _ws;
     if (!wsConnected || channel == null) return;
     try {
-      channel.sink.add(jsonEncode({
-        'type': 'item_delivered',
-        'payload': {'item_id': itemId, 'recipient_node_id': recipientNodeId},
-      }));
+      channel.sink.add(jsonEncode({'type': type, 'payload': payload}));
     } on StateError {
-      // Only a courtesy note; nothing to retry.
+      // The socket is closing; these notes are not retried.
     }
   }
 
@@ -1312,6 +1317,56 @@ class DropDrawerController extends ChangeNotifier {
   /// about even if they are not looking at this device.
   void announce(String message) {
     statusBanner = message;
+    _notifyInBackground('DropDrawer', message);
+  }
+
+  /// Desktop system notifications, shown only while DropDrawer is not in front.
+  bool systemNotifications = true;
+
+  Future<void> setSystemNotifications(bool enabled) async {
+    systemNotifications = enabled;
+    notifyListeners();
+    await (await SharedPreferences.getInstance()).setBool('system_notifications', enabled);
+  }
+
+  void _notifyInBackground(String title, String body) {
+    if (windowService.isMobile || !systemNotifications) return;
+    if (SchedulerBinding.instance.lifecycleState == AppLifecycleState.resumed) return;
+    unawaited(windowService.showNotification(title, body));
+  }
+
+  void _notifyNewItem(DrawerItem item) {
+    if (item.ownerDeviceId == deviceId || !item.isForDevice(deviceId)) return;
+    final name = item.kind == 'text' ? l10n.aTextSnippet : item.name;
+    _notifyInBackground(l10n.fromDeviceName(_deviceName(item.ownerDeviceId)), name);
+  }
+
+  /// Live clipboard sync with this account's other devices (opt-in). Desktop
+  /// sends and receives; phones only receive while open.
+  ClipboardSync? _clipboardSync;
+  bool get clipboardSyncEnabled => _clipboardSync != null;
+
+  Future<void> setClipboardSync(bool enabled) async {
+    _applyClipboardSync(enabled);
+    notifyListeners();
+    await (await SharedPreferences.getInstance()).setBool('clipboard_sync', enabled);
+  }
+
+  void _applyClipboardSync(bool enabled) {
+    _clipboardSync?.stop();
+    _clipboardSync = null;
+    if (!enabled) return;
+    final sync = ClipboardSync.system(send: (text) => _sendWs('clipboard_set', {'text': text}));
+    _clipboardSync = sync;
+    if (!windowService.isMobile) sync.start();
+  }
+
+  void _handleClipboardChanged(Map<String, dynamic> payload) {
+    final sync = _clipboardSync;
+    final text = payload['text'] as String?;
+    if (sync == null || text == null) return;
+    unawaited(sync.receive(text));
+    statusBanner = l10n.clipboardFrom(_deviceName(payload['from_device_id'] as String?));
   }
 
   String _deviceName(String? id) =>
@@ -1530,6 +1585,7 @@ class DropDrawerController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _clipboardSync?.stop();
     unawaited(_delivery.stop());
     _transferReports.dispose();
     _api = null;
@@ -1560,6 +1616,9 @@ class DropDrawerController extends ChangeNotifier {
         break;
       case 'item_delivered':
         _handleItemDelivered(payload as Map<String, dynamic>);
+        break;
+      case 'clipboard_changed':
+        _handleClipboardChanged(payload as Map<String, dynamic>);
         break;
       case 'snapshot':
         _deviceRevision++;
@@ -1612,8 +1671,10 @@ class DropDrawerController extends ChangeNotifier {
         break;
       case 'item_added':
         final item = DrawerItem.fromJson(payload as Map<String, dynamic>);
+        final isNew = items.every((e) => e.id != item.id);
         items.removeWhere((e) => e.id == item.id);
         items.insert(0, item);
+        if (isNew) _notifyNewItem(item);
         break;
       case 'item_updated':
         final item = DrawerItem.fromJson(payload as Map<String, dynamic>);

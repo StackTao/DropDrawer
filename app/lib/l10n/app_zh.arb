@@ -1705,5 +1705,18 @@
         "type": "String"
       }
     }
+  },
+  "clipboardSync": "剪贴板同步",
+  "clipboardSyncHint": "在这台电脑上复制的文字会实时发到你其他在线的设备，别处复制的文字也会写进这里的剪贴板。服务器只转发，不保存。",
+  "clipboardSyncPhoneHint": "打开应用时，其他设备上复制的文字会写进这里的剪贴板。服务器只转发，不保存。",
+  "systemNotifications": "系统通知",
+  "systemNotificationsHint": "DropDrawer 不在前台时，用系统通知提醒新内容、送达和外链下载。",
+  "clipboardFrom": "已收到 {device} 复制的文字",
+  "@clipboardFrom": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
   }
 }

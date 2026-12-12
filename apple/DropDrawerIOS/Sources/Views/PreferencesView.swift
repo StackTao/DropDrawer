@@ -180,6 +180,21 @@ struct PreferencesView: View {
                 Text(String(localized: "智能模式下小文件同步存云盘、大文件直连 P2P；到期后自动清理云端缓存与列表记录。"))
             }
 
+            Section {
+                Toggle(isOn: Binding(
+                    get: { store.clipboardSync },
+                    set: { store.setClipboardSync($0) }
+                )) {
+                    Label {
+                        Text(String(localized: "剪贴板同步"))
+                    } icon: {
+                        SettingsIconBadge(systemImage: "doc.on.clipboard", color: .blue)
+                    }
+                }
+            } footer: {
+                Text(String(localized: "打开应用时，其他设备上复制的文字会写进这里的剪贴板。服务器只转发，不保存。"))
+            }
+
             Section(String(localized: "下载与关于")) {
                 LabeledContent(String(localized: "保存位置"), value: String(localized: "「文件」App › DropDrawer"))
                 LabeledContent(String(localized: "本地缓存"), value: formatBytes(localCacheBytes))

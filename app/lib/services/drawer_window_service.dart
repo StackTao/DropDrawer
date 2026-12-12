@@ -797,6 +797,16 @@ class DrawerWindowService {
     return false;
   }
 
+  /// Shows a system notification (desktop only). Failures are ignored: the
+  /// in-app banner already carries the same message.
+  Future<void> showNotification(String title, String body) async {
+    if (!hasDesktopChannel) return;
+    try {
+      await _channel.invokeMethod('showNotification', {'title': title, 'body': body});
+    } on PlatformException catch (_) {
+    } on MissingPluginException catch (_) {}
+  }
+
   Future<bool> setLaunchAtLogin(bool enabled) async {
     launchAtLogin = enabled;
     if (!hasDesktopChannel) return false;

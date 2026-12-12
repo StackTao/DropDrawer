@@ -4,6 +4,7 @@ import FlutterMacOS
 import ImageIO
 import QuartzCore
 import Security
+import UserNotifications
 
 /// Custom macOS window implementing a unified 3-state floating edge drawer (left or right, draggable vertically):
 /// 1. `collapsed` (10x88): Quiet minimal edge handle; click to open, drag vertically or across screen to move/flip side.
@@ -529,6 +530,10 @@ class MainFlutterWindow: NSWindow {
       case "setLaunchAtLogin":
         let enabled = (call.arguments as? [String: Any])?["enabled"] as? Bool ?? false
         result(self.setLaunchAtLogin(enabled: enabled))
+      case "showNotification":
+        let args = call.arguments as? [String: Any]
+        self.showSystemNotification(title: args?["title"] as? String ?? "", body: args?["body"] as? String ?? "")
+        result(nil)
       case "readClipboard":
         result(self.readNativeClipboard())
       case "copyFileToClipboard":
@@ -1954,5 +1959,21 @@ enum NativeStrings {
 
   static func text(_ key: String, _ fallback: String) -> String {
     table[key] ?? fallback
+  }
+}
+
+extension MainFlutterWindow {
+  /// Asks for permission the first time; later calls just post. Notifications
+  /// carry only what the Dart side passes (device and file names).
+  func showSystemNotification(title: String, body: String) {
+    let center = UNUserNotificationCenter.current()
+    center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+      guard granted else { return }
+      let content = UNMutableNotificationContent()
+      content.title = title
+      content.body = body
+      content.sound = .default
+      center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+    }
   }
 }

@@ -1200,6 +1200,24 @@ class _PreferencesViewState extends State<PreferencesView> {
                   ],
                 ),
               ],
+              const SizedBox(height: 16),
+              _GroupBox(children: [
+                _SwitchRow(
+                  title: l10n.clipboardSync,
+                  subtitle: c.windowService.isMobile ? l10n.clipboardSyncPhoneHint : l10n.clipboardSyncHint,
+                  value: c.clipboardSyncEnabled,
+                  onChanged: c.setClipboardSync,
+                ),
+                if (!c.windowService.isMobile) ...[
+                  const GroupDivider(),
+                  _SwitchRow(
+                    title: l10n.systemNotifications,
+                    subtitle: l10n.systemNotificationsHint,
+                    value: c.systemNotifications,
+                    onChanged: c.setSystemNotifications,
+                  ),
+                ],
+              ]),
               if (!c.windowService.isMobile) ...[
                 const SizedBox(height: 16),
                 _GroupBox(children: [

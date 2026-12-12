@@ -2421,4 +2421,25 @@ class AppLocalizationsZh extends AppLocalizations {
   String itemDeliveredTo(String name, String device) {
     return '「$name」已送达 $device';
   }
+
+  @override
+  String get clipboardSync => '剪贴板同步';
+
+  @override
+  String get clipboardSyncHint =>
+      '在这台电脑上复制的文字会实时发到你其他在线的设备，别处复制的文字也会写进这里的剪贴板。服务器只转发，不保存。';
+
+  @override
+  String get clipboardSyncPhoneHint => '打开应用时，其他设备上复制的文字会写进这里的剪贴板。服务器只转发，不保存。';
+
+  @override
+  String get systemNotifications => '系统通知';
+
+  @override
+  String get systemNotificationsHint => 'DropDrawer 不在前台时，用系统通知提醒新内容、送达和外链下载。';
+
+  @override
+  String clipboardFrom(String device) {
+    return '已收到 $device 复制的文字';
+  }
 }

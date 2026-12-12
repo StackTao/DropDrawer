@@ -92,6 +92,7 @@ public final class SessionStorage: @unchecked Sendable {
     private let keychainService: String
 
     private enum Keys {
+        static let clipboardSync = "dd.clipboard_sync"
         static let serverUrl = "dd.server_url"
         static let customP2pRelayUrl = "dd.custom_p2p_relay_url"
         static let userId = "dd.user_id"
@@ -191,6 +192,12 @@ public final class SessionStorage: @unchecked Sendable {
     public var dismissedAnnouncementId: String? {
         get { defaults.string(forKey: Keys.dismissedAnnouncement) }
         set { defaults.set(newValue, forKey: Keys.dismissedAnnouncement) }
+    }
+
+    /// Writes text copied on the account's other devices to this clipboard.
+    public var clipboardSync: Bool {
+        get { defaults.bool(forKey: Keys.clipboardSync) }
+        set { defaults.set(newValue, forKey: Keys.clipboardSync) }
     }
 
     public var dropPolicy: DropPolicy {

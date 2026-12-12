@@ -83,3 +83,21 @@ struct AlertTests {
         #expect(store.toastMessage == nil)
     }
 }
+
+@Suite("Clipboard sync")
+struct ClipboardSyncTests {
+    @Test("Text from another device lands on the clipboard only when sync is on") @MainActor
+    func receive() {
+        let suite = "test.\(UUID().uuidString)"
+        let store = DropDrawerStore(storage: SessionStorage(suiteName: suite, keychainService: suite))
+        var written: [String] = []
+        store.clipboardWriter = { written.append($0) }
+        let event = #"{"type":"clipboard_changed","payload":{"text":"hello","from_device_id":"mac"}}"#
+        store.handleWSMessage(event)
+        #expect(written.isEmpty)
+        store.setClipboardSync(true)
+        store.handleWSMessage(event)
+        #expect(written == ["hello"])
+        store.setClipboardSync(false)
+    }
+}

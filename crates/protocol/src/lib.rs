@@ -586,6 +586,12 @@ pub enum WsEvent {
         #[serde(default)]
         max_downloads: Option<u64>,
     },
+    /// Another device of this account copied text and has clipboard sync on.
+    /// Relayed live only; the server never stores it.
+    ClipboardChanged {
+        text: String,
+        from_device_id: String,
+    },
     /// Another device of this account finished sending an item over P2P and
     /// the recipient confirmed it was saved.
     ItemDelivered {
@@ -618,6 +624,10 @@ pub enum WsClientCommand {
         iroh_node_id: String,
         iroh_relay_url: Option<String>,
         direct_addrs: Vec<String>,
+    },
+    /// The user copied `text` on this device with clipboard sync on.
+    ClipboardSet {
+        text: String,
     },
     /// This device finished sending `item_id` and the recipient (by its iroh
     /// node id, when known) confirmed it was saved.

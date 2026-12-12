@@ -699,5 +699,11 @@
   "aTextSnippet": "A text snippet",
   "shareDownloadedCount": "Your share was downloaded (download {count})",
   "shareDownloadedNamed": "Your share “{name}” was downloaded (download {count})",
-  "itemDeliveredTo": "“{name}” was delivered to {device}"
+  "itemDeliveredTo": "“{name}” was delivered to {device}",
+  "clipboardSync": "Clipboard sync",
+  "clipboardSyncHint": "Text you copy on this computer is sent live to your other online devices, and text copied there lands on this clipboard. The server relays it and never stores it.",
+  "clipboardSyncPhoneHint": "While the app is open, text copied on your other devices lands on this clipboard. The server relays it and never stores it.",
+  "systemNotifications": "System notifications",
+  "systemNotificationsHint": "When DropDrawer isn't in front, show a system notification for new items, deliveries and share downloads.",
+  "clipboardFrom": "Got text copied on {device}"
 }

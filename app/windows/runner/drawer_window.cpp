@@ -322,6 +322,10 @@ void DrawerWindow::HandleCall(const flutter::MethodCall<Value>& call,
     const bool ok = SetStartsAtLogin(Arg<bool>(args, "enabled"));
     NotifyState();
     return result->Success(Value(ok));
+  } else if (method == "showNotification") {
+    ShowBalloon(WideFromUtf8(Arg<std::string>(args, "title")),
+                WideFromUtf8(Arg<std::string>(args, "body")));
+    return result->Success();
   } else if (method == "readClipboard") {
     return result->Success(Value(drawer_files::ReadClipboard(
         window_, Arg<std::string>(args, "imagePath"))));
@@ -671,6 +675,21 @@ bool DrawerWindow::AddTrayIcon() {
   icon.hIcon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_APP_ICON));
   wcscpy_s(icon.szTip, L"DropDrawer");
   return Shell_NotifyIconW(NIM_ADD, &icon) != FALSE;
+}
+
+// A tray balloon; Windows 10/11 shows it as a toast. Without a tray icon
+// there is nowhere to attach it, so nothing is shown.
+void DrawerWindow::ShowBalloon(const std::wstring& title, const std::wstring& body) {
+  NOTIFYICONDATAW icon{};
+  icon.cbSize = sizeof(icon);
+  icon.hWnd = window_;
+  icon.uID = 1;
+  icon.uFlags = NIF_INFO;
+  icon.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON;
+  icon.hBalloonIcon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_APP_ICON));
+  wcsncpy_s(icon.szInfoTitle, title.c_str(), _TRUNCATE);
+  wcsncpy_s(icon.szInfo, body.c_str(), _TRUNCATE);
+  Shell_NotifyIconW(NIM_MODIFY, &icon);
 }
 
 std::wstring DrawerWindow::Text(const char* key, const wchar_t* fallback) const {

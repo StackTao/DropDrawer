@@ -4,6 +4,7 @@ import 'package:dropdrawer_app/l10n/l10n.dart';
 import 'package:dropdrawer_app/models/models.dart';
 import 'package:dropdrawer_app/services/drawer_window_service.dart';
 import 'package:dropdrawer_app/state/drawer_controller.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -97,4 +98,34 @@ void main() {
     );
     expect(c.statusBanner, isNull);
   });
+
+  test(
+    'clipboard text from another device is written only with sync on',
+    () async {
+      final written = <String>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+            if (call.method == 'Clipboard.setData') {
+              written.add((call.arguments as Map)['text'] as String);
+            }
+            return null;
+          });
+      final c = _Controller();
+      addTearDown(c.dispose);
+      final event = _event('clipboard_changed', {
+        'text': 'hello',
+        'from_device_id': 'mac',
+      });
+      c.debugHandleWsMessage(event);
+      await Future<void>.delayed(Duration.zero);
+      expect(written, isEmpty);
+
+      await c.setClipboardSync(true);
+      c.debugHandleWsMessage(event);
+      await Future<void>.delayed(Duration.zero);
+      expect(written, ['hello']);
+      expect(c.statusBanner, l10n.clipboardFrom(l10n.anotherDevice));
+      await c.setClipboardSync(false);
+    },
+  );
 }

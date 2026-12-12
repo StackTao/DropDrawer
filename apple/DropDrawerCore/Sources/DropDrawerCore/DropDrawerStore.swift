@@ -110,6 +110,9 @@ public final class DropDrawerStore: ObservableObject {
     @Published public var localFilePaths: [String: String] = [:]
 
     @Published public var dropPolicy: DropPolicy
+    @Published public internal(set) var clipboardSync: Bool
+    /// Where received clipboard text goes; tests replace it.
+    var clipboardWriter: @MainActor (String) -> Void = DropDrawerStore.writeSystemClipboard
     @Published public var autoCloudThresholdMb: Int
     @Published public var defaultTtlHours: Int
 
@@ -308,6 +311,7 @@ public final class DropDrawerStore: ObservableObject {
         self.user = savedUser
         self.deviceId = savedDeviceId
         self.dropPolicy = storage.dropPolicy
+        self.clipboardSync = storage.clipboardSync
         self.autoCloudThresholdMb = storage.autoCloudThresholdMb
         self.defaultTtlHours = storage.defaultTtlHours
         self.dismissedAnnouncementId = storage.dismissedAnnouncementId
@@ -1226,6 +1230,9 @@ public final class DropDrawerStore: ObservableObject {
         case "item_delivered":
             guard let dict = payload as? [String: Any] else { return }
             handleItemDelivered(dict)
+        case "clipboard_changed":
+            guard let dict = payload as? [String: Any] else { return }
+            handleClipboardChanged(dict)
         case "snapshot":
             guard let dict = payload as? [String: Any] else { return }
             if let devsObj = dict["devices"],

@@ -1,6 +1,8 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "剪贴板同步" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Clipboard sync" } } } },
+    "打开应用时，其他设备上复制的文字会写进这里的剪贴板。服务器只转发，不保存。" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "While the app is open, text copied on your other devices lands on this clipboard. The server relays it and never stores it." } } } },
     "输入取件码" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Enter pickup code" } } } },
     "6 位取件码" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "6-digit pickup code" } } } },
     "打开" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Open" } } } },

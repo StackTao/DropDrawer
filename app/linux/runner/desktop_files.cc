@@ -361,6 +361,18 @@ FlMethodResponse* desktop_files_handle(const gchar* method, FlValue* args) {
         fl_value_new_bool(CopyFilesToClipboard(ArgStringList(args, "paths")));
     return Success(ok);
   }
+  if (g_strcmp0(method, "showNotification") == 0) {
+    // Shown through the desktop's notification service via GApplication.
+    GApplication* app = g_application_get_default();
+    const gchar* title = ArgString(args, "title");
+    const gchar* body = ArgString(args, "body");
+    if (app != nullptr && title != nullptr) {
+      g_autoptr(GNotification) note = g_notification_new(title);
+      if (body != nullptr) g_notification_set_body(note, body);
+      g_application_send_notification(app, nullptr, note);
+    }
+    return Success(nullptr);
+  }
   if (g_strcmp0(method, "readClipboard") == 0) {
     g_autoptr(FlValue) result = ReadClipboard(ArgString(args, "imagePath"));
     return Success(result);

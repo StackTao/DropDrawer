@@ -128,6 +128,8 @@ pub struct AppState {
     /// owner was last pushed about it.
     pub share_counts_seen: DashMap<String, u64>,
     pub share_pushes: DashMap<String, Instant>,
+    /// When each (user, device) last relayed its clipboard.
+    pub clipboard_sent: DashMap<(String, String), Instant>,
     /// Pending QR-code sign-ins.
     pub pairing: crate::pairing::PairingStore,
     /// Pairing requests started per client IP.
@@ -376,6 +378,7 @@ impl AppState {
             pairing: Default::default(),
             share_counts_seen: DashMap::new(),
             share_pushes: DashMap::new(),
+            clipboard_sent: DashMap::new(),
             pickup_misses: AttemptLimiter::new(10, Duration::from_secs(10 * 60)),
             pickup_misses_total: AttemptLimiter::new(2000, Duration::from_secs(10 * 60)),
             pair_starts: AttemptLimiter::new(20, Duration::from_secs(10 * 60)),

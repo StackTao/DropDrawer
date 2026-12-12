@@ -176,6 +176,12 @@ pub(super) async fn handle_ws(socket: WebSocket, state: Arc<AppState>, claims: C
                     }
                     state.browser_shares.delivered(&session_id, &key).await;
                 }
+                Ok(WsClientCommand::ClipboardSet { text }) => {
+                    if !is_current() {
+                        break;
+                    }
+                    crate::clipboard::relay(&state, &user_id, &device_id, &text);
+                }
                 Ok(WsClientCommand::ItemDelivered { item_id, recipient_node_id }) => {
                     if !is_current() {
                         break;
@@ -235,6 +241,7 @@ pub(super) async fn handle_ws(socket: WebSocket, state: Arc<AppState>, claims: C
         state.ready_files.remove(&key);
         state.browser_share_devices.remove(&key);
         state.background_push_devices.remove(&key);
+        crate::clipboard::forget(&state, &user_id, &device_id);
         if let Ok(Some(mut dev)) = state.db.get_device(&device_id, &user_id) {
             dev.online = false;
             state.broadcast_user(&user_id, WsEvent::DeviceUpdated(dev));
