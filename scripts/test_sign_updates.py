@@ -48,6 +48,21 @@ class UpdateSigningTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Missing"):
             sign.finalize(*self.args, self.private)
 
+    def test_rotation_file_trusts_every_listed_key(self):
+        current = self.public.read_text().strip()
+        other = base64.b64encode(bytes(range(32))).decode()
+        # The signing key may sit on any line; verification accepts any listed key.
+        self.public.write_text(f"{other}\n{current}\n")
+        sign.finalize(*self.args, self.private)
+        sign.finalize(*self.args)
+        self.assertEqual(sign.pinned_keys(self.public), [base64.b64decode(other), base64.b64decode(current)])
+        self.public.write_text(f"{current}\nnot-a-key\n")
+        with self.assertRaisesRegex(ValueError, "Invalid pinned key"):
+            sign.finalize(*self.args)
+        self.public.write_text("\n")
+        with self.assertRaisesRegex(ValueError, "Invalid pinned key"):
+            sign.finalize(*self.args)
+
     def test_upload_only_to_matching_draft(self):
         files = sign.finalize(*self.args, self.private)
         release = dict(tagName="v1.2.3", isDraft=False, assets=[])

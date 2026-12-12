@@ -43,6 +43,7 @@ jobs:
           python3 cli/test_push.py
           python3 scripts/test_update_mirror.py
           python3 scripts/test_sign_updates.py
+          bash scripts/test_macos_signing.sh
 
   docker:
     runs-on: ubuntu-latest

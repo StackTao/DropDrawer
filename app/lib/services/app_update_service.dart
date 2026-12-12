@@ -372,18 +372,40 @@ class AppUpdateService {
     return _readSignature(asset.url);
   }
 
+  /// The pinned Ed25519 keys, comma-separated so a release can trust the next
+  /// signing key before packages are signed with it. A malformed entry is a
+  /// build mistake, so it fails verification instead of being skipped.
+  static List<List<int>> _pinnedKeys(String raw) {
+    final entries = raw.split(',').map((k) => k.trim()).where((k) => k.isNotEmpty).toList();
+    if (entries.isEmpty) throw const UpdateException(UpdateFailure.corrupted);
+    return [
+      for (final entry in entries) _decodeKey(entry),
+    ];
+  }
+
+  static List<int> _decodeKey(String entry) {
+    try {
+      final key = base64.decode(entry);
+      if (key.length == 32) return key;
+    } on FormatException {
+      // Reported below as a corrupted configuration.
+    }
+    throw const UpdateException(UpdateFailure.corrupted);
+  }
+
   Future<void> _verifySignature(ReleaseAsset asset) async {
     if (!_requiresSignature(asset.name)) return;
-    final publicKey = base64.decode(releasePublicKey);
-    if (publicKey.length != 32) throw const UpdateException(UpdateFailure.corrupted);
+    final keys = _pinnedKeys(releasePublicKey);
     final signature = await _downloadSignature(asset);
     final tag = asset.url.pathSegments.reversed.elementAt(1);
     final message = utf8.encode('$tag\n${asset.name}\n${asset.sha256Digest}\n');
-    if (!await signing.Ed25519().verify(message, signature: signing.Signature(
-      signature, publicKey: signing.SimplePublicKey(publicKey, type: signing.KeyPairType.ed25519),
-    ))) {
-      throw const UpdateException(UpdateFailure.corrupted);
+    for (final key in keys) {
+      final valid = await signing.Ed25519().verify(message, signature: signing.Signature(
+        signature, publicKey: signing.SimplePublicKey(key, type: signing.KeyPairType.ed25519),
+      ));
+      if (valid) return;
     }
+    throw const UpdateException(UpdateFailure.corrupted);
   }
 
   Future<Directory> _cache() async =>

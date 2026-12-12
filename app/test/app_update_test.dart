@@ -271,6 +271,49 @@ void main() {
       }
     });
 
+    test('during key rotation a signature from any pinned key is accepted', () async {
+      final oldPair = await signing.Ed25519().newKeyPair();
+      final newPair = await signing.Ed25519().newKeyPair();
+      final strangerPair = await signing.Ed25519().newKeyPair();
+      final oldKey = base64.encode((await oldPair.extractPublicKey()).bytes);
+      final newKey = base64.encode((await newPair.extractPublicKey()).bytes);
+      const tag = 'v0.20.0';
+      const name = 'DropDrawer-Windows-x64-Setup.exe';
+      const body = 'test package';
+      final message = utf8.encode('$tag\n$name\n${sha256.convert(utf8.encode(body))}\n');
+      final temp = await Directory.systemTemp.createTemp();
+      addTearDown(() => temp.delete(recursive: true));
+
+      Future<File> downloadWith(String pinned, signing.SimpleKeyPair signer) async {
+        final signature = await signing.Ed25519().sign(message, keyPair: signer);
+        final service = AppUpdateService(
+          releasePublicKey: pinned, tempDir: () async => temp,
+          client: MockClient((req) async {
+            if (req.url.path.endsWith('releases.json')) {
+              return http.Response(jsonEncode([
+                _release(tag, [_asset(name, body), {'name': '$name.sig', 'size': 64}]),
+              ]), 200);
+            }
+            if (req.url.path.endsWith('.sig')) return http.Response.bytes(signature.bytes, 200);
+            return http.Response(body, 200);
+          }),
+        );
+        addTearDown(service.close);
+        final update = (await service.check(Version.parse('0.10.0'), UpdatePlatform.windowsX64)).update!;
+        return service.download(update, onProgress: (_, _) {});
+      }
+
+      final corrupted = throwsA(isA<UpdateException>().having(
+        (e) => e.reason, 'reason', UpdateFailure.corrupted,
+      ));
+      expect(await (await downloadWith('$oldKey,$newKey', oldPair)).readAsString(), body);
+      expect(await (await downloadWith('$oldKey, $newKey\n', newPair)).readAsString(), body);
+      await expectLater(downloadWith('$oldKey,$newKey', strangerPair), corrupted);
+      // A malformed entry is a build mistake: refuse rather than skip it.
+      await expectLater(downloadWith('$oldKey,bm90LWEta2V5', oldPair), corrupted);
+      await expectLater(downloadWith(' , ', oldPair), corrupted);
+    });
+
     test('a healthy mirror never spends the GitHub quota, even when current', () async {
       final urls = <Uri>[];
       final service = AppUpdateService(client: MockClient((request) async {

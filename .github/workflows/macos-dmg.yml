@@ -90,7 +90,8 @@ jobs:
           security list-keychain -d user -s "$keychain" login.keychain-db
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$keychain"
           rm -f "$cert_file"
-          identity="$(security find-identity -v -p codesigning "$keychain" | awk '/Developer ID Application|Apple Development/{print $2; exit}')"
+          source scripts/macos_signing.sh
+          identity="$(security find-identity -v -p codesigning "$keychain" | pick_signing_identity)"
           if [ -z "$identity" ]; then
             echo "::error::No usable code signing identity found in imported certificate."
             exit 1

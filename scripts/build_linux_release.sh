@@ -50,8 +50,18 @@ case "$APPIMAGE_ARCH" in
     ;;
 esac
 
-UPDATE_KEY=$(tr -d '\r\n' < "$ROOT_DIR/scripts/update_public_key.txt")
-if [[ ! "$UPDATE_KEY" =~ ^[A-Za-z0-9+/]{43}=$ ]]; then
+# One base64 Ed25519 key per line; more than one while rotating keys.
+UPDATE_KEY=""
+while IFS= read -r line || [[ -n "$line" ]]; do
+  line="${line//[[:space:]]/}"
+  [[ -z "$line" ]] && continue
+  if [[ ! "$line" =~ ^[A-Za-z0-9+/]{43}=$ ]]; then
+    echo "Invalid update public key" >&2
+    exit 1
+  fi
+  UPDATE_KEY="${UPDATE_KEY:+$UPDATE_KEY,}$line"
+done < "$ROOT_DIR/scripts/update_public_key.txt"
+if [[ -z "$UPDATE_KEY" ]]; then
   echo "Invalid update public key" >&2
   exit 1
 fi

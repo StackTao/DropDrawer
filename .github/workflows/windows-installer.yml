@@ -64,8 +64,13 @@ jobs:
           $env:PUB_CACHE = Join-Path $env:RUNNER_TEMP 'pub-cache'
           flutter pub get --enforce-lockfile
           flutter test --no-pub
-          $key = (Get-Content -Raw ../scripts/update_public_key.txt).Trim()
-          if ([Convert]::FromBase64String($key).Length -ne 32) { throw 'Invalid update public key' }
+          # One base64 Ed25519 key per line; more than one while rotating keys.
+          $keys = @(Get-Content ../scripts/update_public_key.txt | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+          if ($keys.Count -eq 0) { throw 'Invalid update public key' }
+          foreach ($k in $keys) {
+            if ([Convert]::FromBase64String($k).Length -ne 32) { throw 'Invalid update public key' }
+          }
+          $key = $keys -join ','
           flutter build windows --release --no-pub "--dart-define=DROPDRAWER_RELEASE_TAG=$env:DROPDRAWER_RELEASE_TAG" "--dart-define=DROPDRAWER_UPDATE_PUBLIC_KEY=$key"
 
       - name: Build native P2P library

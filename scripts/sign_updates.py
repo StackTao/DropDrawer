@@ -31,6 +31,42 @@ def digest(path):
         return h.hexdigest()
 
 
+def pinned_keys(public: Path) -> list[bytes]:
+    """Raw Ed25519 keys from the pinned key file, one base64 key per line.
+
+    A release can list the next signing key before packages are signed with
+    it, so clients keep updating across a key rotation.
+    """
+    keys = []
+    for line in public.read_text().splitlines():
+        if not line.strip():
+            continue
+        try:
+            raw = base64.b64decode(line.strip(), validate=True)
+        except ValueError:
+            raise ValueError("Invalid pinned key") from None
+        if len(raw) != 32:
+            raise ValueError("Invalid pinned key")
+        keys.append(raw)
+    if not keys:
+        raise ValueError("Invalid pinned key")
+    return keys
+
+
+def verify_any(keys: list[Path], message: Path, signature: Path) -> None:
+    """Checks the signature against each pinned key; raises if none matches."""
+    failure = None
+    for key in keys:
+        try:
+            subprocess.run([OPENSSL, "pkeyutl", "-verify", "-rawin", "-pubin", "-keyform", "DER",
+                            "-inkey", key, "-in", message, "-sigfile", signature],
+                           check=True, capture_output=True)
+            return
+        except subprocess.CalledProcessError as err:
+            failure = err
+    raise failure
+
+
 def finalize(tag, folder, public, private=None):
     if not TAG.fullmatch(tag):
         raise ValueError("Invalid release tag")
@@ -40,16 +76,17 @@ def finalize(tag, folder, public, private=None):
             raise ValueError(f"Unexpected or empty release file: {name}")
     if not set(PACKAGES) <= files.keys():
         raise ValueError("Missing Windows or Linux package")
-    raw = base64.b64decode(public.read_text().strip(), validate=True)
-    if len(raw) != 32:
-        raise ValueError("Invalid pinned key")
+    raws = pinned_keys(public)
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        key = root / "public.der"
-        key.write_bytes(ED25519 + raw)
+        keys = []
+        for index, raw in enumerate(raws):
+            key = root / f"public-{index}.der"
+            key.write_bytes(ED25519 + raw)
+            keys.append(key)
         if private is not None:
             actual = subprocess.check_output([OPENSSL, "pkey", "-in", private, "-pubout", "-outform", "DER"])
-            if actual != key.read_bytes():
+            if actual[:len(ED25519)] != ED25519 or actual[len(ED25519):] not in raws:
                 raise ValueError("Signing key does not match the pinned public key")
         signatures = {}
         for name in PACKAGES:
@@ -62,8 +99,7 @@ def finalize(tag, folder, public, private=None):
                                 "-in", msg, "-out", sig], check=True)
             if sig.stat().st_size != 64:
                 raise ValueError(f"Invalid signature length: {name}")
-            subprocess.run([OPENSSL, "pkeyutl", "-verify", "-rawin", "-pubin", "-keyform", "DER",
-                            "-inkey", key, "-in", msg, "-sigfile", sig], check=True)
+            verify_any(keys, msg, sig)
             signatures[sig.name] = sig.read_bytes()
         if private is not None:
             for name, data in signatures.items():

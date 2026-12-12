@@ -3,6 +3,8 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
+# shellcheck source=macos_signing.sh
+source "$ROOT_DIR/scripts/macos_signing.sh"
 
 case "${DROPDRAWER_MACOS_ARCH:-$(uname -m)}" in
   arm64) ARCH=arm64; PACKAGE_ARCH=arm64; RUST_TARGET=aarch64-apple-darwin ;;
@@ -34,6 +36,15 @@ if [[ -n "$RELEASE_TAG" ]]; then
   "$ROOT_DIR/scripts/check_release_tag.sh" "$RELEASE_TAG"
 else
   echo "Development build: DROPDRAWER_RELEASE_TAG is not set, so in-app updates are off in this build."
+fi
+
+# Pick the signing identity before the long build so a missing certificate
+# fails fast. Apple only notarizes Developer ID builds.
+IDENTITIES="$(security find-identity -v -p codesigning 2>/dev/null || true)"
+SIGN_ID="${DROPDRAWER_SIGN_IDENTITY:-$(printf '%s\n' "$IDENTITIES" | pick_signing_identity)}"
+if [[ "$NOTARIZE" == "true" ]] && ! printf '%s\n' "$IDENTITIES" | identity_is_developer_id "$SIGN_ID"; then
+  echo "error: notarization needs a Developer ID Application certificate; ${SIGN_ID:-no identity} is not one" >&2
+  exit 1
 fi
 
 echo "[1/5] Building native Rust P2P engine (release)..."
@@ -94,22 +105,31 @@ if ! lipo "$helper" -verify_arch "$ARCH" 2>/dev/null; then
 fi
 
 echo "[4/5] Signing DropDrawer.app..."
-SIGN_ID="${DROPDRAWER_SIGN_IDENTITY:-}"
-if [[ -z "$SIGN_ID" ]]; then
-  SIGN_ID="$(security find-identity -v -p codesigning 2>/dev/null | awk '/Apple Development|Developer ID Application/{print $2; exit}')"
-fi
-
 if [[ -n "$SIGN_ID" ]]; then
   echo "  Using certificate: $SIGN_ID"
+  ENTITLEMENTS="$ROOT_DIR/app/macos/Runner/Release.entitlements"
   SIGN_FLAGS=(--force --sign "$SIGN_ID")
   if [[ "$NOTARIZE" == "true" ]]; then
     SIGN_FLAGS+=(--options runtime --timestamp)
   fi
   codesign "${SIGN_FLAGS[@]}" "$APP_BUNDLE/Contents/Helpers/dropdrawer-push"
   codesign "${SIGN_FLAGS[@]}" "$APP_BUNDLE/Contents/Frameworks/libdropdrawer_p2p.dylib"
-  codesign "${SIGN_FLAGS[@]}" --deep \
-    --entitlements "$ROOT_DIR/app/macos/Runner/Release.entitlements" \
-    "$APP_BUNDLE"
+  codesign "${SIGN_FLAGS[@]}" --deep --entitlements "$ENTITLEMENTS" "$APP_BUNDLE"
+
+  # Re-seal the outer bundle with a requirement that names the team instead
+  # of this one certificate (see designated_requirement in macos_signing.sh).
+  TEAM_ID="${DROPDRAWER_TEAM_ID:-$(team_id_of_signed "$APP_BUNDLE/Contents/Frameworks/libdropdrawer_p2p.dylib")}"
+  if valid_team_id "$TEAM_ID"; then
+    BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP_BUNDLE/Contents/Info.plist")"
+    codesign "${SIGN_FLAGS[@]}" --entitlements "$ENTITLEMENTS" \
+      -r="$(designated_requirement "$BUNDLE_ID" "$TEAM_ID")" "$APP_BUNDLE"
+    echo "  Designated requirement pins team $TEAM_ID"
+  elif [[ -n "$RELEASE_TAG" ]]; then
+    echo "error: could not read the Apple team ID from the certificate (set DROPDRAWER_TEAM_ID)" >&2
+    exit 1
+  else
+    echo "  warning: no team ID found; keeping the certificate-specific requirement"
+  fi
 else
   if [[ -n "$RELEASE_TAG" ]]; then
     # In-app updates only accept a bundle signed by the same certificate as
