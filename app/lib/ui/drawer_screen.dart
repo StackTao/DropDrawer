@@ -16,6 +16,8 @@ import 'item_preview_view.dart';
 import 'nearby_view.dart';
 import 'pairing_dialogs.dart';
 import 'send_target.dart';
+import 'space_bar.dart';
+import 'teams_view.dart';
 import 'phone_page.dart';
 import 'preferences_view.dart';
 import 'share_view.dart';
@@ -32,7 +34,7 @@ part 'drawer_screen_desktop.dart';
 part 'drawer_screen_phone.dart';
 part 'drawer_screen_widgets.dart';
 
-enum _DrawerPage { drawer, storage, devices, share, preview, preferences }
+enum _DrawerPage { drawer, storage, devices, share, preview, preferences, teams }
 
 class DrawerScreen extends StatefulWidget {
   final DropDrawerController controller;
@@ -664,6 +666,9 @@ class _DrawerScreenState extends State<DrawerScreen>
     if (_page == _DrawerPage.preferences) {
       return PreferencesView(controller: c, onBack: back);
     }
+    if (_page == _DrawerPage.teams) {
+      return TeamsView(controller: c, onBack: back);
+    }
     if (_page == _DrawerPage.preview && _previewItemId != null) {
       final found = c.items.where((e) => e.id == _previewItemId).toList();
       if (found.isNotEmpty) {
@@ -710,6 +715,7 @@ class _DrawerScreenState extends State<DrawerScreen>
                     else ...[
                       AnnouncementBanner(controller: c, mobile: false),
                       TermsUpdateBanner(controller: c, mobile: false),
+                      SpaceBar(controller: c, mobile: false, onManage: () => _switchPage(_DrawerPage.teams)),
                       SendTargetBar(controller: c, mobile: false),
                       UpdateBanner(updates: c.updates, mobile: false),
                       _buildFooter(c),
@@ -889,6 +895,7 @@ class _DrawerScreenState extends State<DrawerScreen>
         else ...[
           AnnouncementBanner(controller: c, mobile: true),
           TermsUpdateBanner(controller: c, mobile: true),
+          SpaceBar(controller: c, mobile: true, onManage: () => _switchPage(_DrawerPage.teams)),
           SendTargetBar(controller: c, mobile: true),
           UpdateBanner(updates: c.updates, mobile: true),
         ],

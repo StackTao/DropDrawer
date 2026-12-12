@@ -10,7 +10,10 @@ import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../models/models.dart';
+import '../models/teams.dart';
 import '../l10n/l10n.dart';
+
+part 'api_client_teams.dart';
 
 /// Files larger than this skip pure-Dart client-side pre-hashing before
 /// `/upload-plan` so multi-GB uploads start immediately without stalling at 0%
@@ -569,9 +572,11 @@ class ApiClient {
         .toList();
   }
 
-  /// [deviceId] leaves out items sent only to other devices.
-  Future<List<DrawerItem>> listItems({String? deviceId}) async {
-    final query = deviceId == null ? '' : '?device_id=${Uri.encodeQueryComponent(deviceId)}';
+  /// [deviceId] leaves out items sent only to other devices; [teamId] lists
+  /// that team's drawer instead of the account's own.
+  Future<List<DrawerItem>> listItems({String? deviceId, String? teamId}) async {
+    final query = (deviceId == null ? '' : '?device_id=${Uri.encodeQueryComponent(deviceId)}') +
+        _spaceQuery(teamId, first: deviceId == null);
     final resp = await http.get(
       Uri.parse('$_cleanBase/api/drawer/items$query'),
       headers: _headers(),
@@ -597,9 +602,10 @@ class ApiClient {
     int? ttlHours,
     String? idempotencyKey,
     List<String> targetDeviceIds = const [],
+    String? teamId,
   }) async {
     final resp = await http.post(
-      Uri.parse('$_cleanBase/api/drawer/items'),
+      Uri.parse('$_cleanBase/api/drawer/items${_spaceQuery(teamId)}'),
       headers: {..._headers(), 'Idempotency-Key': ?idempotencyKey},
       body: jsonEncode({
         'device_id': deviceId,
@@ -673,9 +679,10 @@ class ApiClient {
   Future<({List<String> deletedIds, List<String> failedIds})> batchDeleteItems({
     List<String> itemIds = const [],
     bool clearAll = false,
+    String? teamId,
   }) async {
     final resp = await http.post(
-      Uri.parse('$_cleanBase/api/drawer/items/batch-delete'),
+      Uri.parse('$_cleanBase/api/drawer/items/batch-delete${_spaceQuery(teamId)}'),
       headers: _headers(),
       body: jsonEncode({
         'item_ids': itemIds,

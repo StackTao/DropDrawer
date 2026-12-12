@@ -1,0 +1,135 @@
+import 'dart:convert';
+
+import 'package:dropdrawer_app/l10n/l10n.dart';
+import 'package:dropdrawer_app/models/teams.dart';
+import 'package:dropdrawer_app/services/drawer_window_service.dart';
+import 'package:dropdrawer_app/state/drawer_controller.dart';
+import 'package:dropdrawer_app/ui/space_bar.dart';
+import 'package:dropdrawer_app/ui/team_detail_view.dart';
+import 'package:dropdrawer_app/ui/teams_view.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class _Window extends DrawerWindowService {
+  @override
+  bool get isLinux => false;
+}
+
+class _Controller extends DropDrawerController {
+  final _window = _Window();
+  @override
+  DrawerWindowService get windowService => _window;
+}
+
+Map<String, dynamic> _item(String id, {String? team, String? addedBy}) => {
+      'id': id,
+      'user_id': 'u',
+      'owner_device_id': 'mac',
+      'kind': 'file',
+      'name': '$id.pdf',
+      'created_at': '2026-01-01T00:00:00Z',
+      'team_id': ?team,
+      'added_by': ?addedBy,
+    };
+
+String _event(String type, Object? payload) => jsonEncode({'type': type, 'payload': payload});
+
+const _design = TeamInfo(id: 't1', name: 'Design', role: TeamRole.admin, memberCount: 3);
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  group('invite links', () {
+    const server = 'https://drop.example.com';
+    const code = 'abcdefghijklmnopqrstuvwxyzAB_-12';
+
+    test('round-trip and only work on the server they were made for', () {
+      final link = const TeamInviteLink(server: server, code: code).toLink();
+      expect(link, startsWith('dropdrawer://team?'));
+      final parsed = TeamInviteLink.parse(link, currentServer: server)!;
+      expect((parsed.server, parsed.code), (server, code));
+      expect(parsed.matches('https://DROP.example.com/'), isTrue);
+      expect(parsed.matches('https://evil.example.com'), isFalse);
+      expect(parsed.matches('http://drop.example.com'), isFalse);
+    });
+
+    test('a bare code belongs to the current server; junk is refused', () {
+      final bare = TeamInviteLink.parse('  $code\n', currentServer: server)!;
+      expect(bare.server, server);
+      expect(TeamInviteLink.parse('short', currentServer: server), isNull);
+      expect(TeamInviteLink.parse('dropdrawer://pair?server=$server&code=$code', currentServer: server), isNull);
+      expect(TeamInviteLink.parse('dropdrawer://team?server=$server&code=has%20space', currentServer: server), isNull);
+    });
+  });
+
+  test('roles order and unknown roles read as member', () {
+    expect(TeamRole.parse('owner').atLeast(TeamRole.admin), isTrue);
+    expect(TeamRole.parse('member').atLeast(TeamRole.admin), isFalse);
+    expect(TeamRole.parse('emperor'), TeamRole.member);
+  });
+
+  test('live events only touch the drawer on screen', () {
+    final c = _Controller();
+    addTearDown(c.dispose);
+    c.debugHandleWsMessage(_event('snapshot', {'devices': [], 'items': [_item('mine')]}));
+    c.debugHandleWsMessage(_event('item_added', _item('team-1', team: 't1')));
+    expect(c.items.map((i) => i.id), ['mine']);
+
+    c.teams = [_design];
+    c.teamId = 't1';
+    c.items = [];
+    c.debugHandleWsMessage(_event('item_added', _item('personal')));
+    c.debugHandleWsMessage(_event('item_added', _item('team-2', team: 't1', addedBy: 'bob')));
+    c.debugHandleWsMessage(_event('item_added', _item('other-team', team: 't9')));
+    // A reconnect snapshot carries only the personal drawer.
+    c.debugHandleWsMessage(_event('snapshot', {'devices': [], 'items': [_item('mine')]}));
+    expect(c.items.map((i) => i.id), ['team-2']);
+    expect(c.items.single.addedBy, 'bob');
+    c.debugHandleWsMessage(_event('item_deleted', {'item_id': 'team-2'}));
+    expect(c.items, isEmpty);
+  });
+
+  testWidgets('the drawer switcher appears only for accounts in a team', (tester) async {
+    final c = _Controller();
+    addTearDown(c.dispose);
+    Widget app() => MaterialApp(
+          home: Scaffold(body: SpaceBar(controller: c, mobile: false, onManage: () {})),
+        );
+    await tester.pumpWidget(app());
+    expect(find.text(l10n.personalDrawer), findsNothing);
+
+    c.teams = [_design];
+    await tester.pumpWidget(app());
+    expect(find.text(l10n.personalDrawer), findsOneWidget);
+    c.teamId = 't1';
+    await tester.pumpWidget(app());
+    expect(find.text(l10n.teamDrawerLabel('Design')), findsOneWidget);
+  });
+
+  testWidgets('team pages fit the narrow drawer', (tester) async {
+    final c = _Controller();
+    addTearDown(c.dispose);
+    c.teams = [
+      _design,
+      const TeamInfo(id: 't2', name: 'A team with a really rather long name', role: TeamRole.owner, memberCount: 12),
+    ];
+    Widget narrow(Widget child) => MaterialApp(
+          home: Scaffold(body: Center(child: SizedBox(width: 300, height: 600, child: child))),
+        );
+    await tester.pumpWidget(narrow(TeamsView(controller: c, onBack: () {})));
+    await tester.pump();
+    expect(find.text('Design'), findsOneWidget);
+    expect(find.text(l10n.createTeam), findsWidgets);
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(narrow(TeamDetailView(controller: c, team: c.teams[1], onBack: () {}, onOpenDrawer: () {})));
+    await tester.pump();
+    expect(find.text(l10n.openTeamDrawer), findsOneWidget);
+    expect(find.text(l10n.inviteAdmin), findsOneWidget);
+    expect(find.text(l10n.deleteTeam), findsOneWidget);
+    expect(find.text(l10n.leaveTeam), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+}

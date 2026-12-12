@@ -2592,4 +2592,177 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get experimentalStorageNote =>
       '夸克网盘和百度网盘用的是非官方接口，网盘改版后可能突然无法上传或下载。重要文件请用 S3、WebDAV 或 Google Drive。';
+
+  @override
+  String get teams => '团队';
+
+  @override
+  String get personalDrawer => '我的抽屉';
+
+  @override
+  String teamDrawerLabel(String name) {
+    return '团队：$name';
+  }
+
+  @override
+  String get manageTeams => '管理团队…';
+
+  @override
+  String get createTeam => '新建团队';
+
+  @override
+  String get joinTeam => '加入团队';
+
+  @override
+  String get teamCreateAction => '创建';
+
+  @override
+  String get teamJoinAction => '加入';
+
+  @override
+  String get teamName => '团队名称';
+
+  @override
+  String get teamInviteHint => '粘贴邀请链接或邀请码';
+
+  @override
+  String get teamInviteInvalid => '邀请链接无效，或不属于当前服务器';
+
+  @override
+  String get teamActionFailed => '操作失败，请稍后再试';
+
+  @override
+  String addedToTeam(String name) {
+    return '已放进团队「$name」';
+  }
+
+  @override
+  String joinedTeam(String name) {
+    return '已加入团队「$name」';
+  }
+
+  @override
+  String get noTeamsYet => '还没有团队。新建一个团队，或用别人发来的邀请链接加入。';
+
+  @override
+  String teamSummary(int count, String role) {
+    return '$count 位成员 · $role';
+  }
+
+  @override
+  String get openTeamDrawer => '打开团队抽屉';
+
+  @override
+  String get viewingTeamDrawer => '正在查看这个团队的抽屉';
+
+  @override
+  String get teamMembers => '成员';
+
+  @override
+  String get inviteMember => '邀请成员';
+
+  @override
+  String get inviteAdmin => '邀请管理员';
+
+  @override
+  String get teamInviteCopied => '邀请链接已复制：72 小时内有效，只能用一次';
+
+  @override
+  String get makeAdmin => '设为管理员';
+
+  @override
+  String get makeMember => '设为成员';
+
+  @override
+  String get transferOwnership => '转让所有权';
+
+  @override
+  String transferOwnershipConfirm(String name) {
+    return '把团队转让给 $name？你会变成管理员。';
+  }
+
+  @override
+  String get removeFromTeam => '移出团队';
+
+  @override
+  String removeMemberConfirm(String name) {
+    return '把 $name 移出团队？已经放进团队抽屉的条目会保留。';
+  }
+
+  @override
+  String get leaveTeam => '退出团队';
+
+  @override
+  String leaveTeamConfirm(String name) {
+    return '退出「$name」？之后将看不到这个团队的抽屉。';
+  }
+
+  @override
+  String get renameTeam => '重命名团队';
+
+  @override
+  String get deleteTeam => '删除团队';
+
+  @override
+  String deleteTeamConfirm(String name) {
+    return '删除「$name」？团队抽屉里的所有条目和云端副本都会被删除，无法恢复。';
+  }
+
+  @override
+  String get teamActivity => '团队动态';
+
+  @override
+  String get teamItemsNote => '团队条目暂不支持端到端加密，存放在放入者自己的云存储里。';
+
+  @override
+  String teamYou(String name) {
+    return '$name（你）';
+  }
+
+  @override
+  String addedByMember(String name) {
+    return '$name 放入';
+  }
+
+  @override
+  String get teamRoleOwner => '所有者';
+
+  @override
+  String get teamRoleAdmin => '管理员';
+
+  @override
+  String get teamRoleMember => '成员';
+
+  @override
+  String get auditTeamCreate => '创建了团队';
+
+  @override
+  String get auditTeamRename => '重命名了团队';
+
+  @override
+  String get auditInviteCreate => '创建了邀请';
+
+  @override
+  String get auditMemberJoin => '加入了团队';
+
+  @override
+  String get auditMemberLeave => '退出了团队';
+
+  @override
+  String get auditMemberRemove => '移出了成员';
+
+  @override
+  String get auditMemberRole => '修改了成员角色';
+
+  @override
+  String get auditItemAdd => '放入了条目';
+
+  @override
+  String get auditItemRemove => '移出了条目';
+
+  @override
+  String get auditShareCreate => '创建了外链';
+
+  @override
+  String get auditOther => '进行了操作';
 }

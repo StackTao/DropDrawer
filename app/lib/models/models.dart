@@ -431,6 +431,12 @@ class DrawerItem {
   /// Devices this item was sent to; empty means every device.
   final List<String> targetDeviceIds;
 
+  /// The team drawer holding it; null for the account's own drawer.
+  final String? teamId;
+
+  /// For team items, the member who put it there.
+  final String? addedBy;
+
   DrawerItem({
     required this.id,
     required this.userId,
@@ -454,6 +460,8 @@ class DrawerItem {
     this.expiresAt,
     required this.createdAt,
     this.targetDeviceIds = const [],
+    this.teamId,
+    this.addedBy,
   });
 
   factory DrawerItem.fromJson(Map<String, dynamic> json) => DrawerItem(
@@ -486,6 +494,8 @@ class DrawerItem {
         targetDeviceIds: (json['target_device_ids'] as List<dynamic>? ?? const [])
             .map((e) => e.toString())
             .toList(),
+        teamId: json['team_id'] as String?,
+        addedBy: json['added_by'] as String?,
       );
 
   /// Whether [deviceId] should show it: every device when untargeted,

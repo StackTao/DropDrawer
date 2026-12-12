@@ -239,10 +239,16 @@ extension DrawerSocket on DropDrawerController {
         devices = (pMap['devices'] as List<dynamic>)
             .map((e) => DeviceInfo.fromJson(e as Map<String, dynamic>))
             .toList();
-        items = (pMap['items'] as List<dynamic>)
-            .map((e) => DrawerItem.fromJson(e as Map<String, dynamic>))
-            .toList();
+        // The snapshot carries the account's own drawer only.
+        if (teamId == null) {
+          items = (pMap['items'] as List<dynamic>)
+              .map((e) => DrawerItem.fromJson(e as Map<String, dynamic>))
+              .toList();
+        }
         _resumePendingCloudUploads();
+        break;
+      case 'teams_changed':
+        unawaited(refreshTeams());
         break;
       case 'device_updated':
         _deviceRevision++;
@@ -279,11 +285,14 @@ extension DrawerSocket on DropDrawerController {
             expiresAt: it.expiresAt,
             createdAt: it.createdAt,
             targetDeviceIds: it.targetDeviceIds,
+            teamId: it.teamId,
+            addedBy: it.addedBy,
           );
         }).toList();
         break;
       case 'item_added':
         final item = DrawerItem.fromJson(payload as Map<String, dynamic>);
+        if (item.teamId != teamId) break;
         final isNew = items.every((e) => e.id != item.id);
         items.removeWhere((e) => e.id == item.id);
         items.insert(0, item);
@@ -291,6 +300,7 @@ extension DrawerSocket on DropDrawerController {
         break;
       case 'item_updated':
         final item = DrawerItem.fromJson(payload as Map<String, dynamic>);
+        if (item.teamId != teamId) break;
         final idx = items.indexWhere((e) => e.id == item.id);
         if (idx >= 0) {
           items[idx] = item;

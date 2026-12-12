@@ -49,6 +49,7 @@ class _DrawerItemTileState extends State<_DrawerItemTile> {
             // Size and time first: a long device name is what gets truncated.
             formatBytes(item.size),
             relativeTimeLabel(item.createdAt),
+            if (item.addedBy case final member?) l10n.addedByMember(member),
             if (hasDevice) l10n.fromDevice(cleanDeviceName),
             // Text lives on the server, so it never depends on the source device.
             if (item.kind == 'file' && !c.canDownloadP2p(item) && !item.cloudReady)
@@ -64,6 +65,7 @@ class _DrawerItemTileState extends State<_DrawerItemTile> {
               item.storageBackendName ?? l10n.savedToCloud
             else
               c.unavailableSourceLabel(item),
+            if (item.addedBy case final member?) l10n.addedByMember(member),
             if (hasDevice) cleanDeviceName,
           ];
     final textPreview = isMobile && item.kind == 'text'
@@ -723,6 +725,7 @@ class _PhoneItemRow extends StatelessWidget {
     final meta = <String>[
       formatBytes(item.size),
       relativeTimeLabel(item.createdAt),
+      if (item.addedBy case final member?) l10n.addedByMember(member),
       if (device != null && device.isNotEmpty) l10n.fromDeviceName(device),
       // Text lives on the server, so it never depends on the source device.
       if (item.kind == 'file' && !c.canDownloadP2p(item) && !item.cloudReady)

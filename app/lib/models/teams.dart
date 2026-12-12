@@ -1,0 +1,127 @@
+/// Team drawers (docs/TEAMS.md): a team, its members, invites and audit log.
+library;
+
+enum TeamRole {
+  member,
+  admin,
+  owner;
+
+  /// Unknown roles from a newer server read as the least privileged one.
+  static TeamRole parse(String? raw) =>
+      TeamRole.values.where((r) => r.name == raw).firstOrNull ??
+      TeamRole.member;
+
+  bool atLeast(TeamRole other) => index >= other.index;
+}
+
+class TeamInfo {
+  final String id;
+  final String name;
+  final TeamRole role;
+  final int memberCount;
+
+  const TeamInfo({
+    required this.id,
+    required this.name,
+    required this.role,
+    required this.memberCount,
+  });
+
+  factory TeamInfo.fromJson(Map<String, dynamic> json) => TeamInfo(
+    id: json['id'] as String,
+    name: json['name'] as String,
+    role: TeamRole.parse(json['role'] as String?),
+    memberCount: (json['member_count'] as num?)?.toInt() ?? 1,
+  );
+
+  bool get canManage => role.atLeast(TeamRole.admin);
+  bool get isOwner => role == TeamRole.owner;
+}
+
+class TeamMember {
+  final String userId;
+  final String username;
+  final TeamRole role;
+
+  const TeamMember({
+    required this.userId,
+    required this.username,
+    required this.role,
+  });
+
+  factory TeamMember.fromJson(Map<String, dynamic> json) => TeamMember(
+    userId: json['user_id'] as String,
+    username: json['username'] as String,
+    role: TeamRole.parse(json['role'] as String?),
+  );
+}
+
+class TeamAuditEntry {
+  final DateTime at;
+  final String? actor;
+  final String action;
+  final String? targetUsername;
+  final String? detail;
+
+  const TeamAuditEntry({
+    required this.at,
+    required this.actor,
+    required this.action,
+    this.targetUsername,
+    this.detail,
+  });
+
+  factory TeamAuditEntry.fromJson(Map<String, dynamic> json) => TeamAuditEntry(
+    at:
+        DateTime.tryParse(json['at'] as String? ?? '')?.toLocal() ??
+        DateTime.now(),
+    actor: json['actor_username'] as String?,
+    action: json['action'] as String? ?? '',
+    targetUsername: json['target_username'] as String?,
+    detail: json['detail'] as String?,
+  );
+}
+
+/// A `dropdrawer://team?server=…&code=…` invite link.
+class TeamInviteLink {
+  final String server;
+  final String code;
+
+  const TeamInviteLink({required this.server, required this.code});
+
+  static const _codePattern = r'^[A-Za-z0-9_-]{16,64}$';
+
+  String toLink() => Uri(
+    scheme: 'dropdrawer',
+    host: 'team',
+    queryParameters: {'server': server, 'code': code},
+  ).toString();
+
+  /// The link, or a bare code that belongs to [currentServer].
+  static TeamInviteLink? parse(String raw, {required String currentServer}) {
+    final text = raw.trim();
+    if (RegExp(_codePattern).hasMatch(text)) {
+      return TeamInviteLink(server: currentServer, code: text);
+    }
+    final uri = Uri.tryParse(text);
+    if (uri == null || uri.scheme != 'dropdrawer' || uri.host != 'team') {
+      return null;
+    }
+    final server = uri.queryParameters['server'];
+    final code = uri.queryParameters['code'];
+    if (server == null || code == null || !RegExp(_codePattern).hasMatch(code)) {
+      return null;
+    }
+    return TeamInviteLink(server: server, code: code);
+  }
+
+  /// Only invites for the server this app is signed in to are accepted.
+  bool matches(String currentServer) =>
+      _origin(server) == _origin(currentServer);
+
+  static String? _origin(String raw) {
+    final uri = Uri.tryParse(raw.trim());
+    if (uri == null || !uri.hasScheme || uri.host.isEmpty) return null;
+    return '${uri.scheme.toLowerCase()}://${uri.host.toLowerCase()}:${uri.port}';
+  }
+}

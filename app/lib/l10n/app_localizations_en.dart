@@ -2936,4 +2936,181 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get experimentalStorageNote =>
       'Quark and Baidu are reached through unofficial interfaces and may stop uploading or downloading whenever they change. Use S3, WebDAV or Google Drive for files that matter.';
+
+  @override
+  String get teams => 'Teams';
+
+  @override
+  String get personalDrawer => 'My drawer';
+
+  @override
+  String teamDrawerLabel(String name) {
+    return 'Team: $name';
+  }
+
+  @override
+  String get manageTeams => 'Manage teams…';
+
+  @override
+  String get createTeam => 'New team';
+
+  @override
+  String get joinTeam => 'Join a team';
+
+  @override
+  String get teamCreateAction => 'Create';
+
+  @override
+  String get teamJoinAction => 'Join';
+
+  @override
+  String get teamName => 'Team name';
+
+  @override
+  String get teamInviteHint => 'Paste an invite link or code';
+
+  @override
+  String get teamInviteInvalid =>
+      'This invite link is invalid or for a different server';
+
+  @override
+  String get teamActionFailed => 'That didn\'t work. Try again later.';
+
+  @override
+  String addedToTeam(String name) {
+    return 'Added to team “$name”';
+  }
+
+  @override
+  String joinedTeam(String name) {
+    return 'Joined team “$name”';
+  }
+
+  @override
+  String get noTeamsYet =>
+      'No teams yet. Create one, or join with an invite link someone sent you.';
+
+  @override
+  String teamSummary(int count, String role) {
+    return '$count members · $role';
+  }
+
+  @override
+  String get openTeamDrawer => 'Open team drawer';
+
+  @override
+  String get viewingTeamDrawer => 'You\'re viewing this team\'s drawer';
+
+  @override
+  String get teamMembers => 'Members';
+
+  @override
+  String get inviteMember => 'Invite a member';
+
+  @override
+  String get inviteAdmin => 'Invite an admin';
+
+  @override
+  String get teamInviteCopied =>
+      'Invite link copied. It works once, for 72 hours.';
+
+  @override
+  String get makeAdmin => 'Make admin';
+
+  @override
+  String get makeMember => 'Make member';
+
+  @override
+  String get transferOwnership => 'Transfer ownership';
+
+  @override
+  String transferOwnershipConfirm(String name) {
+    return 'Hand the team over to $name? You\'ll become an admin.';
+  }
+
+  @override
+  String get removeFromTeam => 'Remove from team';
+
+  @override
+  String removeMemberConfirm(String name) {
+    return 'Remove $name from the team? Items already in the team drawer stay.';
+  }
+
+  @override
+  String get leaveTeam => 'Leave team';
+
+  @override
+  String leaveTeamConfirm(String name) {
+    return 'Leave “$name”? You won\'t see this team\'s drawer anymore.';
+  }
+
+  @override
+  String get renameTeam => 'Rename team';
+
+  @override
+  String get deleteTeam => 'Delete team';
+
+  @override
+  String deleteTeamConfirm(String name) {
+    return 'Delete “$name”? Every item in its drawer, cloud copies included, is deleted for good.';
+  }
+
+  @override
+  String get teamActivity => 'Activity';
+
+  @override
+  String get teamItemsNote =>
+      'Team items aren\'t end-to-end encrypted yet and are stored in the cloud storage of whoever adds them.';
+
+  @override
+  String teamYou(String name) {
+    return '$name (you)';
+  }
+
+  @override
+  String addedByMember(String name) {
+    return 'Added by $name';
+  }
+
+  @override
+  String get teamRoleOwner => 'Owner';
+
+  @override
+  String get teamRoleAdmin => 'Admin';
+
+  @override
+  String get teamRoleMember => 'Member';
+
+  @override
+  String get auditTeamCreate => 'created the team';
+
+  @override
+  String get auditTeamRename => 'renamed the team';
+
+  @override
+  String get auditInviteCreate => 'created an invite';
+
+  @override
+  String get auditMemberJoin => 'joined';
+
+  @override
+  String get auditMemberLeave => 'left';
+
+  @override
+  String get auditMemberRemove => 'removed a member';
+
+  @override
+  String get auditMemberRole => 'changed a role';
+
+  @override
+  String get auditItemAdd => 'added an item';
+
+  @override
+  String get auditItemRemove => 'removed an item';
+
+  @override
+  String get auditShareCreate => 'created a share link';
+
+  @override
+  String get auditOther => 'did something';
 }

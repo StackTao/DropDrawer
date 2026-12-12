@@ -23,7 +23,13 @@
   "deviceCodePrompt": "在浏览器中输入以下确认码，授权这台设备。",
   "showLoginWindow": "打开登录窗口",
   "oauthDeviceCode": "请在浏览器中输入 {code}，授权这台设备。",
-  "@oauthDeviceCode": {"placeholders": {"code": {"type": "String"}}},
+  "@oauthDeviceCode": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
   "httpLoginWarning": "HTTP 会明文发送密码和登录令牌。在不可信网络上请使用 HTTPS。",
   "cancel": "取消",
   "waitingForStorageConfirmation": "等待存储确认…",
@@ -1835,6 +1841,136 @@
     }
   },
   "experimentalKind": "{name}（实验性）",
-  "@experimentalKind": {"placeholders": {"name": {"type": "String"}}},
-  "experimentalStorageNote": "夸克网盘和百度网盘用的是非官方接口，网盘改版后可能突然无法上传或下载。重要文件请用 S3、WebDAV 或 Google Drive。"
+  "@experimentalKind": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "experimentalStorageNote": "夸克网盘和百度网盘用的是非官方接口，网盘改版后可能突然无法上传或下载。重要文件请用 S3、WebDAV 或 Google Drive。",
+  "teams": "团队",
+  "personalDrawer": "我的抽屉",
+  "teamDrawerLabel": "团队：{name}",
+  "@teamDrawerLabel": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "manageTeams": "管理团队…",
+  "createTeam": "新建团队",
+  "joinTeam": "加入团队",
+  "teamCreateAction": "创建",
+  "teamJoinAction": "加入",
+  "teamName": "团队名称",
+  "teamInviteHint": "粘贴邀请链接或邀请码",
+  "teamInviteInvalid": "邀请链接无效，或不属于当前服务器",
+  "teamActionFailed": "操作失败，请稍后再试",
+  "addedToTeam": "已放进团队「{name}」",
+  "@addedToTeam": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "joinedTeam": "已加入团队「{name}」",
+  "@joinedTeam": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "noTeamsYet": "还没有团队。新建一个团队，或用别人发来的邀请链接加入。",
+  "teamSummary": "{count} 位成员 · {role}",
+  "@teamSummary": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "role": {
+        "type": "String"
+      }
+    }
+  },
+  "openTeamDrawer": "打开团队抽屉",
+  "viewingTeamDrawer": "正在查看这个团队的抽屉",
+  "teamMembers": "成员",
+  "inviteMember": "邀请成员",
+  "inviteAdmin": "邀请管理员",
+  "teamInviteCopied": "邀请链接已复制：72 小时内有效，只能用一次",
+  "makeAdmin": "设为管理员",
+  "makeMember": "设为成员",
+  "transferOwnership": "转让所有权",
+  "transferOwnershipConfirm": "把团队转让给 {name}？你会变成管理员。",
+  "@transferOwnershipConfirm": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "removeFromTeam": "移出团队",
+  "removeMemberConfirm": "把 {name} 移出团队？已经放进团队抽屉的条目会保留。",
+  "@removeMemberConfirm": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "leaveTeam": "退出团队",
+  "leaveTeamConfirm": "退出「{name}」？之后将看不到这个团队的抽屉。",
+  "@leaveTeamConfirm": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "renameTeam": "重命名团队",
+  "deleteTeam": "删除团队",
+  "deleteTeamConfirm": "删除「{name}」？团队抽屉里的所有条目和云端副本都会被删除，无法恢复。",
+  "@deleteTeamConfirm": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "teamActivity": "团队动态",
+  "teamItemsNote": "团队条目暂不支持端到端加密，存放在放入者自己的云存储里。",
+  "teamYou": "{name}（你）",
+  "@teamYou": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "addedByMember": "{name} 放入",
+  "@addedByMember": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "teamRoleOwner": "所有者",
+  "teamRoleAdmin": "管理员",
+  "teamRoleMember": "成员",
+  "auditTeamCreate": "创建了团队",
+  "auditTeamRename": "重命名了团队",
+  "auditInviteCreate": "创建了邀请",
+  "auditMemberJoin": "加入了团队",
+  "auditMemberLeave": "退出了团队",
+  "auditMemberRemove": "移出了成员",
+  "auditMemberRole": "修改了成员角色",
+  "auditItemAdd": "放入了条目",
+  "auditItemRemove": "移出了条目",
+  "auditShareCreate": "创建了外链",
+  "auditOther": "进行了操作"
 }

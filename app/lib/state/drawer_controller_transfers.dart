@@ -628,6 +628,7 @@ extension DrawerTransfers on DropDrawerController {
       final result = await api.batchDeleteItems(
         itemIds: itemIds,
         clearAll: clearAll,
+        teamId: teamId,
       );
       if (!identical(api, _api)) return;
       final deletedIds = result.deletedIds.toSet();

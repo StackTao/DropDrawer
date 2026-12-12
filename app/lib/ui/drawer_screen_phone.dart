@@ -34,6 +34,8 @@ extension _PhoneLayout on _DrawerScreenState {
           );
         case _DrawerPage.preferences:
           return PreferencesView(controller: c, onBack: back);
+        case _DrawerPage.teams:
+          return TeamsView(controller: c, onBack: back);
         case _DrawerPage.preview:
           final item = c.items.where((e) => e.id == previewItemId).firstOrNull;
           if (item == null) {
@@ -121,6 +123,12 @@ extension _PhoneLayout on _DrawerScreenState {
         icon: CupertinoIcons.link,
         materialIcon: Icons.link,
         onSelected: () => _switchPage(_DrawerPage.share),
+      ),
+      PhoneMenuEntry(
+        label: l10n.teams,
+        icon: CupertinoIcons.person_2,
+        materialIcon: Icons.group_outlined,
+        onSelected: () => _switchPage(_DrawerPage.teams),
       ),
       PhoneMenuEntry(
         label: l10n.nearby,
@@ -248,6 +256,7 @@ extension _PhoneLayout on _DrawerScreenState {
         else ...[
           AnnouncementBanner(controller: c, mobile: true),
           TermsUpdateBanner(controller: c, mobile: true),
+          SpaceBar(controller: c, mobile: true, onManage: () => _switchPage(_DrawerPage.teams)),
           SendTargetBar(controller: c, mobile: true),
           UpdateBanner(updates: c.updates, mobile: true),
         ],

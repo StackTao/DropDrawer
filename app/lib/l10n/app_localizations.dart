@@ -4593,6 +4593,312 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'夸克网盘和百度网盘用的是非官方接口，网盘改版后可能突然无法上传或下载。重要文件请用 S3、WebDAV 或 Google Drive。'**
   String get experimentalStorageNote;
+
+  /// No description provided for @teams.
+  ///
+  /// In zh, this message translates to:
+  /// **'团队'**
+  String get teams;
+
+  /// No description provided for @personalDrawer.
+  ///
+  /// In zh, this message translates to:
+  /// **'我的抽屉'**
+  String get personalDrawer;
+
+  /// No description provided for @teamDrawerLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'团队：{name}'**
+  String teamDrawerLabel(String name);
+
+  /// No description provided for @manageTeams.
+  ///
+  /// In zh, this message translates to:
+  /// **'管理团队…'**
+  String get manageTeams;
+
+  /// No description provided for @createTeam.
+  ///
+  /// In zh, this message translates to:
+  /// **'新建团队'**
+  String get createTeam;
+
+  /// No description provided for @joinTeam.
+  ///
+  /// In zh, this message translates to:
+  /// **'加入团队'**
+  String get joinTeam;
+
+  /// No description provided for @teamCreateAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'创建'**
+  String get teamCreateAction;
+
+  /// No description provided for @teamJoinAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'加入'**
+  String get teamJoinAction;
+
+  /// No description provided for @teamName.
+  ///
+  /// In zh, this message translates to:
+  /// **'团队名称'**
+  String get teamName;
+
+  /// No description provided for @teamInviteHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'粘贴邀请链接或邀请码'**
+  String get teamInviteHint;
+
+  /// No description provided for @teamInviteInvalid.
+  ///
+  /// In zh, this message translates to:
+  /// **'邀请链接无效，或不属于当前服务器'**
+  String get teamInviteInvalid;
+
+  /// No description provided for @teamActionFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'操作失败，请稍后再试'**
+  String get teamActionFailed;
+
+  /// No description provided for @addedToTeam.
+  ///
+  /// In zh, this message translates to:
+  /// **'已放进团队「{name}」'**
+  String addedToTeam(String name);
+
+  /// No description provided for @joinedTeam.
+  ///
+  /// In zh, this message translates to:
+  /// **'已加入团队「{name}」'**
+  String joinedTeam(String name);
+
+  /// No description provided for @noTeamsYet.
+  ///
+  /// In zh, this message translates to:
+  /// **'还没有团队。新建一个团队，或用别人发来的邀请链接加入。'**
+  String get noTeamsYet;
+
+  /// No description provided for @teamSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 位成员 · {role}'**
+  String teamSummary(int count, String role);
+
+  /// No description provided for @openTeamDrawer.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开团队抽屉'**
+  String get openTeamDrawer;
+
+  /// No description provided for @viewingTeamDrawer.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在查看这个团队的抽屉'**
+  String get viewingTeamDrawer;
+
+  /// No description provided for @teamMembers.
+  ///
+  /// In zh, this message translates to:
+  /// **'成员'**
+  String get teamMembers;
+
+  /// No description provided for @inviteMember.
+  ///
+  /// In zh, this message translates to:
+  /// **'邀请成员'**
+  String get inviteMember;
+
+  /// No description provided for @inviteAdmin.
+  ///
+  /// In zh, this message translates to:
+  /// **'邀请管理员'**
+  String get inviteAdmin;
+
+  /// No description provided for @teamInviteCopied.
+  ///
+  /// In zh, this message translates to:
+  /// **'邀请链接已复制：72 小时内有效，只能用一次'**
+  String get teamInviteCopied;
+
+  /// No description provided for @makeAdmin.
+  ///
+  /// In zh, this message translates to:
+  /// **'设为管理员'**
+  String get makeAdmin;
+
+  /// No description provided for @makeMember.
+  ///
+  /// In zh, this message translates to:
+  /// **'设为成员'**
+  String get makeMember;
+
+  /// No description provided for @transferOwnership.
+  ///
+  /// In zh, this message translates to:
+  /// **'转让所有权'**
+  String get transferOwnership;
+
+  /// No description provided for @transferOwnershipConfirm.
+  ///
+  /// In zh, this message translates to:
+  /// **'把团队转让给 {name}？你会变成管理员。'**
+  String transferOwnershipConfirm(String name);
+
+  /// No description provided for @removeFromTeam.
+  ///
+  /// In zh, this message translates to:
+  /// **'移出团队'**
+  String get removeFromTeam;
+
+  /// No description provided for @removeMemberConfirm.
+  ///
+  /// In zh, this message translates to:
+  /// **'把 {name} 移出团队？已经放进团队抽屉的条目会保留。'**
+  String removeMemberConfirm(String name);
+
+  /// No description provided for @leaveTeam.
+  ///
+  /// In zh, this message translates to:
+  /// **'退出团队'**
+  String get leaveTeam;
+
+  /// No description provided for @leaveTeamConfirm.
+  ///
+  /// In zh, this message translates to:
+  /// **'退出「{name}」？之后将看不到这个团队的抽屉。'**
+  String leaveTeamConfirm(String name);
+
+  /// No description provided for @renameTeam.
+  ///
+  /// In zh, this message translates to:
+  /// **'重命名团队'**
+  String get renameTeam;
+
+  /// No description provided for @deleteTeam.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除团队'**
+  String get deleteTeam;
+
+  /// No description provided for @deleteTeamConfirm.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除「{name}」？团队抽屉里的所有条目和云端副本都会被删除，无法恢复。'**
+  String deleteTeamConfirm(String name);
+
+  /// No description provided for @teamActivity.
+  ///
+  /// In zh, this message translates to:
+  /// **'团队动态'**
+  String get teamActivity;
+
+  /// No description provided for @teamItemsNote.
+  ///
+  /// In zh, this message translates to:
+  /// **'团队条目暂不支持端到端加密，存放在放入者自己的云存储里。'**
+  String get teamItemsNote;
+
+  /// No description provided for @teamYou.
+  ///
+  /// In zh, this message translates to:
+  /// **'{name}（你）'**
+  String teamYou(String name);
+
+  /// No description provided for @addedByMember.
+  ///
+  /// In zh, this message translates to:
+  /// **'{name} 放入'**
+  String addedByMember(String name);
+
+  /// No description provided for @teamRoleOwner.
+  ///
+  /// In zh, this message translates to:
+  /// **'所有者'**
+  String get teamRoleOwner;
+
+  /// No description provided for @teamRoleAdmin.
+  ///
+  /// In zh, this message translates to:
+  /// **'管理员'**
+  String get teamRoleAdmin;
+
+  /// No description provided for @teamRoleMember.
+  ///
+  /// In zh, this message translates to:
+  /// **'成员'**
+  String get teamRoleMember;
+
+  /// No description provided for @auditTeamCreate.
+  ///
+  /// In zh, this message translates to:
+  /// **'创建了团队'**
+  String get auditTeamCreate;
+
+  /// No description provided for @auditTeamRename.
+  ///
+  /// In zh, this message translates to:
+  /// **'重命名了团队'**
+  String get auditTeamRename;
+
+  /// No description provided for @auditInviteCreate.
+  ///
+  /// In zh, this message translates to:
+  /// **'创建了邀请'**
+  String get auditInviteCreate;
+
+  /// No description provided for @auditMemberJoin.
+  ///
+  /// In zh, this message translates to:
+  /// **'加入了团队'**
+  String get auditMemberJoin;
+
+  /// No description provided for @auditMemberLeave.
+  ///
+  /// In zh, this message translates to:
+  /// **'退出了团队'**
+  String get auditMemberLeave;
+
+  /// No description provided for @auditMemberRemove.
+  ///
+  /// In zh, this message translates to:
+  /// **'移出了成员'**
+  String get auditMemberRemove;
+
+  /// No description provided for @auditMemberRole.
+  ///
+  /// In zh, this message translates to:
+  /// **'修改了成员角色'**
+  String get auditMemberRole;
+
+  /// No description provided for @auditItemAdd.
+  ///
+  /// In zh, this message translates to:
+  /// **'放入了条目'**
+  String get auditItemAdd;
+
+  /// No description provided for @auditItemRemove.
+  ///
+  /// In zh, this message translates to:
+  /// **'移出了条目'**
+  String get auditItemRemove;
+
+  /// No description provided for @auditShareCreate.
+  ///
+  /// In zh, this message translates to:
+  /// **'创建了外链'**
+  String get auditShareCreate;
+
+  /// No description provided for @auditOther.
+  ///
+  /// In zh, this message translates to:
+  /// **'进行了操作'**
+  String get auditOther;
 }
 
 class _AppLocalizationsDelegate

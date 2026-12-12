@@ -407,6 +407,16 @@ extension _DesktopLayout on _DrawerScreenState {
               onPressed: () => openNearbyPage(context, c),
             ),
             SizedBox(width: isMobile ? 4 : 2),
+            if (!isMobile) ...[
+              MacIconButton(
+                icon: CupertinoIcons.person_2,
+                tooltip: l10n.teams,
+                size: 14.5,
+                boxSize: 26,
+                onPressed: () => _switchPage(_DrawerPage.teams),
+              ),
+              const SizedBox(width: 2),
+            ],
             MacIconButton(
               icon: CupertinoIcons.cloud,
               tooltip: l10n.cloudStorageTransferStorage,

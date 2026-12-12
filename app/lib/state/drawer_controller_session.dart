@@ -131,8 +131,9 @@ extension DrawerSession on DropDrawerController {
       }
     }, onError: (Object _) {});
     try {
-      final fetched = await api.listItems(deviceId: deviceId);
-      if (identical(_api, api)) {
+      final space = teamId;
+      final fetched = await api.listItems(deviceId: deviceId, teamId: space);
+      if (identical(_api, api) && space == teamId) {
         items = fetched.where((i) => i.isForDevice(deviceId)).toList();
         _resumePendingCloudUploads();
         await refreshStorageBackends();

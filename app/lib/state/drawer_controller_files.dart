@@ -175,6 +175,7 @@ extension DrawerFiles on DropDrawerController {
         transferMode: mode,
         ttlHours: defaultTtlHours > 0 ? defaultTtlHours : null,
         targetDeviceIds: activeSendTargets,
+        teamId: teamId,
       );
 
       if (!identical(_api, api)) return;

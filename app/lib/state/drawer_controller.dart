@@ -15,6 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../models/models.dart';
+import '../models/teams.dart';
 import '../services/api_client.dart';
 import '../services/desktop_delivery.dart';
 import '../services/session_token_store.dart';
@@ -35,6 +36,7 @@ part 'drawer_controller_socket.dart';
 part 'drawer_controller_transfers.dart';
 part 'drawer_controller_files.dart';
 part 'drawer_controller_settings.dart';
+part 'drawer_controller_teams.dart';
 
 /// Keep a listener group only while a row or detail view is mounted.
 class _ItemTransferListenable implements Listenable {
@@ -176,6 +178,10 @@ class DropDrawerController extends ChangeNotifier {
 
   List<DeviceInfo> devices = [];
   List<DrawerItem> items = [];
+
+  /// The account's teams, and the team drawer on screen (null: own drawer).
+  List<TeamInfo> teams = [];
+  String? teamId;
   List<StorageBackendSummary> storageBackends = [];
   List<ShareLinkInfo> shareLinks = [];
 
@@ -602,9 +608,13 @@ class DropDrawerController extends ChangeNotifier {
       transferMode: 'cloud_cached',
       ttlHours: defaultTtlHours > 0 ? defaultTtlHours : null,
       targetDeviceIds: activeSendTargets,
+      teamId: teamId,
     );
     if (!identical(_api, api)) return;
-    statusBanner = activeSendTargets.isEmpty
+    final team = currentTeam;
+    statusBanner = team != null
+        ? l10n.addedToTeam(team.name)
+        : activeSendTargets.isEmpty
         ? l10n.textSyncedToAllDevices
         : l10n.sentToDevices(sendTargetNames.join(', '));
     notifyListeners();

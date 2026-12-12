@@ -318,6 +318,8 @@ extension DrawerAccount on DropDrawerController {
     _api = null;
     devices = [];
     items = [];
+    teams = [];
+    teamId = null;
     sendTargets = {};
     storageBackends = [];
     shareLinks = [];
@@ -359,6 +361,7 @@ extension DrawerAccount on DropDrawerController {
       await refreshShareLinks();
     } catch (_) {}
     if (!identical(_api, api)) return;
+    unawaited(refreshTeams());
     unawaited(_connectWs());
 
     if (windowService.supportsEdgeDrawer) {
