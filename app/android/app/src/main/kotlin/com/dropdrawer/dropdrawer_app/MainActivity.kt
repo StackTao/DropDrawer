@@ -40,6 +40,8 @@ class MainActivity : FlutterActivity() {
     private var pendingMediaResult: MethodChannel.Result? = null
     private val pendingFiles = mutableListOf<String>()
     private val pendingTexts = mutableListOf<String>()
+    /** Sign-in QR link the app was opened with, until Dart takes it. */
+    private var pendingPairLink: String? = null
     /** Shared files still being copied off the main thread. */
     private var shareCopiesInFlight = 0
     /** `consumePendingShares` calls that arrived while a copy was running. */
@@ -71,6 +73,10 @@ class MainActivity : FlutterActivity() {
 
     private fun handleMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
+            "consumePairLink" -> {
+                result.success(pendingPairLink)
+                pendingPairLink = null
+            }
             "consumePendingShares" -> {
                 // At cold start Flutter may ask before a large shared video is
                 // copied; answer once the copy is done instead of with nothing.
@@ -242,6 +248,17 @@ class MainActivity : FlutterActivity() {
     private fun handleShareIntent(intent: Intent?, pushLive: Boolean) {
         if (intent == null) return
         val action = intent.action ?: return
+        val data = intent.data
+        if (action == Intent.ACTION_VIEW && data?.scheme == "dropdrawer" && data.host == "pair") {
+            val link = data.toString()
+            val channel = mobileChannel
+            if (pushLive && channel != null) {
+                channel.invokeMethod("onPairLink", link)
+            } else {
+                pendingPairLink = link
+            }
+            return
+        }
         val uris = mutableListOf<Uri>()
         val newTexts = mutableListOf<String>()
 

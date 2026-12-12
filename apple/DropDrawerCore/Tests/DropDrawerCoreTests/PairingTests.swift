@@ -1,0 +1,42 @@
+import Foundation
+import Testing
+@testable import DropDrawerCore
+
+@Suite("Pairing")
+struct PairingTests {
+    private let start = PairStart(id: "abc", pollKey: "p", approveKey: "k+/=", code: "123456", expiresIn: 120)
+
+    @Test("A sign-in link names the server and round-trips")
+    func linkRoundTrip() throws {
+        let link = start.link(server: "https://drawer.example/")
+        #expect(link.hasPrefix("dropdrawer://pair?"))
+        let target = try #require(PairTarget(link: URL(string: link)!))
+        #expect(target.server == "https://drawer.example")
+        #expect(target.body == ["id": "abc", "approve_key": "k+/="])
+        #expect(target.matches(server: "https://Drawer.example/"))
+        #expect(!target.matches(server: "https://other.example"))
+    }
+
+    @Test("Other links and malformed codes are rejected")
+    func rejectsOtherLinks() {
+        #expect(PairTarget(link: URL(string: "https://evil.example/pair?id=a&s=b")!) == nil)
+        #expect(PairTarget(link: URL(string: "dropdrawer://share?id=a&s=b")!) == nil)
+        #expect(PairTarget(link: URL(string: "dropdrawer://pair?id=a")!) == nil)
+        #expect(PairTarget(code: " 12 34 56 ")?.body == ["code": "123456"])
+        #expect(PairTarget(code: "12345") == nil)
+    }
+
+    @Test("The code is shown in two groups of three")
+    func spacedCode() {
+        #expect(start.spacedCode == "123 456")
+    }
+
+    @Test("Responses decode from the server's JSON")
+    func decodes() throws {
+        let json = #"{"id":"i","poll_key":"p","approve_key":"a","code":"000111","expires_in":120}"#
+        let decoded = try JSONDecoder().decode(PairStart.self, from: Data(json.utf8))
+        #expect(decoded.pollKey == "p" && decoded.code == "000111")
+        let info = try JSONDecoder().decode(PairInfo.self, from: Data(#"{"device_name":"Office Mac","platform":"macos","expires_in":90}"#.utf8))
+        #expect(info.deviceName == "Office Mac")
+    }
+}

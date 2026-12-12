@@ -421,7 +421,7 @@ public final class APIClient: @unchecked Sendable {
             && port(url) == port(base)
     }
 
-    private func makeRequest(
+    func makeRequest(
         _ path: String,
         method: String = "GET",
         jsonBody: [String: Any]? = nil,
@@ -442,7 +442,7 @@ public final class APIClient: @unchecked Sendable {
         return req
     }
 
-    private func perform(_ request: URLRequest) async throws -> Data {
+    func perform(_ request: URLRequest) async throws -> Data {
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else {
             throw APIError.message(String(localized: "无效的服务器响应", bundle: Bundle.module))

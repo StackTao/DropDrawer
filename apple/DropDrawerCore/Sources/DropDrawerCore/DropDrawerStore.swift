@@ -245,9 +245,11 @@ public final class DropDrawerStore: ObservableObject {
     private let shareQueues: [URL]
     private var importingQueueEntries: Set<URL> = []
     private var signInAttempt: UUID?
-    private let storage: SessionStorage
+    let storage: SessionStorage
     private let p2p: P2PBridge
-    @Published private var api: APIClient?
+    @Published private(set) var api: APIClient?
+    /// A scanned sign-in QR code waiting for the user to approve it.
+    @Published public var pendingPairing: PairTarget?
 
     private var wsTask: URLSessionWebSocketTask?
     private var wsLoopTask: Task<Void, Never>?
@@ -608,14 +610,14 @@ public final class DropDrawerStore: ObservableObject {
         }
     }
 
-    private func applyAuth(client: APIClient, auth: AuthResult) {
+    func applyAuth(client: APIClient, auth: AuthResult) {
         api = client
         user = auth.user
         storage.token = auth.token
         storage.user = auth.user
     }
 
-    private func finishSignInSetup() async {
+    func finishSignInSetup() async {
         guard let api else { return }
         await refreshClientConfig(registerPush: false)
         guard self.api === api else { return }
@@ -798,7 +800,7 @@ public final class DropDrawerStore: ObservableObject {
 
     // MARK: - Refresh & Device Registration
 
-    private func currentDeviceNameAndPlatform() -> (String, String) {
+    func currentDeviceNameAndPlatform() -> (String, String) {
         #if os(iOS)
         return (UIDevice.current.name, "ios")
         #elseif os(macOS)

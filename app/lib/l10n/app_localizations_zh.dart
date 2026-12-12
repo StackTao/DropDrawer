@@ -2281,4 +2281,67 @@ class AppLocalizationsZh extends AppLocalizations {
   String diagnosticsFailed(Object e) {
     return '导出诊断日志失败: $e';
   }
+
+  @override
+  String get pairSignInWithAnotherDevice => '用已登录的设备扫码登录';
+
+  @override
+  String get pairScanWithSignedInDevice => '在已登录的手机或电脑上扫描二维码，或输入下面的配对码';
+
+  @override
+  String get pairWaiting => '等待批准';
+
+  @override
+  String get pairApproveTitle => '批准新设备登录';
+
+  @override
+  String get pairEnterCode => '输入新设备上显示的 6 位配对码';
+
+  @override
+  String get pairContinue => '继续';
+
+  @override
+  String get pairCodeNotFound => '配对码不存在或已过期';
+
+  @override
+  String get pairTooManyAttempts => '尝试次数过多，请稍后再试';
+
+  @override
+  String get pairAllowHint => '只批准你自己正在使用的设备。它登录后可以看到你抽屉里的全部内容。';
+
+  @override
+  String get pairAllow => '允许';
+
+  @override
+  String get pairApproved => '已允许新设备登录';
+
+  @override
+  String pairExpiresIn(int seconds) {
+    return '$seconds 秒后刷新';
+  }
+
+  @override
+  String pairAllowDevice(String name) {
+    return '允许「$name」登录你的账号？';
+  }
+
+  @override
+  String pairFailed(Object e) {
+    return '配对失败: $e';
+  }
+
+  @override
+  String get pairSignInWithQr => '扫码登录';
+
+  @override
+  String get pairEnterServerFirst => '请先填写服务器地址';
+
+  @override
+  String get pairSignInFirst => '请先登录，再扫描新设备的登录二维码';
+
+  @override
+  String get pairOtherServer => '这个二维码属于另一台服务器，无法在这里批准';
+
+  @override
+  String get pairApproveFooter => '新设备登录时选「扫码登录」，用相机扫描它显示的二维码，或在这里输入配对码。';
 }

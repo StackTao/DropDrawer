@@ -121,6 +121,12 @@ pub struct AppState {
     pub failed_passcodes: AttemptLimiter,
     /// Abuse reports filed per client IP.
     pub share_reports: AttemptLimiter,
+    /// Pending QR-code sign-ins.
+    pub pairing: crate::pairing::PairingStore,
+    /// Pairing requests started per client IP.
+    pub pair_starts: AttemptLimiter,
+    /// Wrong 6-digit pairing codes per account and per IP.
+    pub pair_codes: AttemptLimiter,
     /// Transfer report requests per user.
     pub telemetry_reports: AttemptLimiter,
     /// Transfer counters for `/metrics`.
@@ -360,6 +366,9 @@ impl AppState {
             failed_passcodes: AttemptLimiter::new(10, Duration::from_secs(15 * 60)),
             share_reports: AttemptLimiter::new(5, Duration::from_secs(60 * 60)),
             telemetry_reports: AttemptLimiter::new(60, Duration::from_secs(60)),
+            pairing: Default::default(),
+            pair_starts: AttemptLimiter::new(20, Duration::from_secs(10 * 60)),
+            pair_codes: AttemptLimiter::new(10, Duration::from_secs(10 * 60)),
             transfer_metrics: Default::default(),
             metrics_token: std::sync::OnceLock::new(),
             failed_admin_logins: AttemptLimiter::new(8, Duration::from_secs(15 * 60)),

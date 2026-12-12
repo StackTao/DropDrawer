@@ -242,6 +242,34 @@ class DropDrawerController extends ChangeNotifier {
     windowService.onSharedPayload = (files, texts) {
       unawaited(handleIncomingSharePayload(files, texts));
     };
+    windowService.onPairLink = receivePairLink;
+  }
+
+  /// A scanned sign-in request waiting for this device to approve it.
+  PairTarget? pendingPairing;
+
+  void receivePairLink(String link) {
+    final target = PairTarget.parseLink(link);
+    if (target == null) return;
+    if (token == null) {
+      statusBanner = l10n.pairSignInFirst;
+    } else if (!_sameServer(target.server, serverUrl)) {
+      statusBanner = l10n.pairOtherServer;
+    } else {
+      pendingPairing = target;
+    }
+    notifyListeners();
+  }
+
+  PairTarget? takePendingPairing() {
+    final target = pendingPairing;
+    pendingPairing = null;
+    return target;
+  }
+
+  static bool _sameServer(String? a, String b) {
+    String norm(String s) => s.trim().replaceFirst(RegExp(r'/+$'), '').toLowerCase();
+    return a != null && norm(a) == norm(b);
   }
 
   void _restorePrefsSync(SharedPreferences prefs, String? restoredToken) {
@@ -802,6 +830,39 @@ class DropDrawerController extends ChangeNotifier {
     if (!isCancelled()) throw HttpException(l10n.googleSignInTimedOutTry);
   }
 
+  ApiClient? _pairingApi;
+
+  /// Opens a sign-in request this device shows as a QR code.
+  Future<PairStart> startPairingSignIn(String url) async {
+    final api = ApiClient(baseUrl: url.trim().replaceAll(RegExp(r'/+$'), ''));
+    _pairingApi = api;
+    return api.startPairing(deviceName: deviceName, platform: _platformName());
+  }
+
+  /// Checks once whether another device approved [start]; signs in if so.
+  Future<bool> pollPairingSignIn(PairStart start) async {
+    final api = _pairingApi;
+    if (api == null) return false;
+    final session = await api.pollPairing(start);
+    if (session == null || !identical(api, _pairingApi)) return false;
+    _pairingApi = null;
+    final (tok, profile) = session;
+    await _finishAuthentication(api, tok, profile);
+    return true;
+  }
+
+  Future<PairInfo> inspectPairing(PairTarget target) async {
+    final api = _api;
+    if (api == null) throw StateError('signed out');
+    return api.inspectPairing(target);
+  }
+
+  Future<void> approvePairing(PairTarget target) async {
+    final api = _api;
+    if (api == null) throw StateError('signed out');
+    await api.approvePairing(target);
+  }
+
   Future<void> _finishAuthentication(
     ApiClient api,
     String tok,
@@ -946,6 +1007,9 @@ class DropDrawerController extends ChangeNotifier {
     if (!windowService.isMobile) return;
     final api = _api;
     final payload = await windowService.consumePendingShares();
+    if (await windowService.consumePairLink() case final link?) {
+      receivePairLink(link);
+    }
     if (api != null && !identical(_api, api)) return;
     final files = <String>[
       ..._pendingSharedFiles,

@@ -61,6 +61,9 @@ class DrawerWindowService {
   void Function()? onStateChanged;
   void Function()? onPasteShortcut;
   void Function(List<String> files, List<String> texts)? onSharedPayload;
+
+  /// A `dropdrawer://pair` link opened from the camera or another app.
+  void Function(String link)? onPairLink;
   bool _dragGuidePending = false;
   bool _handleMovePending = false;
   bool _drawerDragUpdatePending = false;
@@ -97,6 +100,10 @@ class DrawerWindowService {
     }
     if (isMobile) {
       _mobileChannel.setMethodCallHandler((call) async {
+        if (call.method == 'onPairLink' && call.arguments is String) {
+          onPairLink?.call(call.arguments as String);
+          return;
+        }
         if (call.method == 'onSharedPayload') {
           final args = call.arguments is Map
               ? Map<String, dynamic>.from(call.arguments as Map)
@@ -345,6 +352,16 @@ class DrawerWindowService {
       allowMultiple: true,
     );
     return files?.paths.whereType<String>().toList() ?? const [];
+  }
+
+  /// The pairing link the app was opened with, if it has not been taken yet.
+  Future<String?> consumePairLink() async {
+    if (!isMobile) return null;
+    try {
+      return await _mobileChannel.invokeMethod<String>('consumePairLink');
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<Map<String, List<String>>> consumePendingShares() async {

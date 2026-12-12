@@ -4077,6 +4077,120 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'导出诊断日志失败: {e}'**
   String diagnosticsFailed(Object e);
+
+  /// No description provided for @pairSignInWithAnotherDevice.
+  ///
+  /// In zh, this message translates to:
+  /// **'用已登录的设备扫码登录'**
+  String get pairSignInWithAnotherDevice;
+
+  /// No description provided for @pairScanWithSignedInDevice.
+  ///
+  /// In zh, this message translates to:
+  /// **'在已登录的手机或电脑上扫描二维码，或输入下面的配对码'**
+  String get pairScanWithSignedInDevice;
+
+  /// No description provided for @pairWaiting.
+  ///
+  /// In zh, this message translates to:
+  /// **'等待批准'**
+  String get pairWaiting;
+
+  /// No description provided for @pairApproveTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'批准新设备登录'**
+  String get pairApproveTitle;
+
+  /// No description provided for @pairEnterCode.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入新设备上显示的 6 位配对码'**
+  String get pairEnterCode;
+
+  /// No description provided for @pairContinue.
+  ///
+  /// In zh, this message translates to:
+  /// **'继续'**
+  String get pairContinue;
+
+  /// No description provided for @pairCodeNotFound.
+  ///
+  /// In zh, this message translates to:
+  /// **'配对码不存在或已过期'**
+  String get pairCodeNotFound;
+
+  /// No description provided for @pairTooManyAttempts.
+  ///
+  /// In zh, this message translates to:
+  /// **'尝试次数过多，请稍后再试'**
+  String get pairTooManyAttempts;
+
+  /// No description provided for @pairAllowHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'只批准你自己正在使用的设备。它登录后可以看到你抽屉里的全部内容。'**
+  String get pairAllowHint;
+
+  /// No description provided for @pairAllow.
+  ///
+  /// In zh, this message translates to:
+  /// **'允许'**
+  String get pairAllow;
+
+  /// No description provided for @pairApproved.
+  ///
+  /// In zh, this message translates to:
+  /// **'已允许新设备登录'**
+  String get pairApproved;
+
+  /// No description provided for @pairExpiresIn.
+  ///
+  /// In zh, this message translates to:
+  /// **'{seconds} 秒后刷新'**
+  String pairExpiresIn(int seconds);
+
+  /// No description provided for @pairAllowDevice.
+  ///
+  /// In zh, this message translates to:
+  /// **'允许「{name}」登录你的账号？'**
+  String pairAllowDevice(String name);
+
+  /// No description provided for @pairFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'配对失败: {e}'**
+  String pairFailed(Object e);
+
+  /// No description provided for @pairSignInWithQr.
+  ///
+  /// In zh, this message translates to:
+  /// **'扫码登录'**
+  String get pairSignInWithQr;
+
+  /// No description provided for @pairEnterServerFirst.
+  ///
+  /// In zh, this message translates to:
+  /// **'请先填写服务器地址'**
+  String get pairEnterServerFirst;
+
+  /// No description provided for @pairSignInFirst.
+  ///
+  /// In zh, this message translates to:
+  /// **'请先登录，再扫描新设备的登录二维码'**
+  String get pairSignInFirst;
+
+  /// No description provided for @pairOtherServer.
+  ///
+  /// In zh, this message translates to:
+  /// **'这个二维码属于另一台服务器，无法在这里批准'**
+  String get pairOtherServer;
+
+  /// No description provided for @pairApproveFooter.
+  ///
+  /// In zh, this message translates to:
+  /// **'新设备登录时选「扫码登录」，用相机扫描它显示的二维码，或在这里输入配对码。'**
+  String get pairApproveFooter;
 }
 
 class _AppLocalizationsDelegate

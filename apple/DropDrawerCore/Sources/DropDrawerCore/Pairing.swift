@@ -1,0 +1,193 @@
+import Foundation
+
+/// A sign-in request opened by a new device, shown as a QR code and a 6-digit
+/// code until a signed-in device approves it.
+public struct PairStart: Decodable, Equatable, Sendable {
+    public let id: String
+    public let pollKey: String
+    public let approveKey: String
+    public let code: String
+    public let expiresIn: Int
+
+    enum CodingKeys: String, CodingKey {
+        case id, code
+        case pollKey = "poll_key"
+        case approveKey = "approve_key"
+        case expiresIn = "expires_in"
+    }
+
+    public init(id: String, pollKey: String, approveKey: String, code: String, expiresIn: Int) {
+        self.id = id
+        self.pollKey = pollKey
+        self.approveKey = approveKey
+        self.code = code
+        self.expiresIn = expiresIn
+    }
+
+    /// What the QR code holds; the server too, so the scanner knows where to approve.
+    public func link(server: String) -> String {
+        var parts = URLComponents()
+        parts.scheme = "dropdrawer"
+        parts.host = "pair"
+        parts.queryItems = [
+            URLQueryItem(name: "server", value: PairTarget.normalized(server)),
+            URLQueryItem(name: "id", value: id),
+            URLQueryItem(name: "s", value: approveKey),
+        ]
+        // URLComponents leaves `+` and `/` alone in queries; encode them so the
+        // key survives every scanner and decoder.
+        parts.percentEncodedQuery = parts.percentEncodedQuery?
+            .replacingOccurrences(of: "+", with: "%2B")
+            .replacingOccurrences(of: "/", with: "%2F")
+        return parts.string ?? ""
+    }
+
+    public var spacedCode: String {
+        code.count == 6 ? "\(code.prefix(3)) \(code.suffix(3))" : code
+    }
+}
+
+/// The device asking to sign in, shown before approving it.
+public struct PairInfo: Decodable, Equatable, Sendable {
+    public let deviceName: String
+    public let platform: String
+    public let expiresIn: Int
+
+    enum CodingKeys: String, CodingKey {
+        case platform
+        case deviceName = "device_name"
+        case expiresIn = "expires_in"
+    }
+}
+
+/// Which request to approve: from a scanned link or a typed code.
+public struct PairTarget: Equatable, Sendable {
+    public let body: [String: String]
+    /// Server named in a scanned link.
+    public let server: String?
+
+    public init?(code: String) {
+        let digits = code.filter(\.isASCII).filter(\.isNumber)
+        guard digits.count == 6 else { return nil }
+        body = ["code": digits]
+        server = nil
+    }
+
+    public init?(link: URL) {
+        guard link.scheme?.lowercased() == "dropdrawer", link.host?.lowercased() == "pair",
+              let items = URLComponents(url: link, resolvingAgainstBaseURL: false)?.queryItems
+        else { return nil }
+        func value(_ name: String) -> String? {
+            items.first { $0.name == name }?.value.flatMap { $0.isEmpty ? nil : $0 }
+        }
+        guard let id = value("id"), let key = value("s") else { return nil }
+        body = ["id": id, "approve_key": key]
+        server = value("server").map(Self.normalized)
+    }
+
+    public func matches(server other: String) -> Bool {
+        guard let server else { return true }
+        return server.lowercased() == Self.normalized(other).lowercased()
+    }
+
+    static func normalized(_ server: String) -> String {
+        server.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "/+$", with: "", options: .regularExpression)
+    }
+}
+
+public enum PairingError: LocalizedError, Sendable {
+    /// Unknown, expired or already used.
+    case notFound
+    case tooManyAttempts
+
+    public var errorDescription: String? {
+        switch self {
+        case .notFound: String(localized: "配对码不存在或已过期", bundle: Bundle.module)
+        case .tooManyAttempts: String(localized: "尝试次数过多，请稍后再试", bundle: Bundle.module)
+        }
+    }
+}
+
+extension APIClient {
+    private func pairingCall(_ path: String, _ body: [String: Any], authenticated: Bool) async throws -> Data {
+        var req = try makeRequest(path, method: "POST", jsonBody: body, authenticated: authenticated)
+        req.timeoutInterval = 10
+        do {
+            return try await perform(req)
+        } catch APIError.httpStatus(let code, _) where code == 404 || code == 410 {
+            throw PairingError.notFound
+        } catch APIError.httpStatus(429, _) {
+            throw PairingError.tooManyAttempts
+        }
+    }
+
+    public func startPairing(deviceName: String, platform: String) async throws -> PairStart {
+        let data = try await pairingCall(
+            "/api/auth/pair/start", ["device_name": deviceName, "platform": platform], authenticated: false)
+        return try JSONDecoder().decode(PairStart.self, from: data)
+    }
+
+    /// `nil` while waiting; throws ``PairingError/notFound`` once the request is gone.
+    public func pollPairing(_ start: PairStart) async throws -> AuthResult? {
+        let data = try await pairingCall(
+            "/api/auth/pair/poll", ["id": start.id, "poll_key": start.pollKey], authenticated: false)
+        let trimmed = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if trimmed.isEmpty || trimmed == "null" { return nil }
+        let result = try JSONDecoder().decode(AuthResult.self, from: data)
+        token = result.token
+        return result
+    }
+
+    public func inspectPairing(_ target: PairTarget) async throws -> PairInfo {
+        let data = try await pairingCall("/api/auth/pair/inspect", target.body, authenticated: true)
+        return try JSONDecoder().decode(PairInfo.self, from: data)
+    }
+
+    public func approvePairing(_ target: PairTarget) async throws {
+        _ = try await pairingCall("/api/auth/pair/approve", target.body, authenticated: true)
+    }
+}
+
+extension DropDrawerStore {
+    /// Opens a sign-in request this device shows as a QR code.
+    public func startPairingSignIn(server: String) async throws -> PairStart {
+        let cleaned = PairTarget.normalized(server)
+        serverUrl = cleaned
+        storage.serverUrl = cleaned
+        let (name, platform) = currentDeviceNameAndPlatform()
+        return try await APIClient(baseUrl: cleaned).startPairing(deviceName: name, platform: platform)
+    }
+
+    /// Checks once whether another device approved `start`; signs in if so.
+    public func pollPairingSignIn(_ start: PairStart) async throws -> Bool {
+        let client = APIClient(baseUrl: serverUrl)
+        guard let auth = try await client.pollPairing(start), !isLoggedIn else { return false }
+        applyAuth(client: client, auth: auth)
+        await finishSignInSetup()
+        return true
+    }
+
+    /// A `dropdrawer://pair` link opened from the camera.
+    public func receivePairLink(_ url: URL) {
+        guard let target = PairTarget(link: url) else { return }
+        if !isLoggedIn {
+            showToast(String(localized: "请先登录，再扫描新设备的登录二维码", bundle: Bundle.module))
+        } else if !target.matches(server: serverUrl) {
+            showToast(String(localized: "这个二维码属于另一台服务器，无法在这里批准", bundle: Bundle.module))
+        } else {
+            pendingPairing = target
+        }
+    }
+
+    public func inspectPairing(_ target: PairTarget) async throws -> PairInfo {
+        guard let api else { throw PairingError.notFound }
+        return try await api.inspectPairing(target)
+    }
+
+    public func approvePairing(_ target: PairTarget) async throws {
+        guard let api else { throw PairingError.notFound }
+        try await api.approvePairing(target)
+        showToast(String(localized: "已允许新设备登录", bundle: Bundle.module))
+    }
+}

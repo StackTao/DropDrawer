@@ -26,6 +26,8 @@ final class DropDrawerMobileBridge {
   private var channel: FlutterMethodChannel?
   private var pendingFiles: [String] = []
   private var pendingTexts: [String] = []
+  /// Sign-in QR link the app was opened with, until Dart takes it.
+  private var pendingPairLink: String?
   // QLPreviewController holds its data source weakly.
   private var quickLookSource: QuickLookSource?
 
@@ -47,6 +49,14 @@ final class DropDrawerMobileBridge {
       }
       return
     }
+    if url.scheme?.lowercased() == "dropdrawer", url.host?.lowercased() == "pair" {
+      if let ch = channel {
+        ch.invokeMethod("onPairLink", arguments: url.absoluteString)
+      } else {
+        pendingPairLink = url.absoluteString
+      }
+      return
+    }
     if url.scheme?.lowercased() == "dropdrawer" {
       collectSharedInboxAndGroup()
       flushIfAttached()
@@ -56,6 +66,10 @@ final class DropDrawerMobileBridge {
   private func handle(call: FlutterMethodCall, result: @escaping FlutterResult) {
     let args = call.arguments as? [String: Any] ?? [:]
     switch call.method {
+    case "consumePairLink":
+      result(pendingPairLink)
+      pendingPairLink = nil
+
     case "consumePendingShares":
       collectSharedInboxAndGroup()
       let payload: [String: Any] = [

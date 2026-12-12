@@ -31,6 +31,7 @@ struct LoginView: View {
     @State private var googleTask: Task<Void, Never>?
     @State private var pendingGoogleStart: GoogleSignInStart?
     @State private var showGoogleCode = false
+    @State private var showPairing = false
     @State private var authCoordinator = WebAuthCoordinator()
 
     private var showPasswordForm: Bool {
@@ -251,6 +252,19 @@ struct LoginView: View {
                             .disabled(store.authLoading || serverUrl.trimmingCharacters(in: .whitespaces).isEmpty)
                         }
 
+                        if mode == .login {
+                            Button {
+                                showPairing = true
+                            } label: {
+                                Label(String(localized: "扫码登录"), systemImage: "qrcode")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.bordered)
+                            .buttonBorderShape(.capsule)
+                            .controlSize(.large)
+                            .disabled(store.authLoading || serverUrl.trimmingCharacters(in: .whitespaces).isEmpty)
+                        }
+
                         VStack(spacing: 10) {
                             if showRegisterToggle || mode != .login {
                                 Button(mode == .login ? String(localized: "还没有账号？创建一个") : String(localized: "已有账号？返回登录")) {
@@ -295,6 +309,9 @@ struct LoginView: View {
             .onAppear {
                 if serverUrl.isEmpty { serverUrl = store.serverUrl }
                 scheduleFetchConfig(immediate: true)
+            }
+            .sheet(isPresented: $showPairing) {
+                PairingSignInSheet(store: store, server: serverUrl)
             }
             .alert(String(localized: "确认授权"), isPresented: $showGoogleCode, presenting: pendingGoogleStart) { start in
                 Button(String(localized: "复制确认码并继续")) {

@@ -1580,5 +1580,45 @@
         "type": "Object"
       }
     }
-  }
+  },
+  "pairSignInWithAnotherDevice": "用已登录的设备扫码登录",
+  "pairScanWithSignedInDevice": "在已登录的手机或电脑上扫描二维码，或输入下面的配对码",
+  "pairWaiting": "等待批准",
+  "pairApproveTitle": "批准新设备登录",
+  "pairEnterCode": "输入新设备上显示的 6 位配对码",
+  "pairContinue": "继续",
+  "pairCodeNotFound": "配对码不存在或已过期",
+  "pairTooManyAttempts": "尝试次数过多，请稍后再试",
+  "pairAllowHint": "只批准你自己正在使用的设备。它登录后可以看到你抽屉里的全部内容。",
+  "pairAllow": "允许",
+  "pairApproved": "已允许新设备登录",
+  "pairExpiresIn": "{seconds} 秒后刷新",
+  "@pairExpiresIn": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "pairAllowDevice": "允许「{name}」登录你的账号？",
+  "@pairAllowDevice": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "pairFailed": "配对失败: {e}",
+  "@pairFailed": {
+    "placeholders": {
+      "e": {
+        "type": "Object"
+      }
+    }
+  },
+  "pairSignInWithQr": "扫码登录",
+  "pairEnterServerFirst": "请先填写服务器地址",
+  "pairSignInFirst": "请先登录，再扫描新设备的登录二维码",
+  "pairOtherServer": "这个二维码属于另一台服务器，无法在这里批准",
+  "pairApproveFooter": "新设备登录时选「扫码登录」，用相机扫描它显示的二维码，或在这里输入配对码。"
 }

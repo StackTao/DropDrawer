@@ -2614,4 +2614,72 @@ class AppLocalizationsEn extends AppLocalizations {
   String diagnosticsFailed(Object e) {
     return 'Could not export diagnostics: $e';
   }
+
+  @override
+  String get pairSignInWithAnotherDevice => 'Sign in with another device';
+
+  @override
+  String get pairScanWithSignedInDevice =>
+      'Scan this code on a signed-in phone or computer, or enter the code below.';
+
+  @override
+  String get pairWaiting => 'Waiting for approval';
+
+  @override
+  String get pairApproveTitle => 'Approve a new device';
+
+  @override
+  String get pairEnterCode => 'Enter the 6-digit code shown on the new device';
+
+  @override
+  String get pairContinue => 'Continue';
+
+  @override
+  String get pairCodeNotFound => 'That code doesn\'t exist or has expired';
+
+  @override
+  String get pairTooManyAttempts => 'Too many attempts. Try again later.';
+
+  @override
+  String get pairAllowHint =>
+      'Only approve a device you are using yourself. Once signed in, it can see everything in your drawer.';
+
+  @override
+  String get pairAllow => 'Allow';
+
+  @override
+  String get pairApproved => 'The new device is signed in';
+
+  @override
+  String pairExpiresIn(int seconds) {
+    return 'Refreshes in ${seconds}s';
+  }
+
+  @override
+  String pairAllowDevice(String name) {
+    return 'Allow “$name” to sign in to your account?';
+  }
+
+  @override
+  String pairFailed(Object e) {
+    return 'Pairing failed: $e';
+  }
+
+  @override
+  String get pairSignInWithQr => 'Sign in with QR code';
+
+  @override
+  String get pairEnterServerFirst => 'Enter the server address first';
+
+  @override
+  String get pairSignInFirst =>
+      'Sign in first, then scan the new device\'s QR code';
+
+  @override
+  String get pairOtherServer =>
+      'This QR code belongs to a different server and can\'t be approved here';
+
+  @override
+  String get pairApproveFooter =>
+      'On the new device, choose “Sign in with QR code”, then scan its code with your camera or enter the pairing code here.';
 }

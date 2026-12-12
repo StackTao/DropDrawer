@@ -610,7 +610,19 @@ extension _PhoneLayout on _DrawerScreenState {
         ),
         PhoneSection(
           header: l10n.devicesOnThisAccount,
-          children: [for (final device in primary) deviceRow(device)],
+          footer: l10n.pairApproveFooter,
+          children: [
+            for (final device in primary) deviceRow(device),
+            PhoneRow(
+              leading: Icon(
+                material ? Icons.qr_code_2 : CupertinoIcons.qrcode,
+                size: 21,
+                color: MacPalette.accent,
+              ),
+              title: l10n.pairApproveTitle,
+              onTap: () => showApprovePairingDialog(context, c),
+            ),
+          ],
         ),
         if (sameNameOffline.isNotEmpty)
           PhoneSection(

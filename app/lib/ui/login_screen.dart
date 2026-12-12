@@ -6,6 +6,7 @@ import '../models/models.dart';
 import '../state/drawer_controller.dart';
 import 'phone_page.dart';
 import 'oauth_confirmation.dart';
+import 'pairing_dialogs.dart';
 import 'theme.dart';
 import '../l10n/l10n.dart';
 
@@ -216,6 +217,19 @@ class _LoginScreenState extends State<LoginScreen> {
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  Future<void> _signInWithPairing() async {
+    if (_loading) return;
+    if (_serverCtrl.text.trim().isEmpty) {
+      setState(() => _error = l10n.pairEnterServerFirst);
+      return;
+    }
+    setState(() {
+      _error = null;
+      _info = null;
+    });
+    await showPairingSignInDialog(context, widget.controller, _serverCtrl.text);
   }
 
   Future<void> _signInWithGoogle() async {
@@ -575,6 +589,17 @@ class _LoginScreenState extends State<LoginScreen> {
                       Wrap(
                         alignment: WrapAlignment.center,
                         children: [
+                          if (_mode == _AuthMode.login)
+                            TextButton(
+                              onPressed: _signInWithPairing,
+                              child: Text(
+                                l10n.pairSignInWithQr,
+                                style: TextStyle(
+                                  color: MacPalette.accent,
+                                  fontSize: hintSize,
+                                ),
+                              ),
+                            ),
                           if (showResetEntry)
                             TextButton(
                               onPressed: () => setState(() {

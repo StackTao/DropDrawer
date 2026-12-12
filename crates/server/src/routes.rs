@@ -8,6 +8,7 @@ pub(crate) mod preview_grants;
 mod preview_origin;
 mod reports;
 mod telemetry;
+mod pairing;
 pub use preview_origin::preview_router;
 mod share_ticket;
 mod shares;
@@ -111,6 +112,10 @@ pub fn build_router_with_cors(state: Arc<AppState>, allowed_origins: Option<&[St
         .route("/api/auth/me/email/confirm", post(confirm_bind_email))
         .route("/api/auth/me/delete", post(delete_own_account))
         .route("/api/auth/me/terms", post(accept_terms))
+        .route("/api/auth/pair/start", post(pairing::start))
+        .route("/api/auth/pair/inspect", post(pairing::inspect))
+        .route("/api/auth/pair/approve", post(pairing::approve))
+        .route("/api/auth/pair/poll", post(pairing::poll))
         // Admin Console (Vaultwarden-style, enabled only when DROPDRAWER_ADMIN_TOKEN is set)
         // Devices
         .route("/api/devices", get(list_devices).post(register_device))

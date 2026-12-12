@@ -37,6 +37,7 @@
 
 4h. **传输上报和诊断日志不带内容**：客户端（`transfer_reporter.dart`、`TransferReporter.swift`）只上报方向、方式、结果、字节数、耗时和粗略错误码，服务端 `telemetry::validate` 拒绝不在白名单里的值，`/metrics` 没有 `DROPDRAWER_METRICS_TOKEN` 时返回 404。本地日志（`app_log.dart`、`AppLog.swift`）写入时遮掉家目录、令牌和密码参数，只在用户导出时离开设备。P2P 内核的日志目录经 `P2pConfig.log_dir` 传入（不新增 C 导出符号），写 `p2p.log`。
 4i. **软件内更新的渠道与灰度**：`DROPDRAWER_CHANNEL` 不是 `direct` 的商店版、Flatpak 安装都不检查更新。发布说明里的 `DropDrawer-Rollout: N%` 只限制自动检查（按安装 ID 和版本号分桶），手动检查始终能看到最新版；`sync_update_mirror.py` 把它写成镜像清单的 `rollout` 字段。
+4j. **扫码登录（`crate::pairing`、`routes/pairing.rs`）只在内存里**：新设备 `POST /api/auth/pair/start` 得到 `poll_key`（只存哈希）、`approve_key`（放进二维码 `dropdrawer://pair?server=…&id=…&s=…`）和 6 位码，两分钟有效；已登录设备凭链接或 6 位码 `inspect` 后 `approve`，新设备 `poll` 只能取一次会话。批准后不能再被别的账号接管。6 位码按账号和 IP 各限 10 次失败 / 10 分钟。客户端只批准与当前登录服务器一致的链接（`PairTarget.matches` / `receivePairLink`），扫码靠系统相机打开链接，不引入扫码库。
 
 ### P2P & 传输安全不变量
 4. **C-ABI 符号变更需同步双端与文档**：修改 `crates/p2p-core/src/ffi.rs` 导出函数时，必须同步更新 `app/lib/services/p2p_ffi.dart`、重新编译本机动态库，并确认 CI 中的符号检查同步。

@@ -849,9 +849,17 @@ extension _DesktopLayout on _DrawerScreenState {
                   onPressed: onBack ?? () => _switchPage(_DrawerPage.drawer),
                 ),
                 const SizedBox(width: 4),
-                Text(
-                  l10n.signedInDevicesP2pNodes,
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                Expanded(
+                  child: Text(
+                    l10n.signedInDevicesP2pNodes,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: () => showApprovePairingDialog(context, c),
+                  icon: const Icon(CupertinoIcons.qrcode, size: 14),
+                  label: Text(l10n.pairApproveTitle, style: const TextStyle(fontSize: 12)),
                 ),
               ],
             ),

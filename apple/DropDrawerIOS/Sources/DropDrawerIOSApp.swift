@@ -108,6 +108,14 @@ struct DropDrawerIOSApp: App {
                 .onOpenURL { url in
                     Task { await handleIncomingURL(url) }
                 }
+                .sheet(isPresented: Binding(
+                    get: { store.pendingPairing != nil },
+                    set: { if !$0 { store.pendingPairing = nil } }
+                )) {
+                    if let target = store.pendingPairing {
+                        ApprovePairingSheet(store: store, scanned: target)
+                    }
+                }
         }
     }
 
@@ -130,6 +138,8 @@ struct DropDrawerIOSApp: App {
                 return
             }
             await store.addFiles([url])
+        } else if url.scheme?.lowercased() == "dropdrawer", url.host?.lowercased() == "pair" {
+            store.receivePairLink(url)
         } else if url.scheme?.lowercased() == "dropdrawer" {
             await store.consumeSharedAppGroupQueue()
             await consumePasteboardShareHandoff()

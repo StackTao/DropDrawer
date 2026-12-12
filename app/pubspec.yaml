@@ -28,6 +28,7 @@ dependencies:
   package_info_plus: ^9.0.0
   crypto: ^3.0.8
   pub_semver: ^2.2.1
+  qr_flutter: ^4.1.0
 
 dev_dependencies:
   path_provider_platform_interface: ^2.1.3

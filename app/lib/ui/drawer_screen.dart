@@ -13,6 +13,7 @@ import '../models/models.dart';
 import '../services/drawer_window_service.dart';
 import '../state/drawer_controller.dart';
 import 'item_preview_view.dart';
+import 'pairing_dialogs.dart';
 import 'phone_page.dart';
 import 'preferences_view.dart';
 import 'share_view.dart';
@@ -443,6 +444,7 @@ class _DrawerScreenState extends State<DrawerScreen>
             ? (c.windowService.isWindowsLike ? 8.0 : 16.0)
             : 0.0;
         if (isMobile) _showNewBannerAsToast(c);
+        _showPendingPairing(c);
         // Android's back button/gesture steps out of secondary pages, multi-
         // select and search before leaving the app.
         final canPop = _page == _DrawerPage.drawer &&
@@ -1529,6 +1531,17 @@ class _DrawerScreenState extends State<DrawerScreen>
       _confirmingClear = false;
       _selectedIds.clear();
       if (firstId != null) _selectedIds.add(firstId);
+    });
+  }
+
+  /// A scanned sign-in QR code: ask before letting the new device in.
+  void _showPendingPairing(DropDrawerController c) {
+    if (c.pendingPairing == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final target = c.takePendingPairing();
+      if (mounted && target != null) {
+        unawaited(showApprovePairingDialog(context, c, scanned: target));
+      }
     });
   }
 

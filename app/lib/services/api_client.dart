@@ -317,6 +317,61 @@ class ApiClient {
     return (token!, UserProfile.fromJson(data['user'] as Map<String, dynamic>));
   }
 
+  Future<PairStart> startPairing({required String deviceName, required String platform}) async {
+    final response = await http
+        .post(
+          Uri.parse('$_cleanBase/api/auth/pair/start'),
+          headers: _headers(),
+          body: jsonEncode({'device_name': deviceName, 'platform': platform}),
+        )
+        .timeout(const Duration(seconds: 10));
+    _check(response);
+    return PairStart.fromJson(jsonDecode(response.body) as Map<String, dynamic>);
+  }
+
+  /// `null` while waiting for approval; throws [PairingExpiredException] once
+  /// the request is gone.
+  Future<(String, UserProfile)?> pollPairing(PairStart start) async {
+    final response = await http
+        .post(
+          Uri.parse('$_cleanBase/api/auth/pair/poll'),
+          headers: _headers(),
+          body: jsonEncode({'id': start.id, 'poll_key': start.pollKey}),
+        )
+        .timeout(const Duration(seconds: 10));
+    if (response.statusCode == 410) throw const PairingExpiredException();
+    _check(response);
+    final data = jsonDecode(response.body) as Map<String, dynamic>?;
+    if (data == null) return null;
+    token = data['token'] as String;
+    return (token!, UserProfile.fromJson(data['user'] as Map<String, dynamic>));
+  }
+
+  Future<PairInfo> inspectPairing(PairTarget target) async {
+    final response = await http
+        .post(
+          Uri.parse('$_cleanBase/api/auth/pair/inspect'),
+          headers: _headers(),
+          body: jsonEncode(target.toJson()),
+        )
+        .timeout(const Duration(seconds: 10));
+    if (response.statusCode == 404) throw const PairingExpiredException();
+    _check(response);
+    return PairInfo.fromJson(jsonDecode(response.body) as Map<String, dynamic>);
+  }
+
+  Future<void> approvePairing(PairTarget target) async {
+    final response = await http
+        .post(
+          Uri.parse('$_cleanBase/api/auth/pair/approve'),
+          headers: _headers(),
+          body: jsonEncode(target.toJson()),
+        )
+        .timeout(const Duration(seconds: 10));
+    if (response.statusCode == 404) throw const PairingExpiredException();
+    _check(response);
+  }
+
   /// Self-service account summary (`GET /api/auth/me`). Returns `null` on
   /// older servers without the endpoint.
   Future<AccountInfo?> getAccountInfo() async {

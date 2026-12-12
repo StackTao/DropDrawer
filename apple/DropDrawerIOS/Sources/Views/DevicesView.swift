@@ -3,6 +3,7 @@ import SwiftUI
 
 struct DevicesView: View {
     @ObservedObject var store: DropDrawerStore
+    @State private var approving = false
 
     private var grouped: (primary: [DeviceInfo], sameNameOffline: [DeviceInfo]) {
         func key(_ d: DeviceInfo) -> String {
@@ -60,7 +61,7 @@ struct DevicesView: View {
                      : String(localized: "P2P 引擎未加载，传输将自动回落到服务器与云盘。"))
             }
 
-            Section(String(localized: "同账号设备")) {
+            Section {
                 if split.primary.isEmpty {
                     Text(String(localized: "暂无设备记录"))
                         .foregroundStyle(.secondary)
@@ -69,6 +70,15 @@ struct DevicesView: View {
                         deviceRow(device)
                     }
                 }
+                Button {
+                    approving = true
+                } label: {
+                    Label(String(localized: "批准新设备登录"), systemImage: "qrcode")
+                }
+            } header: {
+                Text(String(localized: "同账号设备"))
+            } footer: {
+                Text(String(localized: "新设备登录时选「扫码登录」，用相机扫描它显示的二维码，或在这里输入配对码。"))
             }
 
             if !split.sameNameOffline.isEmpty {
@@ -88,6 +98,9 @@ struct DevicesView: View {
         .navigationBarTitleDisplayMode(.inline)
         .refreshable {
             await store.refreshAll()
+        }
+        .sheet(isPresented: $approving) {
+            ApprovePairingSheet(store: store, scanned: nil)
         }
     }
 
