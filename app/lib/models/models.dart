@@ -428,6 +428,9 @@ class DrawerItem {
   final DateTime? expiresAt;
   final DateTime createdAt;
 
+  /// Devices this item was sent to; empty means every device.
+  final List<String> targetDeviceIds;
+
   DrawerItem({
     required this.id,
     required this.userId,
@@ -450,6 +453,7 @@ class DrawerItem {
     required this.cloudReady,
     this.expiresAt,
     required this.createdAt,
+    this.targetDeviceIds = const [],
   });
 
   factory DrawerItem.fromJson(Map<String, dynamic> json) => DrawerItem(
@@ -479,7 +483,18 @@ class DrawerItem {
             : null,
         createdAt: DateTime.tryParse(json['created_at'] as String? ?? '') ??
             DateTime.now(),
+        targetDeviceIds: (json['target_device_ids'] as List<dynamic>? ?? const [])
+            .map((e) => e.toString())
+            .toList(),
       );
+
+  /// Whether [deviceId] should show it: every device when untargeted,
+  /// otherwise the sender and the chosen devices.
+  bool isForDevice(String? deviceId) =>
+      targetDeviceIds.isEmpty ||
+      deviceId == null ||
+      deviceId == ownerDeviceId ||
+      targetDeviceIds.contains(deviceId);
 
   bool get canP2p =>
       transferMode != 'cloud_cached' &&

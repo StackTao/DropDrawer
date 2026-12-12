@@ -248,6 +248,9 @@ public final class DropDrawerStore: ObservableObject {
     let storage: SessionStorage
     private let p2p: P2PBridge
     @Published private(set) var api: APIClient?
+    /// Devices new items go to; empty means every device. Kept for this
+    /// session only, so a forgotten choice can't hide items for long.
+    @Published public var sendTargets: Set<String> = []
     /// A scanned sign-in QR code waiting for the user to approve it.
     @Published public var pendingPairing: PairTarget?
 
@@ -657,6 +660,7 @@ public final class DropDrawerStore: ObservableObject {
         deviceId = nil
         devices = []
         items = []
+        sendTargets = []
         toastClearTask?.cancel()
         toastMessage = nil
         clearDiagnosticLogs()
@@ -843,13 +847,15 @@ public final class DropDrawerStore: ObservableObject {
 
     public func refreshAll() async {
         guard let api else { return }
-        async let fetchedItems = api.listItems()
+        async let fetchedItems = api.listItems(deviceId: deviceId)
         async let fetchedDevices = api.listDevices()
         async let refreshedBackends: Void = refreshStorageBackends()
         async let fetchedShares = api.listShareLinks()
         async let refreshedConfig: Void = refreshClientConfig()
 
-        if let list = try? await fetchedItems, self.api === api { items = list }
+        if let list = try? await fetchedItems, self.api === api {
+            items = list.filter { $0.isForDevice(deviceId) }
+        }
         if let devs = try? await fetchedDevices, self.api === api { devices = devs }
         await refreshedBackends
         if let links = try? await fetchedShares, self.api === api { shareLinks = links }
@@ -1334,7 +1340,8 @@ public final class DropDrawerStore: ObservableObject {
                 textContent: trimmed,
                 transferMode: "cloud_cached",
                 ttlHours: defaultTtlHours > 0 ? defaultTtlHours : nil,
-                retryKey: retryKey
+                retryKey: retryKey,
+                targetDeviceIds: activeSendTargets
             )
             guard self.api === api else { return false }
             items.removeAll { $0.id == created.id }
@@ -1424,7 +1431,8 @@ public final class DropDrawerStore: ObservableObject {
                 thumbnailBase64: thumb,
                 transferMode: canUploadToCloud ? transferMode : "p2p_only",
                 ttlHours: defaultTtlHours > 0 ? defaultTtlHours : nil,
-                retryKey: retryKey
+                retryKey: retryKey,
+                targetDeviceIds: activeSendTargets
             )
             guard self.api === api else { return false }
             // A prior run may have saved the managed copy before the queue entry was removed.

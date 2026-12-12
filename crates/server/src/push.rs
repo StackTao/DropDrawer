@@ -421,7 +421,7 @@ pub fn notify_item_added(state: &Arc<AppState>, user_id: &str, item: &DrawerItem
     };
     let targets: Vec<_> = targets
         .into_iter()
-        .filter(|t| t.device_id != item.owner_device_id)
+        .filter(|t| t.device_id != item.owner_device_id && item.is_for_device(&t.device_id))
         .filter(|t| push.supports(t.provider))
         .filter(|t| {
             let key = (user_id.to_string(), t.device_id.clone());

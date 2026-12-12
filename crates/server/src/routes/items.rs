@@ -3,14 +3,50 @@
 
 use super::*;
 
+/// Most items a client may send to chosen devices at once.
+const MAX_TARGETS: usize = 32;
+
+#[derive(Debug, Deserialize)]
+pub(super) struct ListItemsQuery {
+    /// The asking device; items sent to other devices are left out. Older
+    /// clients omit it and see everything (tokens are per account anyway).
+    #[serde(default)]
+    device_id: Option<String>,
+}
+
 pub(super) async fn list_drawer_items(
     auth: AuthUser,
     State(state): State<Arc<AppState>>,
+    Query(query): Query<ListItemsQuery>,
 ) -> Result<Json<Vec<DrawerItem>>, (StatusCode, String)> {
-    let items = state
+    let mut items = state
         .list_hydrated_items(&auth.user_id)
         .map_err(internal_err)?;
+    if let Some(device) = query.device_id.as_deref() {
+        items.retain(|item| item.is_for_device(device));
+    }
     Ok(Json(items))
+}
+
+/// Deduplicated targets, all of them devices of this account.
+fn checked_targets(state: &AppState, user_id: &str, targets: Vec<String>) -> Result<Vec<String>, (StatusCode, String)> {
+    let mut unique: Vec<String> = Vec::new();
+    for id in targets {
+        if !unique.contains(&id) {
+            unique.push(id);
+        }
+    }
+    if unique.len() > MAX_TARGETS {
+        return Err((StatusCode::BAD_REQUEST, t!("选择的设备太多", "Too many devices selected").into()));
+    }
+    if unique.is_empty() {
+        return Ok(unique);
+    }
+    let devices = state.db.list_devices(user_id).map_err(internal_err)?;
+    if unique.iter().any(|id| !devices.iter().any(|d| &d.id == id)) {
+        return Err((StatusCode::BAD_REQUEST, t!("目标设备不存在", "The chosen device doesn't exist").into()));
+    }
+    Ok(unique)
 }
 
 pub(super) async fn create_drawer_item(
@@ -43,6 +79,7 @@ pub(super) async fn create_drawer_item(
     } else {
         (Uuid::new_v4().to_string(), None)
     };
+    let target_device_ids = checked_targets(&state, &auth.user_id, req.target_device_ids)?;
     policy::ensure_item_slot(&state, &auth.user_id)?;
     let now = Utc::now();
     let expires_at = Some(policy::item_expiry(&state, req.ttl_hours, now));
@@ -65,6 +102,7 @@ pub(super) async fn create_drawer_item(
         cloud_ready: is_text,
         expires_at,
         created_at: now,
+        target_device_ids,
     };
 
     if !state.db.create_drawer_item(&row).map_err(internal_err)? {
@@ -75,7 +113,7 @@ pub(super) async fn create_drawer_item(
         .map_err(internal_err)?
         .ok_or_else(|| (StatusCode::INTERNAL_SERVER_ERROR, t!("条目不存在", "Item not found").to_string()))?;
 
-    state.broadcast_user(&auth.user_id, WsEvent::ItemAdded(hydrated.clone()));
+    state.broadcast_item(&hydrated, WsEvent::ItemAdded(hydrated.clone()));
     crate::push::notify_item_added(&state, &auth.user_id, &hydrated);
     Ok(Json(hydrated))
 }
@@ -258,7 +296,7 @@ pub(super) async fn request_upload_plan(
                 .hydrate_single_item(&auth.user_id, &item.id)
                 .map_err(internal_err)?
                 .ok_or_else(|| (StatusCode::NOT_FOUND, t!("条目已被移出", "The item was removed").to_string()))?;
-            state.broadcast_user(&auth.user_id, WsEvent::ItemUpdated(hydrated.clone()));
+            state.broadcast_item(&hydrated, WsEvent::ItemUpdated(hydrated.clone()));
             return Ok(Json(UploadPlan::AlreadyCached {
                 item: Box::new(hydrated),
             }));
@@ -377,7 +415,7 @@ pub(super) async fn stream_upload_item(
         .map_err(internal_err)?
         .ok_or_else(|| (StatusCode::NOT_FOUND, t!("条目已被移出", "The item was removed").to_string()))?;
 
-    state.broadcast_user(&auth.user_id, WsEvent::ItemUpdated(hydrated.clone()));
+    state.broadcast_item(&hydrated, WsEvent::ItemUpdated(hydrated.clone()));
     Ok(Json(hydrated))
 }
 
@@ -468,7 +506,7 @@ pub(super) async fn confirm_direct_upload(
         .hydrate_single_item(&auth.user_id, &id)
         .map_err(internal_err)?
         .ok_or_else(|| (StatusCode::NOT_FOUND, t!("条目不存在或已被移出", "The item doesn't exist or was removed").to_string()))?;
-    state.broadcast_user(&auth.user_id, WsEvent::ItemUpdated(hydrated.clone()));
+    state.broadcast_item(&hydrated, WsEvent::ItemUpdated(hydrated.clone()));
     Ok(Json(hydrated))
 }
 
@@ -532,6 +570,7 @@ pub(super) async fn get_download_plan(
         .get_drawer_item(&id, &auth.user_id)
         .map_err(internal_err)?
         .filter(|item| !item.is_expired(Utc::now()))
+        .filter(|item| query.requester_device_id.as_deref().is_none_or(|d| item.is_for_device(d)))
         .ok_or_else(|| (StatusCode::NOT_FOUND, t!("条目不存在或已被移出", "The item doesn't exist or was removed").to_string()))?;
 
     let mut p2p = None;

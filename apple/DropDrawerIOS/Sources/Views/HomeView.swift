@@ -17,6 +17,7 @@ struct HomeView: View {
     @State private var selectedIds: Set<String> = []
 
     @State private var showDocumentPicker = false
+    @State private var pickingTargets = false
     @State private var showPhotosPicker: Bool = false
     @State private var pickedPhotos: [PhotosPickerItem] = []
     @State private var confirmClearAll: Bool = false
@@ -44,6 +45,9 @@ struct HomeView: View {
                     TermsUpdateSection(terms: terms, server: store.serverUrl) {
                         await store.acceptCurrentTerms()
                     }
+                }
+                if !isSelecting, !store.activeSendTargets.isEmpty {
+                    SendTargetSection(store: store) { pickingTargets = true }
                 }
                 if !isSelecting {
                     quickActionsSection
@@ -230,6 +234,13 @@ struct HomeView: View {
                                 } label: {
                                     Label(String(localized: "刷新列表"), systemImage: "arrow.clockwise")
                                 }
+                                if !store.sendableDevices.isEmpty {
+                                    Button {
+                                        pickingTargets = true
+                                    } label: {
+                                        Label(String(localized: "发给指定设备"), systemImage: "scope")
+                                    }
+                                }
                                 Divider()
                                 Button(role: .destructive) {
                                     confirmClearAll = true
@@ -260,6 +271,9 @@ struct HomeView: View {
                 case .devices:
                     DevicesView(store: store)
                 }
+            }
+            .sheet(isPresented: $pickingTargets) {
+                SendTargetPicker(store: store)
             }
             .sheet(isPresented: $showDocumentPicker) {
                 DocumentPicker { urls in

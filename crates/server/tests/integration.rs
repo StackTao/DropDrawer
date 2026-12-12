@@ -501,6 +501,7 @@ async fn test_auth_device_local_storage_and_ttl_cleanup() {
             transfer_mode: TransferMode::Hybrid,
             storage_backend_id: None,
             ttl_hours: Some(24),
+            target_device_ids: Vec::new(),
         })
         .unwrap()),
     )
@@ -587,6 +588,7 @@ async fn test_auth_device_local_storage_and_ttl_cleanup() {
             cloud_ready: true,
             expires_at: Some(Utc::now() - Duration::minutes(5)),
             created_at: Utc::now() - Duration::hours(2),
+            target_device_ids: Vec::new(),
         })
         .unwrap();
 
@@ -632,6 +634,7 @@ async fn test_clear_drawer_removes_owned_files_and_retries_failed_deletions() {
                 cloud_ready: true,
                 expires_at: expired.then(|| Utc::now() - Duration::minutes(1)),
                 created_at: Utc::now(),
+                target_device_ids: Vec::new(),
             })
             .unwrap();
         path
@@ -917,6 +920,7 @@ async fn test_native_google_drive_resumable_upload_download_delete_and_s3() {
             transfer_mode: TransferMode::CloudCached,
             storage_backend_id: None,
             ttl_hours: Some(12),
+            target_device_ids: Vec::new(),
         })
         .unwrap()),
     )
@@ -1017,6 +1021,7 @@ async fn test_native_google_drive_resumable_upload_download_delete_and_s3() {
             transfer_mode: TransferMode::CloudCached,
             storage_backend_id: None,
             ttl_hours: None,
+            target_device_ids: Vec::new(),
         })
         .unwrap()),
     )
@@ -1466,6 +1471,7 @@ async fn test_public_share_link_passcode_limit_and_revoke() {
             transfer_mode: TransferMode::CloudCached,
             storage_backend_id: None,
             ttl_hours: Some(24),
+            target_device_ids: Vec::new(),
         })
         .unwrap()),
     )
@@ -1678,6 +1684,7 @@ async fn test_public_share_link_passcode_limit_and_revoke() {
             transfer_mode: TransferMode::CloudCached,
             storage_backend_id: None,
             ttl_hours: None,
+            target_device_ids: Vec::new(),
         })
         .unwrap()),
     )
@@ -1798,6 +1805,7 @@ async fn limited_text_share_counts_when_its_text_is_shown() {
             transfer_mode: TransferMode::CloudCached,
             storage_backend_id: None,
             ttl_hours: None,
+            target_device_ids: Vec::new(),
         })
         .unwrap()),
     )
@@ -2601,6 +2609,7 @@ fn stuck_cloud_file(state: &AppState, user_id: &str) -> std::path::PathBuf {
             cloud_ready: true,
             expires_at: None,
             created_at: Utc::now(),
+            target_device_ids: Vec::new(),
         })
         .unwrap();
     path
@@ -2710,6 +2719,7 @@ async fn account_deletion_keeps_files_on_a_blocked_storage_endpoint() {
             cloud_ready: true,
             expires_at: None,
             created_at: Utc::now(),
+            target_device_ids: Vec::new(),
         })
         .unwrap();
     let (status, _) = send_raw(
@@ -4862,6 +4872,7 @@ async fn drive_reconnect_is_owner_scoped_and_cancel_keeps_the_binding() {
         blake3_hash: None, text_content: None, thumbnail_base64: None,
         transfer_mode: TransferMode::CloudCached, storage_backend_id: Some("drive".into()),
         storage_path: Some("object".into()), cloud_ready: true, expires_at: None, created_at: Utc::now(),
+        target_device_ids: Vec::new(),
     }).unwrap();
     let (status, bytes) = send_raw(&app, "POST", url, Some(&alice.token), Some(body)).await;
     assert_eq!(status, StatusCode::OK);

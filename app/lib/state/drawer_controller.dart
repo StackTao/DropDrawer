@@ -931,6 +931,7 @@ class DropDrawerController extends ChangeNotifier {
     _api = null;
     devices = [];
     items = [];
+    sendTargets = {};
     storageBackends = [];
     shareLinks = [];
     clientConfig = null;
@@ -1060,9 +1061,9 @@ class DropDrawerController extends ChangeNotifier {
       }
     }, onError: (Object _) {});
     try {
-      final fetched = await api.listItems();
+      final fetched = await api.listItems(deviceId: deviceId);
       if (identical(_api, api)) {
-        items = fetched;
+        items = fetched.where((i) => i.isForDevice(deviceId)).toList();
         _resumePendingCloudUploads();
         await refreshStorageBackends();
         if (identical(_api, api)) notifyListeners();
@@ -1554,6 +1555,7 @@ class DropDrawerController extends ChangeNotifier {
             cloudReady: it.cloudReady,
             expiresAt: it.expiresAt,
             createdAt: it.createdAt,
+            targetDeviceIds: it.targetDeviceIds,
           );
         }).toList();
         break;
@@ -1729,6 +1731,7 @@ class DropDrawerController extends ChangeNotifier {
         thumbnailBase64: thumbBase64,
         transferMode: mode,
         ttlHours: defaultTtlHours > 0 ? defaultTtlHours : null,
+        targetDeviceIds: activeSendTargets,
       );
 
       if (!identical(_api, api)) return;
@@ -1772,9 +1775,36 @@ class DropDrawerController extends ChangeNotifier {
       textContent: trimmed,
       transferMode: 'cloud_cached',
       ttlHours: defaultTtlHours > 0 ? defaultTtlHours : null,
+      targetDeviceIds: activeSendTargets,
     );
     if (!identical(_api, api)) return;
-    statusBanner = l10n.textSyncedToAllDevices;
+    statusBanner = activeSendTargets.isEmpty
+        ? l10n.textSyncedToAllDevices
+        : l10n.sentToDevices(sendTargetNames.join(', '));
+    notifyListeners();
+  }
+
+  /// Devices new items go to; empty means every device. Kept for this
+  /// session only, so a forgotten choice can't hide items for long.
+  Set<String> sendTargets = {};
+
+  /// Chosen targets that are still devices of this account.
+  List<String> get activeSendTargets => [
+        for (final d in devices)
+          if (sendTargets.contains(d.id) && d.id != deviceId) d.id,
+      ];
+
+  List<String> get sendTargetNames => [
+        for (final d in devices)
+          if (activeSendTargets.contains(d.id)) d.name.replaceFirst(RegExp(r'\.local$'), ''),
+      ];
+
+  /// Other devices of this account that items can be sent to.
+  List<DeviceInfo> get sendableDevices =>
+      devices.where((d) => d.id != deviceId).toList();
+
+  void setSendTargets(Set<String> targets) {
+    sendTargets = Set.of(targets);
     notifyListeners();
   }
 

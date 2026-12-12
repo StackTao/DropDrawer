@@ -40,3 +40,16 @@ struct PairingTests {
         #expect(info.deviceName == "Office Mac")
     }
 }
+
+@Suite("Send targets")
+struct SendTargetTests {
+    @Test("Targeted items show only on the sender and the chosen devices")
+    func targetedItems() throws {
+        let json = #"{"id":"i","user_id":"u","owner_device_id":"mac","name":"a","created_at":"2026-01-01T00:00:00Z","target_device_ids":["phone"]}"#
+        let item = try JSONDecoder().decode(DrawerItem.self, from: Data(json.utf8))
+        #expect(item.targetDeviceIds == ["phone"])
+        #expect(item.isForDevice("phone") && item.isForDevice("mac") && !item.isForDevice("pc"))
+        let everywhere = DrawerItem(id: "j", userId: "u", ownerDeviceId: "mac", name: "b")
+        #expect(everywhere.isForDevice("pc"))
+    }
+}

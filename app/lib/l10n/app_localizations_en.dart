@@ -2682,4 +2682,38 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get pairApproveFooter =>
       'On the new device, choose “Sign in with QR code”, then scan its code with your camera or enter the pairing code here.';
+
+  @override
+  String get allDevices => 'All devices';
+
+  @override
+  String get change => 'Change';
+
+  @override
+  String get sendToDevicesTitle => 'Send to specific devices';
+
+  @override
+  String get sendToDevicesHint =>
+      'Files and text you add next appear only on the chosen devices (and on this one). It goes back to all devices when you reopen the app.';
+
+  @override
+  String get noOtherDevices => 'There are no other devices on this account yet';
+
+  @override
+  String get sendToAllDevices => 'Send to all devices again';
+
+  @override
+  String sentToDevices(String names) {
+    return 'Sent to $names';
+  }
+
+  @override
+  String sendingOnlyTo(String names) {
+    return 'Sending only to $names';
+  }
+
+  @override
+  String sendToTooltip(String names) {
+    return 'Send to: $names';
+  }
 }

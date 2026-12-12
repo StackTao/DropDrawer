@@ -1620,5 +1620,35 @@
   "pairEnterServerFirst": "请先填写服务器地址",
   "pairSignInFirst": "请先登录，再扫描新设备的登录二维码",
   "pairOtherServer": "这个二维码属于另一台服务器，无法在这里批准",
-  "pairApproveFooter": "新设备登录时选「扫码登录」，用相机扫描它显示的二维码，或在这里输入配对码。"
+  "pairApproveFooter": "新设备登录时选「扫码登录」，用相机扫描它显示的二维码，或在这里输入配对码。",
+  "allDevices": "全部设备",
+  "change": "更改",
+  "sendToDevicesTitle": "发给指定设备",
+  "sendToDevicesHint": "之后添加的文件和文字只出现在选中的设备上，发送设备自己也能看到。重新打开应用后恢复为全部设备。",
+  "noOtherDevices": "这个账号还没有其他设备",
+  "sendToAllDevices": "恢复发给全部设备",
+  "sentToDevices": "已发给 {names}",
+  "@sentToDevices": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "sendingOnlyTo": "只发给：{names}",
+  "@sendingOnlyTo": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "sendToTooltip": "发给：{names}",
+  "@sendToTooltip": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  }
 }

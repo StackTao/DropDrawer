@@ -462,6 +462,7 @@ mod tests {
             cloud_ready: true,
             expires_at: None,
             created_at: Utc::now(),
+            target_device_ids: Vec::new(),
         };
         let provider = ExternalProvider {
             id: "oo".into(),

@@ -624,6 +624,15 @@ extension _DesktopLayout on _DrawerScreenState {
                         ],
                       ),
                     ),
+                    if (c.sendableDevices.isNotEmpty)
+                      MacIconButton(
+                        icon: CupertinoIcons.scope,
+                        tooltip: l10n.sendToTooltip(sendTargetLabel(c)),
+                        size: 14.5,
+                        active: c.activeSendTargets.isNotEmpty,
+                        color: c.activeSendTargets.isNotEmpty ? MacPalette.accent : null,
+                        onPressed: () => showSendTargetPicker(context, c),
+                      ),
                     MacIconButton(
                       icon: CupertinoIcons.doc_on_clipboard,
                       tooltip: l10n.smartPasteTooltip(c.windowService.pasteShortcutLabel),

@@ -788,8 +788,13 @@ public final class APIClient: @unchecked Sendable {
 
     // MARK: - Items
 
-    public func listItems() async throws -> [DrawerItem] {
-        let req = try makeRequest("/api/drawer/items")
+    /// `deviceId` leaves out items sent only to other devices.
+    public func listItems(deviceId: String? = nil) async throws -> [DrawerItem] {
+        var path = "/api/drawer/items"
+        if let deviceId, let encoded = deviceId.addingPercentEncoding(withAllowedCharacters: .alphanumerics) {
+            path += "?device_id=\(encoded)"
+        }
+        let req = try makeRequest(path)
         let data = try await perform(req)
         return try JSONDecoder().decode([DrawerItem].self, from: data)
     }
@@ -806,9 +811,10 @@ public final class APIClient: @unchecked Sendable {
         transferMode: String,
         storageBackendId: String? = nil,
         ttlHours: Int? = nil,
-        retryKey: String? = nil
+        retryKey: String? = nil,
+        targetDeviceIds: [String] = []
     ) async throws -> DrawerItem {
-        let body: [String: Any] = [
+        var body: [String: Any] = [
             "device_id": deviceId,
             "kind": kind,
             "name": name,
@@ -821,6 +827,7 @@ public final class APIClient: @unchecked Sendable {
             "storage_backend_id": storageBackendId ?? NSNull(),
             "ttl_hours": ttlHours ?? NSNull(),
         ]
+        if !targetDeviceIds.isEmpty { body["target_device_ids"] = targetDeviceIds }
         var req = try makeRequest("/api/drawer/items", method: "POST", jsonBody: body)
         if let retryKey { req.setValue(retryKey, forHTTPHeaderField: "Idempotency-Key") }
         let data = try await perform(req)

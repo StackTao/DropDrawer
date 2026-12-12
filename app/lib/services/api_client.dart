@@ -569,9 +569,11 @@ class ApiClient {
         .toList();
   }
 
-  Future<List<DrawerItem>> listItems() async {
+  /// [deviceId] leaves out items sent only to other devices.
+  Future<List<DrawerItem>> listItems({String? deviceId}) async {
+    final query = deviceId == null ? '' : '?device_id=${Uri.encodeQueryComponent(deviceId)}';
     final resp = await http.get(
-      Uri.parse('$_cleanBase/api/drawer/items'),
+      Uri.parse('$_cleanBase/api/drawer/items$query'),
       headers: _headers(),
     );
     _check(resp);
@@ -594,6 +596,7 @@ class ApiClient {
     String? storageBackendId,
     int? ttlHours,
     String? idempotencyKey,
+    List<String> targetDeviceIds = const [],
   }) async {
     final resp = await http.post(
       Uri.parse('$_cleanBase/api/drawer/items'),
@@ -610,6 +613,7 @@ class ApiClient {
         'transfer_mode': transferMode,
         'storage_backend_id': storageBackendId,
         'ttl_hours': ttlHours,
+        if (targetDeviceIds.isNotEmpty) 'target_device_ids': targetDeviceIds,
       }),
     );
     _check(resp);

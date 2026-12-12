@@ -1,6 +1,7 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "全部设备" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "All devices" } } } },
     "配对码不存在或已过期" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "That code doesn't exist or has expired" } } } },
     "尝试次数过多，请稍后再试" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Too many attempts. Try again later." } } } },
     "请先登录，再扫描新设备的登录二维码" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Sign in first, then scan the new device's QR code" } } } },

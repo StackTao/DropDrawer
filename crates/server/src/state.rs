@@ -727,6 +727,11 @@ impl AppState {
         self.deliver(|key| key.0 == user_id, &event);
     }
 
+    /// Sends an item event only to the devices the item is meant for.
+    pub fn broadcast_item(&self, item: &protocol::DrawerItem, event: WsEvent) {
+        self.deliver(|key| key.0 == item.user_id && item.is_for_device(&key.1), &event);
+    }
+
     pub fn broadcast_all(&self, event: WsEvent) {
         self.deliver(|_| true, &event);
     }

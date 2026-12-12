@@ -101,6 +101,14 @@ extension _PhoneLayout on _DrawerScreenState {
           onSelected: () => c.batchDownloadItems(_filteredItems(c)),
         ),
       ],
+      if (c.sendableDevices.isNotEmpty)
+        PhoneMenuEntry(
+          label: l10n.sendToDevicesTitle,
+          icon: CupertinoIcons.scope,
+          materialIcon: Icons.send_to_mobile_outlined,
+          startsGroup: true,
+          onSelected: () => showSendTargetPicker(context, c),
+        ),
       PhoneMenuEntry(
         label: l10n.cloudStorage,
         icon: CupertinoIcons.cloud,
@@ -234,6 +242,7 @@ extension _PhoneLayout on _DrawerScreenState {
         else ...[
           AnnouncementBanner(controller: c, mobile: true),
           TermsUpdateBanner(controller: c, mobile: true),
+          SendTargetBar(controller: c, mobile: true),
           UpdateBanner(updates: c.updates, mobile: true),
         ],
       ],

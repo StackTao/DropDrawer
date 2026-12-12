@@ -316,6 +316,7 @@ mod reconnect_tests {
             transfer_mode: TransferMode::CloudCached, storage_backend_id: Some("drive".into()),
             storage_path: Some("object".into()), cloud_ready: true, expires_at: None,
             created_at: chrono::Utc::now(),
+            target_device_ids: Vec::new(),
         }).unwrap();
         let state = AppState::with_google_login(db, "fixture".into(), tmp.path().into(), None, None);
         let pending = PendingGoogleOAuth {

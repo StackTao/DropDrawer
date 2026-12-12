@@ -382,6 +382,9 @@ pub struct CreateDrawerItemRequest {
     /// Optional time-to-live in hours before automatic cleanup.
     #[serde(default)]
     pub ttl_hours: Option<u64>,
+    /// Devices of the same account to deliver to; empty means every device.
+    #[serde(default)]
+    pub target_device_ids: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -408,6 +411,19 @@ pub struct DrawerItem {
     pub cloud_ready: bool,
     pub expires_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
+    /// Devices this item was sent to; empty means every device.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub target_device_ids: Vec<String>,
+}
+
+impl DrawerItem {
+    /// Whether `device_id` should receive this item: every device when it has
+    /// no targets, otherwise the sender and the chosen devices.
+    pub fn is_for_device(&self, device_id: &str) -> bool {
+        self.target_device_ids.is_empty()
+            || self.owner_device_id == device_id
+            || self.target_device_ids.iter().any(|d| d == device_id)
+    }
 }
 
 /// Response returned when a client requests to upload a drawer item to cloud storage.

@@ -1,6 +1,12 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "只发给：%@" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Sending only to %@" } } } },
+    "更改" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Change" } } } },
+    "恢复发给全部设备" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Send to all devices again" } } } },
+    "全部设备" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "All devices" } } } },
+    "之后添加的文件和文字只出现在选中的设备上，发送设备自己也能看到。重新打开应用后恢复为全部设备。" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Files and text you add next appear only on the chosen devices (and on this one). It goes back to all devices when you reopen the app." } } } },
+    "发给指定设备" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Send to specific devices" } } } },
     "在已登录的手机或电脑上扫描二维码，或输入下面的配对码" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Scan this code on a signed-in phone or computer, or enter the code below." } } } },
     "重试" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Retry" } } } },
     "登录二维码" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Sign-in QR code" } } } },

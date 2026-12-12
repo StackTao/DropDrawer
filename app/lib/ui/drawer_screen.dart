@@ -14,6 +14,7 @@ import '../services/drawer_window_service.dart';
 import '../state/drawer_controller.dart';
 import 'item_preview_view.dart';
 import 'pairing_dialogs.dart';
+import 'send_target.dart';
 import 'phone_page.dart';
 import 'preferences_view.dart';
 import 'share_view.dart';
@@ -708,6 +709,7 @@ class _DrawerScreenState extends State<DrawerScreen>
                     else ...[
                       AnnouncementBanner(controller: c, mobile: false),
                       TermsUpdateBanner(controller: c, mobile: false),
+                      SendTargetBar(controller: c, mobile: false),
                       UpdateBanner(updates: c.updates, mobile: false),
                       _buildFooter(c),
                     ],
@@ -886,6 +888,7 @@ class _DrawerScreenState extends State<DrawerScreen>
         else ...[
           AnnouncementBanner(controller: c, mobile: true),
           TermsUpdateBanner(controller: c, mobile: true),
+          SendTargetBar(controller: c, mobile: true),
           UpdateBanner(updates: c.updates, mobile: true),
         ],
       ],

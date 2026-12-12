@@ -237,9 +237,12 @@ public struct DrawerItem: Codable, Sendable, Equatable, Identifiable, Hashable {
     public let cloudReady: Bool
     public let expiresAt: Date?
     public let createdAt: Date
+    /// Devices this item was sent to; empty means every device.
+    public let targetDeviceIds: [String]
 
     enum CodingKeys: String, CodingKey {
         case id
+        case targetDeviceIds = "target_device_ids"
         case userId = "user_id"
         case ownerDeviceId = "owner_device_id"
         case ownerDeviceName = "owner_device_name"
@@ -283,8 +286,10 @@ public struct DrawerItem: Codable, Sendable, Equatable, Identifiable, Hashable {
         storageBackendName: String? = nil,
         cloudReady: Bool = false,
         expiresAt: Date? = nil,
-        createdAt: Date = Date()
+        createdAt: Date = Date(),
+        targetDeviceIds: [String] = []
     ) {
+        self.targetDeviceIds = targetDeviceIds
         self.id = id
         self.userId = userId
         self.ownerDeviceId = ownerDeviceId
@@ -331,6 +336,14 @@ public struct DrawerItem: Codable, Sendable, Equatable, Identifiable, Hashable {
         cloudReady = try c.decodeIfPresent(Bool.self, forKey: .cloudReady) ?? false
         expiresAt = DateParsing.parse(try c.decodeIfPresent(String.self, forKey: .expiresAt))
         createdAt = DateParsing.parse(try c.decodeIfPresent(String.self, forKey: .createdAt)) ?? Date()
+        targetDeviceIds = try c.decodeIfPresent([String].self, forKey: .targetDeviceIds) ?? []
+    }
+
+    /// Whether `deviceId` should show it: every device when untargeted,
+    /// otherwise the sender and the chosen devices.
+    public func isForDevice(_ deviceId: String?) -> Bool {
+        guard let deviceId, !targetDeviceIds.isEmpty else { return true }
+        return deviceId == ownerDeviceId || targetDeviceIds.contains(deviceId)
     }
 
     public var isText: Bool { kind == "text" }

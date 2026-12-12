@@ -2344,4 +2344,38 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get pairApproveFooter => '新设备登录时选「扫码登录」，用相机扫描它显示的二维码，或在这里输入配对码。';
+
+  @override
+  String get allDevices => '全部设备';
+
+  @override
+  String get change => '更改';
+
+  @override
+  String get sendToDevicesTitle => '发给指定设备';
+
+  @override
+  String get sendToDevicesHint =>
+      '之后添加的文件和文字只出现在选中的设备上，发送设备自己也能看到。重新打开应用后恢复为全部设备。';
+
+  @override
+  String get noOtherDevices => '这个账号还没有其他设备';
+
+  @override
+  String get sendToAllDevices => '恢复发给全部设备';
+
+  @override
+  String sentToDevices(String names) {
+    return '已发给 $names';
+  }
+
+  @override
+  String sendingOnlyTo(String names) {
+    return '只发给：$names';
+  }
+
+  @override
+  String sendToTooltip(String names) {
+    return '发给：$names';
+  }
 }

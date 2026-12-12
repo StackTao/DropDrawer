@@ -93,6 +93,7 @@ pub(super) async fn handle_ws(socket: WebSocket, state: Arc<AppState>, claims: C
             state.list_hydrated_items(&user_id),
         ) && let Some(tx) = tx_weak.upgrade()
         {
+            let items = items.into_iter().filter(|i| i.is_for_device(&device_id)).collect();
             let _ = tx.try_send(WsEvent::Snapshot { devices, items });
         }
 

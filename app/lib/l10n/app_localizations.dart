@@ -4191,6 +4191,60 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'新设备登录时选「扫码登录」，用相机扫描它显示的二维码，或在这里输入配对码。'**
   String get pairApproveFooter;
+
+  /// No description provided for @allDevices.
+  ///
+  /// In zh, this message translates to:
+  /// **'全部设备'**
+  String get allDevices;
+
+  /// No description provided for @change.
+  ///
+  /// In zh, this message translates to:
+  /// **'更改'**
+  String get change;
+
+  /// No description provided for @sendToDevicesTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'发给指定设备'**
+  String get sendToDevicesTitle;
+
+  /// No description provided for @sendToDevicesHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'之后添加的文件和文字只出现在选中的设备上，发送设备自己也能看到。重新打开应用后恢复为全部设备。'**
+  String get sendToDevicesHint;
+
+  /// No description provided for @noOtherDevices.
+  ///
+  /// In zh, this message translates to:
+  /// **'这个账号还没有其他设备'**
+  String get noOtherDevices;
+
+  /// No description provided for @sendToAllDevices.
+  ///
+  /// In zh, this message translates to:
+  /// **'恢复发给全部设备'**
+  String get sendToAllDevices;
+
+  /// No description provided for @sentToDevices.
+  ///
+  /// In zh, this message translates to:
+  /// **'已发给 {names}'**
+  String sentToDevices(String names);
+
+  /// No description provided for @sendingOnlyTo.
+  ///
+  /// In zh, this message translates to:
+  /// **'只发给：{names}'**
+  String sendingOnlyTo(String names);
+
+  /// No description provided for @sendToTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'发给：{names}'**
+  String sendToTooltip(String names);
 }
 
 class _AppLocalizationsDelegate

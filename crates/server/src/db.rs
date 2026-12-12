@@ -136,9 +136,18 @@ pub struct DrawerItemRow {
     pub cloud_ready: bool,
     pub expires_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
+    /// Devices it was sent to; empty means every device of the account.
+    pub target_device_ids: Vec<String>,
 }
 
 impl DrawerItemRow {
+    /// See [`protocol::DrawerItem::is_for_device`].
+    pub fn is_for_device(&self, device_id: &str) -> bool {
+        self.target_device_ids.is_empty()
+            || self.owner_device_id == device_id
+            || self.target_device_ids.iter().any(|d| d == device_id)
+    }
+
     /// Past its TTL. The cleanup task removes such items only periodically
     /// (and retries when storage deletion fails), so reads must not serve them.
     pub fn is_expired(&self, now: DateTime<Utc>) -> bool {
@@ -429,6 +438,7 @@ impl Database {
             "ALTER TABLE drawer_items ADD COLUMN content_sha256 TEXT",
             [],
         );
+        let _ = conn.execute("ALTER TABLE drawer_items ADD COLUMN target_device_ids TEXT", []);
         let _ = conn.execute("ALTER TABLE users ADD COLUMN email TEXT", []);
         let _ = conn.execute(
             "ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0",
@@ -1457,8 +1467,9 @@ impl Database {
             "INSERT INTO drawer_items (
                  id, user_id, owner_device_id, kind, name, size, mime_type,
                  blake3_hash, text_content, thumbnail_base64, transfer_mode,
-                 storage_backend_id, storage_path, cloud_ready, expires_at, created_at
-             ) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16
+                 storage_backend_id, storage_path, cloud_ready, expires_at, created_at,
+                 target_device_ids
+             ) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17
                WHERE ?12 IS NULL OR EXISTS (SELECT 1 FROM storage_backends WHERE id = ?12 AND user_id = ?2)",
             params![
                 item.id,
@@ -1477,6 +1488,9 @@ impl Database {
                 item.cloud_ready as i32,
                 item.expires_at.map(|d| d.to_rfc3339()),
                 item.created_at.to_rfc3339(),
+                (!item.target_device_ids.is_empty())
+                    .then(|| serde_json::to_string(&item.target_device_ids))
+                    .transpose()?,
             ],
         )?;
         Ok(inserted > 0)
@@ -1685,7 +1699,7 @@ impl Database {
         conn.query_row(
             "SELECT id, user_id, owner_device_id, kind, name, size, mime_type,
                     blake3_hash, text_content, thumbnail_base64, transfer_mode,
-                    storage_backend_id, storage_path, cloud_ready, expires_at, created_at
+                    storage_backend_id, storage_path, cloud_ready, expires_at, created_at, target_device_ids
              FROM drawer_items WHERE id = ?1 AND user_id = ?2",
             params![item_id, user_id],
             Self::map_item_row,
@@ -1710,7 +1724,7 @@ impl Database {
         let mut stmt = conn.prepare(
             "SELECT id, user_id, owner_device_id, kind, name, size, mime_type,
                     blake3_hash, text_content, thumbnail_base64, transfer_mode,
-                    storage_backend_id, storage_path, cloud_ready, expires_at, created_at
+                    storage_backend_id, storage_path, cloud_ready, expires_at, created_at, target_device_ids
              FROM drawer_items WHERE user_id = ?1
                AND (?2 < 0 OR expires_at IS NULL OR julianday(expires_at) > julianday('now'))
              ORDER BY created_at DESC LIMIT ?2",
@@ -1737,7 +1751,7 @@ impl Database {
         let mut stmt = conn.prepare(
             "SELECT id, user_id, owner_device_id, kind, name, size, mime_type,
                     blake3_hash, text_content, thumbnail_base64, transfer_mode,
-                    storage_backend_id, storage_path, cloud_ready, expires_at, created_at
+                    storage_backend_id, storage_path, cloud_ready, expires_at, created_at, target_device_ids
              FROM drawer_items WHERE expires_at IS NOT NULL AND expires_at <= ?1",
         )?;
         let rows = stmt.query_map(params![now.to_rfc3339()], Self::map_item_row)?;
@@ -1754,7 +1768,11 @@ impl Database {
         let cloud_ready: i32 = row.get(13)?;
         let expires: Option<String> = row.get(14)?;
         let created: String = row.get(15)?;
+        let targets: Option<String> = row.get(16)?;
         Ok(DrawerItemRow {
+            target_device_ids: targets
+                .and_then(|t| serde_json::from_str(&t).ok())
+                .unwrap_or_default(),
             id: row.get(0)?,
             user_id: row.get(1)?,
             owner_device_id: row.get(2)?,
@@ -1838,7 +1856,7 @@ impl Database {
         let mut stmt = conn.prepare(
             "SELECT d.id, d.user_id, d.owner_device_id, d.kind, d.name, d.size, d.mime_type,
                     d.blake3_hash, d.text_content, d.thumbnail_base64, d.transfer_mode,
-                    d.storage_backend_id, d.storage_path, d.cloud_ready, d.expires_at, d.created_at
+                    d.storage_backend_id, d.storage_path, d.cloud_ready, d.expires_at, d.created_at, d.target_device_ids
              FROM share_link_items si
              JOIN drawer_items d ON d.id = si.item_id
              WHERE si.share_code = ?1
@@ -1855,7 +1873,7 @@ impl Database {
             .query_row(
                 "SELECT id, user_id, owner_device_id, kind, name, size, mime_type,
                         blake3_hash, text_content, thumbnail_base64, transfer_mode,
-                        storage_backend_id, storage_path, cloud_ready, expires_at, created_at
+                        storage_backend_id, storage_path, cloud_ready, expires_at, created_at, target_device_ids
                  FROM drawer_items WHERE id = ?1",
                 params![fallback_item_id],
                 Self::map_item_row,
@@ -1875,7 +1893,7 @@ impl Database {
         conn.query_row(
             "SELECT id, user_id, owner_device_id, kind, name, size, mime_type,
                     blake3_hash, text_content, thumbnail_base64, transfer_mode,
-                    storage_backend_id, storage_path, cloud_ready, expires_at, created_at
+                    storage_backend_id, storage_path, cloud_ready, expires_at, created_at, target_device_ids
              FROM drawer_items WHERE id = ?1",
             params![item_id],
             Self::map_item_row,
@@ -2022,6 +2040,7 @@ pub fn hydrate_drawer_item(
         cloud_ready: row.cloud_ready,
         expires_at: row.expires_at,
         created_at: row.created_at,
+        target_device_ids: row.target_device_ids.clone(),
     }
 }
 

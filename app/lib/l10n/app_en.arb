@@ -679,5 +679,14 @@
   "pairEnterServerFirst": "Enter the server address first",
   "pairSignInFirst": "Sign in first, then scan the new device's QR code",
   "pairOtherServer": "This QR code belongs to a different server and can't be approved here",
-  "pairApproveFooter": "On the new device, choose “Sign in with QR code”, then scan its code with your camera or enter the pairing code here."
+  "pairApproveFooter": "On the new device, choose “Sign in with QR code”, then scan its code with your camera or enter the pairing code here.",
+  "allDevices": "All devices",
+  "change": "Change",
+  "sendToDevicesTitle": "Send to specific devices",
+  "sendToDevicesHint": "Files and text you add next appear only on the chosen devices (and on this one). It goes back to all devices when you reopen the app.",
+  "noOtherDevices": "There are no other devices on this account yet",
+  "sendToAllDevices": "Send to all devices again",
+  "sentToDevices": "Sent to {names}",
+  "sendingOnlyTo": "Sending only to {names}",
+  "sendToTooltip": "Send to: {names}"
 }
