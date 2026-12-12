@@ -3,6 +3,7 @@ mod lan;
 #[cfg(not(target_os = "ios"))]
 mod lan_discovery;
 pub use lan::{LAN_ALPN, LanFileOffer, LanOffer, LanPeer, LanSendOutcome, LanVisibility, lan_safe_file_name};
+pub mod e2ee;
 pub mod ffi;
 pub mod native_log;
 mod transfers;

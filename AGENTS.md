@@ -44,6 +44,8 @@
 4n. **免账号局域网传输（`p2p-core/src/lan.rs`、`lan_discovery.rs`，Flutter `state/lan_controller.dart`）必须对方确认**：用独立 ALPN `/dropdrawer/lan/1`，发送方先发清单，接收方在 120 秒内接收（写进下载目录，文件名经 `lan_safe_file_name`、不覆盖已有文件）或拒绝，不确认不传任何字节；未设为可见（`LanVisibility::Off`）或已有 8 个待确认请求时直接拒绝。mDNS（`_dropdrawer._udp.local.`，TXT 只有 `id`、`n`、`v`）一直浏览、只在可见时广播；「所有人（10 分钟）」到时由内核自动关闭，重启后不恢复。条目 ID 以 `lan-` 开头，抽屉的事件轮询把它们交给 `LanController`，不要当成抽屉条目。没有登录时节点仍可为局域网单独启动，登录后换成正式节点并重新应用设置。Android 浏览时持有 Wi-Fi `MulticastLock`；iOS 内核不编译 mdns-sd，由 Swift 的 Network.framework 发现，Info.plist 需要 `NSBonjourServices`（`_dropdrawer._udp`）和 `NSLocalNetworkUsageDescription`。新增 `dropdrawer_p2p_lan_*` 符号要同步 `p2p_ffi.dart`、两个头文件脚本和 CI 符号检查。
 4o. **系统把文件交给 DropDrawer 都走 `onOpenFiles`**：Windows 的「发送到」和右键菜单（`DropDrawer.iss` 写在 `HKCU\Software\Classes\*`、`Directory` 下，卸载时删除）以 `--add <路径>…` 启动；已有实例时 `main.cpp` 把路径（UTF-16，以 NUL 分隔）用 `WM_COPYDATA`（`kOpenFilesCopyData`）交给它，窗口还没建好时最多等 5 秒。macOS 由 `NSServices` 的「Add to DropDrawer」调用 `AppDelegate.addToDrawer`，Dart 第一次调用原生前收到的文件先排队。Dart 端（`launch_args.dart`、`DrawerWindowService` 的 `onOpenFiles`）一律交给 `handleIncomingSharePayload`，未登录时排队，登录后（桌面在 `_postLoginInit` 末尾）再加入抽屉。改动参数或消息格式时同步这几处。
 
+4p. **端到端加密格式由测试向量锁定**（`crates/p2p-core/src/e2ee.rs`，设计见 `docs/E2EE.md`）：`DDE1` 是 AES-256-GCM 分块流，nonce = 7 字节随机前缀 ‖ 块序号 ‖ 最后一块标记，每块以 17 字节头部为附加数据；只用 WebCrypto 支持的算法，分享页要能在浏览器里解密。`tests/e2ee_vectors.json` 由 `node:crypto` 独立生成，Rust 和 WebCrypto 测试都要逐字节对上，改格式只能升版本号、不能改向量。恢复码是 32 字节随机数加 3 字节校验，不用登录密码派生密钥。
+
 ### P2P & 传输安全不变量
 4. **C-ABI 符号变更需同步双端与文档**：修改 `crates/p2p-core/src/ffi.rs` 导出函数时，必须同步更新 `app/lib/services/p2p_ffi.dart`、重新编译本机动态库，并确认 CI 中的符号检查同步。
 5. **`TransferCancelToken` 必须支持多监听器**：`app/lib/services/api_client.dart` 中的 `TransferCancelToken.attach()` 维护回调列表（严禁改回单回调覆盖）。

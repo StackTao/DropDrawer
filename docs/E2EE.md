@@ -1,6 +1,6 @@
 # 云端端到端加密设计（路线图 #22）
 
-状态：设计稿，尚未实现。
+状态：第一阶段（加密内核 `crates/p2p-core/src/e2ee.rs`）已实现并有测试；FFI、服务端和客户端尚未接入。
 
 ## 1. 目标与范围
 
@@ -132,7 +132,7 @@ ALTER TABLE share_links ADD COLUMN encrypted INTEGER NOT NULL DEFAULT 0;
 
 ## 6. 分阶段
 
-1. **内核**：`e2ee.rs` + 单元测试 + 固定测试向量（`tests/e2ee_vectors.json`，浏览器端测试复用）。
+1. **内核**（已完成）：`e2ee.rs` + 单元测试 + 固定测试向量（`crates/p2p-core/tests/e2ee_vectors.json`，用 `node:crypto` 独立生成；`e2ee_vectors.test.mjs` 用 WebCrypto 解密同一组向量）。FFI 导出留到第二阶段和客户端一起做。
 2. **账号与条目**：数据表、接口、配对带密钥；Flutter/iOS 上传下载加密；文字和缩略图加密。
 3. **分享页**：`e2ee.mjs`、分享密钥、下载与内置预览；`public_share_preview.test.mjs` 加加密分享用例。
 4. **元数据与剪贴板**：文件名加密、剪贴板同步加密、轮换密钥。

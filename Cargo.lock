@@ -3435,18 +3435,22 @@ dependencies = [
 name = "p2p-core"
 version = "0.1.26"
 dependencies = [
+ "aes-gcm 0.10.3",
  "anyhow",
  "blake3",
  "bytes",
  "chrono",
  "dashmap",
  "futures-util",
+ "hkdf 0.12.4",
  "iroh",
  "jni 0.21.1",
  "mdns-sd",
  "protocol",
+ "rand_core 0.6.4",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -3455,6 +3459,8 @@ dependencies = [
  "tracing-subscriber",
  "uuid",
  "webrtc",
+ "x25519-dalek",
+ "zeroize",
 ]
 
 [[package]]
