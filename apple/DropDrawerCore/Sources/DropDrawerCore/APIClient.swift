@@ -788,12 +788,14 @@ public final class APIClient: @unchecked Sendable {
 
     // MARK: - Items
 
-    /// `deviceId` leaves out items sent only to other devices.
-    public func listItems(deviceId: String? = nil) async throws -> [DrawerItem] {
+    /// `deviceId` leaves out items sent only to other devices; `teamId`
+    /// lists that team's drawer instead of the account's own.
+    public func listItems(deviceId: String? = nil, teamId: String? = nil) async throws -> [DrawerItem] {
         var path = "/api/drawer/items"
         if let deviceId, let encoded = deviceId.addingPercentEncoding(withAllowedCharacters: .alphanumerics) {
             path += "?device_id=\(encoded)"
         }
+        path += Self.spaceQuery(teamId, first: !path.contains("?"))
         let req = try makeRequest(path)
         let data = try await perform(req)
         return try JSONDecoder().decode([DrawerItem].self, from: data)
@@ -812,7 +814,8 @@ public final class APIClient: @unchecked Sendable {
         storageBackendId: String? = nil,
         ttlHours: Int? = nil,
         retryKey: String? = nil,
-        targetDeviceIds: [String] = []
+        targetDeviceIds: [String] = [],
+        teamId: String? = nil
     ) async throws -> DrawerItem {
         var body: [String: Any] = [
             "device_id": deviceId,
@@ -828,7 +831,7 @@ public final class APIClient: @unchecked Sendable {
             "ttl_hours": ttlHours ?? NSNull(),
         ]
         if !targetDeviceIds.isEmpty { body["target_device_ids"] = targetDeviceIds }
-        var req = try makeRequest("/api/drawer/items", method: "POST", jsonBody: body)
+        var req = try makeRequest("/api/drawer/items\(Self.spaceQuery(teamId))", method: "POST", jsonBody: body)
         if let retryKey { req.setValue(retryKey, forHTTPHeaderField: "Idempotency-Key") }
         let data = try await perform(req)
         return try JSONDecoder().decode(DrawerItem.self, from: data)
@@ -839,9 +842,9 @@ public final class APIClient: @unchecked Sendable {
         _ = try await perform(req)
     }
 
-    public func batchDeleteItems(itemIds: [String] = [], clearAll: Bool = false) async throws -> BatchDeleteResult {
+    public func batchDeleteItems(itemIds: [String] = [], clearAll: Bool = false, teamId: String? = nil) async throws -> BatchDeleteResult {
         let req = try makeRequest(
-            "/api/drawer/items/batch-delete",
+            "/api/drawer/items/batch-delete\(Self.spaceQuery(teamId))",
             method: "POST",
             jsonBody: ["item_ids": itemIds, "clear_all": clearAll]
         )

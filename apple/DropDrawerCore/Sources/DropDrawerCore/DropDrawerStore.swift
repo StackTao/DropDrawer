@@ -98,6 +98,12 @@ public final class DropDrawerStore: ObservableObject {
     @Published public var deviceId: String?
     @Published public var devices: [DeviceInfo] = []
     @Published public var items: [DrawerItem] = []
+    /// The account's teams, and the team drawer on screen (nil: own drawer).
+    /// Like send targets, the choice lasts only for this run.
+    @Published public internal(set) var teams: [TeamInfo] = []
+    @Published public internal(set) var teamId: String?
+    /// An opened `dropdrawer://team` link waiting for the user to confirm.
+    @Published public var pendingTeamInvite: TeamInviteLink?
     @Published public var pendingDrops: [PendingDrop] = []
     @Published public var shareLinks: [ShareLinkInfo] = []
     @Published public var storageBackends: [StorageBackendSummary] = []

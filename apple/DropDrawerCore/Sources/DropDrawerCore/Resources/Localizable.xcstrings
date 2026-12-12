@@ -1,6 +1,9 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "请先登录，再打开团队邀请" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Sign in first, then open the team invite" } } } },
+    "邀请链接无效，或不属于当前服务器" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "This invite link is invalid or belongs to a different server" } } } },
+    "操作失败，请稍后再试" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "That didn't work. Please try again later" } } } },
     "%@ 想发给你 %lld 个文件" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "%@ wants to send you %lld file(s)" } } } },
     "%@ 已接收，正在传输" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "%@ accepted; sending" } } } },
     "%@ 没有接收" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "%@ didn't accept" } } } },

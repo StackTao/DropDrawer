@@ -157,7 +157,8 @@ extension DropDrawerStore {
                let parsed = try? JSONDecoder().decode([DeviceInfo].self, from: devsData) {
                 devices = parsed
             }
-            if let itemsObj = dict["items"],
+            // The snapshot carries the account's own drawer only.
+            if teamId == nil, let itemsObj = dict["items"],
                let itemsData = try? JSONSerialization.data(withJSONObject: itemsObj),
                let parsed = try? JSONDecoder().decode([DrawerItem].self, from: itemsData) {
                 let previousIDs = Set(items.map(\.id))
@@ -188,7 +189,8 @@ extension DropDrawerStore {
         case "item_added":
             guard let payload,
                   let pData = try? JSONSerialization.data(withJSONObject: payload),
-                  let item = try? JSONDecoder().decode(DrawerItem.self, from: pData)
+                  let item = try? JSONDecoder().decode(DrawerItem.self, from: pData),
+                  item.teamId == teamId
             else { return }
             items.removeAll { $0.id == item.id }
             items.insert(item, at: 0)
@@ -196,13 +198,16 @@ extension DropDrawerStore {
         case "item_updated":
             guard let payload,
                   let pData = try? JSONSerialization.data(withJSONObject: payload),
-                  let item = try? JSONDecoder().decode(DrawerItem.self, from: pData)
+                  let item = try? JSONDecoder().decode(DrawerItem.self, from: pData),
+                  item.teamId == teamId
             else { return }
             if let idx = items.firstIndex(where: { $0.id == item.id }) {
                 items[idx] = item
             } else {
                 items.insert(item, at: 0)
             }
+        case "teams_changed":
+            Task { await refreshTeams() }
         case "item_deleted":
             guard let dict = payload as? [String: Any],
                   let itemId = dict["item_id"] as? String

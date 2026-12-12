@@ -34,7 +34,9 @@ extension DropDrawerStore {
                 transferMode: "cloud_cached",
                 ttlHours: defaultTtlHours > 0 ? defaultTtlHours : nil,
                 retryKey: retryKey,
-                targetDeviceIds: activeSendTargets
+                targetDeviceIds: activeSendTargets,
+                // Queued share-extension entries always go to the account's own drawer.
+                teamId: retryKey == nil ? teamId : nil
             )
             guard self.api === api else { return false }
             items.removeAll { $0.id == created.id }
@@ -125,7 +127,8 @@ extension DropDrawerStore {
                 transferMode: canUploadToCloud ? transferMode : "p2p_only",
                 ttlHours: defaultTtlHours > 0 ? defaultTtlHours : nil,
                 retryKey: retryKey,
-                targetDeviceIds: activeSendTargets
+                targetDeviceIds: activeSendTargets,
+                teamId: retryKey == nil ? teamId : nil
             )
             guard self.api === api else { return false }
             // A prior run may have saved the managed copy before the queue entry was removed.

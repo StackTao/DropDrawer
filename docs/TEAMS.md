@@ -1,6 +1,6 @@
 # 团队抽屉设计（路线图 #23）
 
-状态：服务端第 1–3 阶段已实现（`crate::access`、`routes/teams.rs`、团队条目，测试在 `crates/server/tests/teams.rs`）；客户端和第 5 阶段（团队后端与限额）未做。第一版团队条目暂用放入者自己的存储和限额。外链品牌页（#25）和分档收费（#24）的「按团队计费」都建在它上面。
+状态：服务端第 1–3 阶段已实现（`crate::access`、`routes/teams.rs`、团队条目，测试在 `crates/server/tests/teams.rs`）；Flutter 客户端（`ui/teams_view.dart`、`ui/space_bar.dart`、`state/drawer_controller_teams.dart`）和 iOS 客户端（`DropDrawerStore+Teams.swift`、`Views/TeamsView.swift`，`dropdrawer://team` 链接先确认再加入）已实现；第 5 阶段（团队后端与限额）未做。第一版团队条目暂用放入者自己的存储和限额。外链品牌页（#25）和分档收费（#24）的「按团队计费」都建在它上面。
 
 ## 1. 目标
 

@@ -246,6 +246,9 @@ extension DropDrawerStore {
         deviceId = nil
         devices = []
         items = []
+        teams = []
+        teamId = nil
+        pendingTeamInvite = nil
         sendTargets = []
         toastClearTask?.cancel()
         toastMessage = nil

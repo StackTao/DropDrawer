@@ -55,15 +55,18 @@ extension DropDrawerStore {
 
     public func refreshAll() async {
         guard let api else { return }
-        async let fetchedItems = api.listItems(deviceId: deviceId)
+        let space = teamId
+        async let fetchedItems = api.listItems(deviceId: deviceId, teamId: space)
+        async let fetchedTeams = api.listTeams()
         async let fetchedDevices = api.listDevices()
         async let refreshedBackends: Void = refreshStorageBackends()
         async let fetchedShares = api.listShareLinks()
         async let refreshedConfig: Void = refreshClientConfig()
 
-        if let list = try? await fetchedItems, self.api === api {
+        if let list = try? await fetchedItems, self.api === api, space == teamId {
             items = list.filter { $0.isForDevice(deviceId) }
         }
+        if let list = try? await fetchedTeams, self.api === api { applyTeams(list) }
         if let devs = try? await fetchedDevices, self.api === api { devices = devs }
         await refreshedBackends
         if let links = try? await fetchedShares, self.api === api { shareLinks = links }

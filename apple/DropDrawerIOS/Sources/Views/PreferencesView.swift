@@ -89,6 +89,20 @@ struct PreferencesView: View {
                 }
 
                 NavigationLink {
+                    TeamsView(store: store)
+                } label: {
+                    LabeledContent {
+                        Text(store.currentTeam?.name ?? String(localized: "个人抽屉"))
+                    } label: {
+                        Label {
+                            Text(String(localized: "团队"))
+                        } icon: {
+                            SettingsIconBadge(systemImage: "person.2.fill", color: .indigo)
+                        }
+                    }
+                }
+
+                NavigationLink {
                     StorageSettingsView(store: store)
                 } label: {
                     LabeledContent {

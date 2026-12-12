@@ -8,6 +8,7 @@ enum AppRoute: Hashable {
     case shares([DrawerItem])
     case devices
     case nearby
+    case teams
 }
 
 struct HomeView: View {
@@ -217,6 +218,12 @@ struct HomeView: View {
                         }
                     }
 
+                    if !store.teams.isEmpty {
+                        ToolbarItem(placement: .principal) {
+                            SpaceMenu(store: store) { path.append(.teams) }
+                        }
+                    }
+
                     if !store.items.isEmpty {
                         ToolbarItem(placement: .topBarTrailing) {
                             Button(String(localized: "选择")) {
@@ -239,6 +246,11 @@ struct HomeView: View {
                                     path.append(.nearby)
                                 } label: {
                                     Label(String(localized: "附近"), systemImage: "dot.radiowaves.left.and.right")
+                                }
+                                Button {
+                                    path.append(.teams)
+                                } label: {
+                                    Label(String(localized: "团队"), systemImage: "person.2")
                                 }
                                 if !store.sendableDevices.isEmpty {
                                     Button {
@@ -278,11 +290,14 @@ struct HomeView: View {
                     DevicesView(store: store)
                 case .nearby:
                     NearbyView(store: store, lan: store.lan)
+                case .teams:
+                    TeamsView(store: store) { path = [] }
                 }
             }
             .sheet(isPresented: $pickingTargets) {
                 SendTargetPicker(store: store)
             }
+            .modifier(TeamInviteAlert(store: store))
             .sheet(isPresented: $showDocumentPicker) {
                 DocumentPicker { urls in
                     showDocumentPicker = false
@@ -587,6 +602,8 @@ struct SearchTabView: View {
                     DevicesView(store: store)
                 case .nearby:
                     NearbyView(store: store, lan: store.lan)
+                case .teams:
+                    TeamsView(store: store) { path = [] }
                 }
             }
             .confirmationDialog(
@@ -773,6 +790,9 @@ struct HomeItemRow: View {
             formatBytes(item.size),
             DateParsing.formatRelative(item.createdAt),
         ]
+        if let member = item.addedBy {
+            parts.append(String(localized: "\(member) 放入"))
+        }
         if let dev = item.cleanOwnerDeviceName {
             parts.append(String(localized: "来自 \(dev)"))
         }

@@ -239,9 +239,15 @@ public struct DrawerItem: Codable, Sendable, Equatable, Identifiable, Hashable {
     public let createdAt: Date
     /// Devices this item was sent to; empty means every device.
     public let targetDeviceIds: [String]
+    /// The team drawer holding it; nil for the account's own drawer.
+    public let teamId: String?
+    /// For team items, the member who put it there.
+    public let addedBy: String?
 
     enum CodingKeys: String, CodingKey {
         case id
+        case teamId = "team_id"
+        case addedBy = "added_by"
         case targetDeviceIds = "target_device_ids"
         case userId = "user_id"
         case ownerDeviceId = "owner_device_id"
@@ -287,9 +293,13 @@ public struct DrawerItem: Codable, Sendable, Equatable, Identifiable, Hashable {
         cloudReady: Bool = false,
         expiresAt: Date? = nil,
         createdAt: Date = Date(),
-        targetDeviceIds: [String] = []
+        targetDeviceIds: [String] = [],
+        teamId: String? = nil,
+        addedBy: String? = nil
     ) {
         self.targetDeviceIds = targetDeviceIds
+        self.teamId = teamId
+        self.addedBy = addedBy
         self.id = id
         self.userId = userId
         self.ownerDeviceId = ownerDeviceId
@@ -337,6 +347,8 @@ public struct DrawerItem: Codable, Sendable, Equatable, Identifiable, Hashable {
         expiresAt = DateParsing.parse(try c.decodeIfPresent(String.self, forKey: .expiresAt))
         createdAt = DateParsing.parse(try c.decodeIfPresent(String.self, forKey: .createdAt)) ?? Date()
         targetDeviceIds = try c.decodeIfPresent([String].self, forKey: .targetDeviceIds) ?? []
+        teamId = try c.decodeIfPresent(String.self, forKey: .teamId)
+        addedBy = try c.decodeIfPresent(String.self, forKey: .addedBy)
     }
 
     /// Whether `deviceId` should show it: every device when untargeted,

@@ -197,7 +197,7 @@ extension DropDrawerStore {
     public func batchDelete(itemIds: [String] = [], clearAll: Bool = false) async {
         guard let api else { return }
         do {
-            let res = try await api.batchDeleteItems(itemIds: itemIds, clearAll: clearAll)
+            let res = try await api.batchDeleteItems(itemIds: itemIds, clearAll: clearAll, teamId: teamId)
             guard self.api === api else { return }
             let removed = Set(res.deletedIds)
             items.removeAll { removed.contains($0.id) }
