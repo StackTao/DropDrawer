@@ -1356,7 +1356,10 @@ class DropDrawerController extends ChangeNotifier {
     _clipboardSync?.stop();
     _clipboardSync = null;
     if (!enabled) return;
-    final sync = ClipboardSync.system(send: (text) => _sendWs('clipboard_set', {'text': text}));
+    final sync = ClipboardSync.system(
+      readText: windowService.readClipboardText,
+      send: (text) => _sendWs('clipboard_set', {'text': text}),
+    );
     _clipboardSync = sync;
     if (!windowService.isMobile) sync.start();
   }

@@ -322,6 +322,8 @@ void DrawerWindow::HandleCall(const flutter::MethodCall<Value>& call,
     const bool ok = SetStartsAtLogin(Arg<bool>(args, "enabled"));
     NotifyState();
     return result->Success(Value(ok));
+  } else if (method == "readClipboardText") {
+    return result->Success(drawer_files::ReadSyncText(window_));
   } else if (method == "showNotification") {
     ShowBalloon(WideFromUtf8(Arg<std::string>(args, "title")),
                 WideFromUtf8(Arg<std::string>(args, "body")));

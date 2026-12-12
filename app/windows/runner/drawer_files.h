@@ -9,6 +9,7 @@
 namespace drawer_files {
 
 flutter::EncodableMap ReadClipboard(HWND window, const std::string& image_path);
+flutter::EncodableValue ReadSyncText(HWND window);
 bool CopyFiles(HWND window, const flutter::EncodableList& paths);
 bool RevealFile(const std::string& path);
 bool OpenDirectory(HWND window, const std::string& path);

@@ -797,6 +797,19 @@ class DrawerWindowService {
     return false;
   }
 
+  /// Clipboard text for sync, or null when unchanged, empty or marked secret
+  /// by a password manager. Null too where the runner can't tell.
+  Future<String?> readClipboardText() async {
+    if (!hasDesktopChannel) return null;
+    try {
+      return await _channel.invokeMethod<String>('readClipboardText');
+    } on PlatformException catch (_) {
+      return null;
+    } on MissingPluginException catch (_) {
+      return null;
+    }
+  }
+
   /// Shows a system notification (desktop only). Failures are ignored: the
   /// in-app banner already carries the same message.
   Future<void> showNotification(String title, String body) async {

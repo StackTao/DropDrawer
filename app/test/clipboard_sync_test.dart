@@ -55,4 +55,22 @@ void main() {
       expect(sent, isEmpty);
     },
   );
+
+  test(
+    'a first read with nothing to sync still counts as the starting point',
+    () async {
+      clipboard = null;
+      await sync.poll();
+      clipboard = 'first copy';
+      await sync.poll();
+      expect(sent, ['first copy']);
+    },
+  );
+
+  test('secret or unchanged reads (null) never send', () async {
+    await sync.poll();
+    clipboard = null;
+    await sync.poll();
+    expect(sent, isEmpty);
+  });
 }

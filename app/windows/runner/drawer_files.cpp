@@ -147,6 +147,39 @@ EncodableMap ReadClipboard(HWND window, const std::string& image_path) {
   return Kind("empty");
 }
 
+// Text for clipboard sync. Null when the clipboard did not change since the
+// last call, has no text, or the copying app asked monitors and clipboard
+// history to skip it (password managers do).
+EncodableValue ReadSyncText(HWND window) {
+  static DWORD last_sequence = 0;
+  const DWORD sequence = GetClipboardSequenceNumber();
+  if (sequence == last_sequence) return EncodableValue();
+  static const UINT exclude =
+      RegisterClipboardFormatW(L"ExcludeClipboardContentFromMonitorProcessing");
+  static const UINT history = RegisterClipboardFormatW(L"CanIncludeInClipboardHistory");
+  static const UINT cloud = RegisterClipboardFormatW(L"CanUploadToCloudClipboard");
+  Clipboard clipboard(window);
+  if (!clipboard.opened()) return EncodableValue();
+  last_sequence = sequence;
+  if (IsClipboardFormatAvailable(exclude)) return EncodableValue();
+  for (const UINT format : {history, cloud}) {
+    if (!IsClipboardFormatAvailable(format)) continue;
+    if (const auto data = GetClipboardData(format)) {
+      const auto* allowed = static_cast<const DWORD*>(GlobalLock(data));
+      const bool denied = allowed != nullptr && *allowed == 0;
+      GlobalUnlock(data);
+      if (denied) return EncodableValue();
+    }
+  }
+  const auto data = GetClipboardData(CF_UNICODETEXT);
+  if (!data) return EncodableValue();
+  const auto* buffer = static_cast<const wchar_t*>(GlobalLock(data));
+  if (!buffer) return EncodableValue();
+  const auto text = Utf8FromUtf16(buffer);
+  GlobalUnlock(data);
+  return EncodableValue(text);
+}
+
 bool CopyFiles(HWND window, const EncodableList& paths) {
   std::vector<std::wstring> files;
   size_t characters = 1;

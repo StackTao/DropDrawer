@@ -17,13 +17,16 @@ class ClipboardSync {
     this.interval = const Duration(milliseconds: 800),
   });
 
-  /// Reads and writes the system clipboard.
-  factory ClipboardSync.system({required void Function(String text) send}) =>
-      ClipboardSync(
-        read: () async => (await Clipboard.getData(Clipboard.kTextPlain))?.text,
-        write: (text) => Clipboard.setData(ClipboardData(text: text)),
-        send: send,
-      );
+  /// Writes the system clipboard; reads through [readText], which on desktop
+  /// is the runner's reader that skips password-manager content.
+  factory ClipboardSync.system({
+    required Future<String?> Function() readText,
+    required void Function(String text) send,
+  }) => ClipboardSync(
+    read: readText,
+    write: (text) => Clipboard.setData(ClipboardData(text: text)),
+    send: send,
+  );
 
   final Future<String?> Function() read;
   final Future<void> Function(String text) write;
@@ -54,12 +57,15 @@ class ClipboardSync {
     _busy = true;
     try {
       final text = await read();
-      if (text == null || text == _last) return;
-      _last = text;
       if (!_primed) {
+        // Whatever was there before syncing started stays put.
         _primed = true;
+        _last = text;
         return;
       }
+      // Null: unchanged, no text, or marked secret by a password manager.
+      if (text == null || text == _last) return;
+      _last = text;
       if (text.isEmpty || utf8.encode(text).length > maxBytes) return;
       send(text);
     } catch (_) {

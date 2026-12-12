@@ -194,6 +194,26 @@ std::vector<std::string> ClipboardUris(GtkClipboard* clipboard) {
   return uris;
 }
 
+// Text for clipboard sync, or null when there is none or a password manager
+// marked it secret (KeePassXC and KDE apps set x-kde-passwordManagerHint).
+FlValue* ReadSyncText() {
+  GtkClipboard* clipboard = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
+  GdkAtom* targets = nullptr;
+  gint count = 0;
+  if (!gtk_clipboard_wait_for_targets(clipboard, &targets, &count)) {
+    return fl_value_new_null();
+  }
+  bool secret = false;
+  for (gint i = 0; i < count; ++i) {
+    g_autofree gchar* name = gdk_atom_name(targets[i]);
+    if (g_strcmp0(name, "x-kde-passwordManagerHint") == 0) secret = true;
+  }
+  g_free(targets);
+  if (secret) return fl_value_new_null();
+  g_autofree gchar* text = gtk_clipboard_wait_for_text(clipboard);
+  return text == nullptr ? fl_value_new_null() : fl_value_new_string(text);
+}
+
 // Same result shape as the macOS / Windows runners:
 // {kind: files|image|text|unsupported_dir|empty, paths?: [...], text?: "..."}.
 FlValue* ReadClipboard(const gchar* image_path) {
@@ -360,6 +380,10 @@ FlMethodResponse* desktop_files_handle(const gchar* method, FlValue* args) {
     g_autoptr(FlValue) ok =
         fl_value_new_bool(CopyFilesToClipboard(ArgStringList(args, "paths")));
     return Success(ok);
+  }
+  if (g_strcmp0(method, "readClipboardText") == 0) {
+    g_autoptr(FlValue) text = ReadSyncText();
+    return Success(text);
   }
   if (g_strcmp0(method, "showNotification") == 0) {
     // Shown through the desktop's notification service via GApplication.
