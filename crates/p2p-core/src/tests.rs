@@ -458,3 +458,159 @@ fn transfers_preserve_terminal_events_under_queue_pressure() {
         "terminal event must not be evicted by live progress updates"
     );
 }
+
+fn patterned(len: usize, seed: u8) -> Vec<u8> {
+    (0..len).map(|i| ((i % 251) as u8).wrapping_add(seed)).collect()
+}
+
+fn grant(sender: &Arc<P2pNode>, item: &str, token: &str) {
+    sender.authorize_token(item.into(), token.into(), Utc::now() + chrono::Duration::minutes(1));
+}
+
+/// The partial a previous attempt left in the item's own directory.
+fn seed_partial(dest: &Path, item: &str, bytes: &[u8]) -> PathBuf {
+    let dir = partial_directory(dest, item).unwrap();
+    let part = dir.join(part_path_for(dest).file_name().unwrap());
+    std::fs::write(&part, bytes).unwrap();
+    part
+}
+
+#[tokio::test]
+async fn interrupted_download_resumes_from_its_partial_and_cleans_up() {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let dir = TempDir::new().unwrap();
+        let sender = lan_node(dir.path(), "sender").await;
+        let receiver = lan_node(dir.path(), "receiver").await;
+        let payload = patterned(700 * 1024, 3);
+        let src = dir.path().join("src.bin");
+        std::fs::write(&src, &payload).unwrap();
+        sender.register_file("item".into(), &src).await.unwrap();
+
+        let dest = dir.path().join("out").join("movie.bin");
+        let part = seed_partial(&dest, "item", &payload[..300 * 1024]);
+        grant(&sender, "item", "t");
+        let done = pull(&receiver, &sender, "item", "t", &dest).await.unwrap();
+        assert_eq!(done.bytes_transferred, payload.len() as u64);
+        assert_eq!(std::fs::read(&dest).unwrap(), payload);
+        // The partial and its directory go once the file is in place.
+        assert!(!part.exists());
+        assert!(!part.parent().unwrap().exists());
+        assert_eq!(std::fs::read_dir(dest.parent().unwrap()).unwrap().count(), 1);
+
+        sender.shutdown().await;
+        receiver.shutdown().await;
+    })
+    .await
+    .expect("resume must finish");
+}
+
+#[tokio::test]
+async fn corrupted_partial_fails_verification_and_the_retry_starts_over() {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let dir = TempDir::new().unwrap();
+        let sender = lan_node(dir.path(), "sender").await;
+        let receiver = lan_node(dir.path(), "receiver").await;
+        let payload = patterned(500 * 1024, 9);
+        let src = dir.path().join("src.bin");
+        std::fs::write(&src, &payload).unwrap();
+        sender.register_file("item".into(), &src).await.unwrap();
+
+        // A partial whose bytes do not match the source: resuming from it
+        // proves the partial was used, and the digest check must catch it.
+        let dest = dir.path().join("doc.bin");
+        let part = seed_partial(&dest, "item", &vec![0xEE; 200 * 1024]);
+        grant(&sender, "item", "first");
+        let err = pull(&receiver, &sender, "item", "first", &dest)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("integrity mismatch"), "{err}");
+        assert!(!dest.exists(), "a file that failed verification is never moved into place");
+        assert!(!part.exists(), "the bad partial is discarded");
+
+        grant(&sender, "item", "second");
+        pull(&receiver, &sender, "item", "second", &dest).await.unwrap();
+        assert_eq!(std::fs::read(&dest).unwrap(), payload);
+
+        sender.shutdown().await;
+        receiver.shutdown().await;
+    })
+    .await
+    .expect("retry must finish");
+}
+
+#[tokio::test]
+async fn adjacent_partial_resumes_only_when_the_source_confirms_its_prefix() {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let dir = TempDir::new().unwrap();
+        let sender = lan_node(dir.path(), "sender").await;
+        let receiver = lan_node(dir.path(), "receiver").await;
+        let payload = patterned(600 * 1024, 17);
+        let src = dir.path().join("src.bin");
+        std::fs::write(&src, &payload).unwrap();
+        sender.register_file("item".into(), &src).await.unwrap();
+
+        for (name, prefix) in [
+            ("good.bin", payload[..250 * 1024].to_vec()),
+            ("bad.bin", vec![0x11; 250 * 1024]),
+        ] {
+            let dest = dir.path().join(name);
+            let adjacent = part_path_for(&dest);
+            let owner = part_owner_path_for(&adjacent);
+            std::fs::write(&adjacent, &prefix).unwrap();
+            std::fs::write(&owner, "item").unwrap();
+
+            grant(&sender, "item", name);
+            pull(&receiver, &sender, "item", name, &dest).await.unwrap();
+            assert_eq!(std::fs::read(&dest).unwrap(), payload, "{name}");
+            // The adjacent name could be a user file: it is copied, never moved.
+            assert_eq!(std::fs::read(&adjacent).unwrap(), prefix, "{name}");
+            assert_eq!(std::fs::read_to_string(&owner).unwrap(), "item", "{name}");
+        }
+
+        sender.shutdown().await;
+        receiver.shutdown().await;
+    })
+    .await
+    .expect("adjacent resume must finish");
+}
+
+#[tokio::test]
+async fn sender_reports_success_only_after_the_delivery_receipt() {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let dir = TempDir::new().unwrap();
+        let sender = lan_node(dir.path(), "sender").await;
+        let receiver = lan_node(dir.path(), "receiver").await;
+        let payload = patterned(400 * 1024, 1);
+        let src = dir.path().join("src.bin");
+        std::fs::write(&src, &payload).unwrap();
+        sender.register_file("item".into(), &src).await.unwrap();
+        grant(&sender, "item", "t");
+
+        let dest = dir.path().join("got.bin");
+        pull(&receiver, &sender, "item", "t", &dest).await.unwrap();
+        assert_eq!(std::fs::read(&dest).unwrap(), payload);
+
+        let receiver_id = receiver.node_info().node_id;
+        let mut finished = None;
+        for _ in 0..100 {
+            finished = sender
+                .drain_events()
+                .into_iter()
+                .find(|e| e.item_id == "item" && e.finished);
+            if finished.is_some() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let event = finished.expect("the sender reports the finished transfer");
+        assert_eq!(event.error, None);
+        assert!(!event.cancelled);
+        assert_eq!(event.bytes_transferred, payload.len() as u64);
+        assert_eq!(event.sending_to.as_deref(), Some(receiver_id.as_str()));
+
+        sender.shutdown().await;
+        receiver.shutdown().await;
+    })
+    .await
+    .expect("receipt test must finish");
+}
