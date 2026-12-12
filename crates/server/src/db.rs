@@ -19,6 +19,7 @@ pub(crate) use preview::PreviewKey;
 mod push;
 mod reports;
 mod terms;
+mod pickup;
 mod transfer_stats;
 mod system;
 
@@ -465,6 +466,7 @@ impl Database {
         reports::migrate(&conn)?;
         terms::migrate(&conn)?;
         transfer_stats::migrate(&conn)?;
+        pickup::migrate(&conn)?;
         // The backend kind gets its own column so statistics never need to read
         // the (encrypted) configuration. Backfill it while configs are still plaintext.
         let _ = conn.execute("ALTER TABLE storage_backends ADD COLUMN kind TEXT", []);

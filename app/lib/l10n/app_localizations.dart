@@ -4245,6 +4245,42 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'发给：{names}'**
   String sendToTooltip(String names);
+
+  /// No description provided for @pickupCode.
+  ///
+  /// In zh, this message translates to:
+  /// **'取件码'**
+  String get pickupCode;
+
+  /// No description provided for @enterPickupCode.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入取件码'**
+  String get enterPickupCode;
+
+  /// No description provided for @pickupCodeNotFound.
+  ///
+  /// In zh, this message translates to:
+  /// **'取件码不存在、已过期或已被使用'**
+  String get pickupCodeNotFound;
+
+  /// No description provided for @pickupCodeCopied.
+  ///
+  /// In zh, this message translates to:
+  /// **'已复制取件码'**
+  String get pickupCodeCopied;
+
+  /// No description provided for @pickupFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'取件码操作失败: {e}'**
+  String pickupFailed(Object e);
+
+  /// No description provided for @pickupCodeHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'{minutes} 分钟内有效，只能用一次。对方在 DropDrawer 里选「输入取件码」，或打开 {url} 输入。'**
+  String pickupCodeHint(int minutes, String url);
 }
 
 class _AppLocalizationsDelegate

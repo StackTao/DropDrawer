@@ -2544,6 +2544,27 @@ class DropDrawerController extends ChangeNotifier {
     );
   }
 
+  Future<(String, int)> createPickupCode(String shareCode) async {
+    final api = _api;
+    if (api == null) throw StateError('signed out');
+    return api.createPickupCode(shareCode);
+  }
+
+  /// Opens the share behind a pickup code in the browser. Returns an error
+  /// message, or `null` when it opened.
+  Future<String?> openPickupCode(String code) async {
+    final api = _api;
+    if (api == null) return l10n.pickupCodeNotFound;
+    try {
+      final path = await api.redeemPickupCode(code.replaceAll(RegExp(r'\s'), ''));
+      if (path == null) return l10n.pickupCodeNotFound;
+      await windowService.openExternalUrl('${api.baseUrl}$path');
+      return null;
+    } catch (e) {
+      return e.toString().contains('HTTP 429') ? l10n.pairTooManyAttempts : l10n.pickupFailed(e);
+    }
+  }
+
   Future<void> revokeShareLink(String code) async {
     final api = _api;
     if (api == null) return;

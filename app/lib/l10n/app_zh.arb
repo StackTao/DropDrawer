@@ -1650,5 +1650,28 @@
         "type": "String"
       }
     }
+  },
+  "pickupCode": "取件码",
+  "enterPickupCode": "输入取件码",
+  "pickupCodeNotFound": "取件码不存在、已过期或已被使用",
+  "pickupCodeCopied": "已复制取件码",
+  "pickupFailed": "取件码操作失败: {e}",
+  "@pickupFailed": {
+    "placeholders": {
+      "e": {
+        "type": "Object"
+      }
+    }
+  },
+  "pickupCodeHint": "{minutes} 分钟内有效，只能用一次。对方在 DropDrawer 里选「输入取件码」，或打开 {url} 输入。",
+  "@pickupCodeHint": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      },
+      "url": {
+        "type": "String"
+      }
+    }
   }
 }

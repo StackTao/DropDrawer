@@ -16,6 +16,9 @@ struct ShareLinksView: View {
     @State private var justCreated: ShareLinkInfo?
     @State private var justCreatedPasscode: String?
     @State private var selectedLink: ShareLinkInfo?
+    @State private var pickup: PickupCode?
+    @State private var enteringPickup = false
+    @State private var typedPickup = ""
 
     private var isBundle: Bool { targetItems.count > 1 }
 
@@ -80,6 +83,45 @@ struct ShareLinksView: View {
         .listStyle(.insetGrouped)
         .navigationTitle(targetItems.isEmpty ? String(localized: "外链管理") : (isBundle ? String(localized: "创建合集外链") : String(localized: "创建外链")))
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    typedPickup = ""
+                    enteringPickup = true
+                } label: {
+                    Image(systemName: "number")
+                }
+                .accessibilityLabel(String(localized: "输入取件码"))
+            }
+        }
+        .alert(String(localized: "输入取件码"), isPresented: $enteringPickup) {
+            TextField(String(localized: "6 位取件码"), text: $typedPickup)
+                .keyboardType(.numberPad)
+            Button(String(localized: "打开")) {
+                let typed = typedPickup
+                Task {
+                    do {
+                        openURL(try await store.pickupURL(for: typed))
+                    } catch {
+                        store.showToast(error.localizedDescription)
+                    }
+                }
+            }
+            Button(String(localized: "取消"), role: .cancel) {}
+        }
+        .alert(
+            String(localized: "取件码"),
+            isPresented: Binding(get: { pickup != nil }, set: { if !$0 { pickup = nil } }),
+            presenting: pickup
+        ) { code in
+            Button(String(localized: "复制")) {
+                UIPasteboard.general.string = code.code
+                store.showToast(String(localized: "已复制取件码"))
+            }
+            Button(String(localized: "完成"), role: .cancel) {}
+        } message: { code in
+            Text(String(localized: "\(code.spacedCode)\n\n\(code.expiresIn / 60) 分钟内有效，只能用一次。对方在 DropDrawer 里选「输入取件码」，或打开 \(store.pickupPageURL) 输入。"))
+        }
         .refreshable {
             await store.refreshShareLinks()
         }
@@ -102,6 +144,17 @@ struct ShareLinksView: View {
                 if let url = URL(string: store.buildFullShareURL(link.sharePath)) {
                     Button(String(localized: "在浏览器中打开")) {
                         openURL(url)
+                    }
+                }
+                if !(link.isExpired || link.isExhausted) {
+                    Button(String(localized: "生成取件码")) {
+                        Task {
+                            do {
+                                pickup = try await store.createPickupCode(shareCode: link.code)
+                            } catch {
+                                store.showToast(error.localizedDescription)
+                            }
+                        }
                     }
                 }
                 Button(String(localized: "撤销外链"), role: .destructive) {

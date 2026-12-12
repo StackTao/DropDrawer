@@ -9,6 +9,7 @@ mod preview_origin;
 mod reports;
 mod telemetry;
 mod pairing;
+mod pickup;
 pub use preview_origin::preview_router;
 mod share_ticket;
 mod shares;
@@ -163,6 +164,9 @@ pub fn build_router_with_cors(state: Arc<AppState>, allowed_origins: Option<&[St
         // Share link management (authenticated)
         .route("/api/shares", get(list_share_links).post(create_batch_share_link))
         .route("/api/shares/{code}", delete(delete_share_link))
+        .route("/api/shares/{code}/pickup-code", post(pickup::create_code))
+        .route("/api/pickup", post(pickup::redeem))
+        .route("/p", get(pickup::page).post(pickup::submit_page))
         // Public share landing page & unauthenticated download API
         .route("/s/{code}", get(public_share_page))
         .route(

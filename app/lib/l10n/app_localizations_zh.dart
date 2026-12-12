@@ -2378,4 +2378,26 @@ class AppLocalizationsZh extends AppLocalizations {
   String sendToTooltip(String names) {
     return '发给：$names';
   }
+
+  @override
+  String get pickupCode => '取件码';
+
+  @override
+  String get enterPickupCode => '输入取件码';
+
+  @override
+  String get pickupCodeNotFound => '取件码不存在、已过期或已被使用';
+
+  @override
+  String get pickupCodeCopied => '已复制取件码';
+
+  @override
+  String pickupFailed(Object e) {
+    return '取件码操作失败: $e';
+  }
+
+  @override
+  String pickupCodeHint(int minutes, String url) {
+    return '$minutes 分钟内有效，只能用一次。对方在 DropDrawer 里选「输入取件码」，或打开 $url 输入。';
+  }
 }

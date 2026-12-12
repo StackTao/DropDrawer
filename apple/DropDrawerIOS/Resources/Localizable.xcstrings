@@ -1,6 +1,13 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "输入取件码" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Enter pickup code" } } } },
+    "6 位取件码" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "6-digit pickup code" } } } },
+    "打开" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Open" } } } },
+    "取件码" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Pickup code" } } } },
+    "已复制取件码" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Pickup code copied" } } } },
+    "生成取件码" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Create pickup code" } } } },
+    "%@\n\n%lld 分钟内有效，只能用一次。对方在 DropDrawer 里选「输入取件码」，或打开 %@ 输入。" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "%1$@\n\nWorks once, within %2$lld minutes. The other person chooses “Enter pickup code” in DropDrawer, or opens %3$@ and types it." } } } },
     "只发给：%@" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Sending only to %@" } } } },
     "更改" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Change" } } } },
     "恢复发给全部设备" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Send to all devices again" } } } },

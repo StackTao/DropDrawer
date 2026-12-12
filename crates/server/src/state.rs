@@ -121,6 +121,9 @@ pub struct AppState {
     pub failed_passcodes: AttemptLimiter,
     /// Abuse reports filed per client IP.
     pub share_reports: AttemptLimiter,
+    /// Wrong pickup codes per client IP, and across all clients.
+    pub pickup_misses: AttemptLimiter,
+    pub pickup_misses_total: AttemptLimiter,
     /// Pending QR-code sign-ins.
     pub pairing: crate::pairing::PairingStore,
     /// Pairing requests started per client IP.
@@ -367,6 +370,8 @@ impl AppState {
             share_reports: AttemptLimiter::new(5, Duration::from_secs(60 * 60)),
             telemetry_reports: AttemptLimiter::new(60, Duration::from_secs(60)),
             pairing: Default::default(),
+            pickup_misses: AttemptLimiter::new(10, Duration::from_secs(10 * 60)),
+            pickup_misses_total: AttemptLimiter::new(2000, Duration::from_secs(10 * 60)),
             pair_starts: AttemptLimiter::new(20, Duration::from_secs(10 * 60)),
             pair_codes: AttemptLimiter::new(10, Duration::from_secs(10 * 60)),
             transfer_metrics: Default::default(),

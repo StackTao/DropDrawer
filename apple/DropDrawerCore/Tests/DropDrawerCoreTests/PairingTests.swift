@@ -53,3 +53,15 @@ struct SendTargetTests {
         #expect(everywhere.isForDevice("pc"))
     }
 }
+
+@Suite("Pickup codes")
+struct PickupCodeTests {
+    @Test("Typed codes are reduced to six digits and shown in two groups")
+    func normalizes() throws {
+        #expect(PickupCode.normalized(" 042 917 ") == "042917")
+        #expect(PickupCode.normalized("04291") == nil)
+        #expect(PickupCode.normalized("０４２９１７") == nil)
+        let decoded = try JSONDecoder().decode(PickupCode.self, from: Data(#"{"pickup_code":"042917","expires_in":600}"#.utf8))
+        #expect(decoded.spacedCode == "042 917" && decoded.expiresIn == 600)
+    }
+}

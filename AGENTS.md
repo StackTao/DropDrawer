@@ -39,6 +39,7 @@
 4i. **软件内更新的渠道与灰度**：`DROPDRAWER_CHANNEL` 不是 `direct` 的商店版、Flatpak 安装都不检查更新。发布说明里的 `DropDrawer-Rollout: N%` 只限制自动检查（按安装 ID 和版本号分桶），手动检查始终能看到最新版；`sync_update_mirror.py` 把它写成镜像清单的 `rollout` 字段。
 4j. **扫码登录（`crate::pairing`、`routes/pairing.rs`）只在内存里**：新设备 `POST /api/auth/pair/start` 得到 `poll_key`（只存哈希）、`approve_key`（放进二维码 `dropdrawer://pair?server=…&id=…&s=…`）和 6 位码，两分钟有效；已登录设备凭链接或 6 位码 `inspect` 后 `approve`，新设备 `poll` 只能取一次会话。批准后不能再被别的账号接管。6 位码按账号和 IP 各限 10 次失败 / 10 分钟。客户端只批准与当前登录服务器一致的链接（`PairTarget.matches` / `receivePairLink`），扫码靠系统相机打开链接，不引入扫码库。
 4k. **发给指定设备只是投递范围，不是权限**：`drawer_items.target_device_ids`（JSON，空表示全部设备）。服务端只把条目推给目标设备和发送设备（`broadcast_item`、WebSocket 快照、`push.rs`、`list_drawer_items?device_id=`、下载计划的 `requester_device_id`）；登录令牌按账号签发、不区分设备，所以不要把它当成同账号设备之间的访问控制。目标只在本次运行里有效（Flutter `sendTargets`、Swift `sendTargets`），重开应用回到全部设备。
+4l. **取件码（`db/pickup.rs`、`routes/pickup.rs`）**：分享主人为一个分享生成 6 位码（表 `pickup_codes`，10 分钟，一个分享只有一个，随分享级联删除），兑换时在同一条 `DELETE … RETURNING` 里用掉。只有百万种组合，所以每次失败同时计入本 IP（10 次 / 10 分钟）和全站（2000 次 / 10 分钟）两个限流器，锁定期内正确的码也拒绝。`/p` 是不带脚本的表单页（CSP `script-src 'none'`），提交后 303 跳到 `/s/{code}`，后续权限仍由分享页和预览授权负责。
 
 ### P2P & 传输安全不变量
 4. **C-ABI 符号变更需同步双端与文档**：修改 `crates/p2p-core/src/ffi.rs` 导出函数时，必须同步更新 `app/lib/services/p2p_ffi.dart`、重新编译本机动态库，并确认 CI 中的符号检查同步。

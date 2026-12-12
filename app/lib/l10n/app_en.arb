@@ -688,5 +688,11 @@
   "sendToAllDevices": "Send to all devices again",
   "sentToDevices": "Sent to {names}",
   "sendingOnlyTo": "Sending only to {names}",
-  "sendToTooltip": "Send to: {names}"
+  "sendToTooltip": "Send to: {names}",
+  "pickupCode": "Pickup code",
+  "enterPickupCode": "Enter pickup code",
+  "pickupCodeNotFound": "That pickup code doesn't exist, has expired or was already used",
+  "pickupCodeCopied": "Pickup code copied",
+  "pickupFailed": "Pickup code failed: {e}",
+  "pickupCodeHint": "Works once, within {minutes} minutes. The other person chooses “Enter pickup code” in DropDrawer, or opens {url} and types it."
 }

@@ -2716,4 +2716,27 @@ class AppLocalizationsEn extends AppLocalizations {
   String sendToTooltip(String names) {
     return 'Send to: $names';
   }
+
+  @override
+  String get pickupCode => 'Pickup code';
+
+  @override
+  String get enterPickupCode => 'Enter pickup code';
+
+  @override
+  String get pickupCodeNotFound =>
+      'That pickup code doesn\'t exist, has expired or was already used';
+
+  @override
+  String get pickupCodeCopied => 'Pickup code copied';
+
+  @override
+  String pickupFailed(Object e) {
+    return 'Pickup code failed: $e';
+  }
+
+  @override
+  String pickupCodeHint(int minutes, String url) {
+    return 'Works once, within $minutes minutes. The other person chooses “Enter pickup code” in DropDrawer, or opens $url and types it.';
+  }
 }

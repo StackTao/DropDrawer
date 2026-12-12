@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../models/models.dart';
 import '../state/drawer_controller.dart';
 import 'phone_page.dart';
+import 'pickup_dialogs.dart';
 import 'theme.dart';
 import '../l10n/l10n.dart';
 
@@ -139,16 +140,21 @@ class _ShareViewState extends State<ShareView> {
       tooltip: l10n.refreshShareLinks,
       onPressed: _loadingList ? null : _refreshList,
     );
+    final enterPickup = PageAction(
+      icon: CupertinoIcons.number,
+      tooltip: l10n.enterPickupCode,
+      onPressed: () => showEnterPickupCodeDialog(context, c),
+    );
     if (UiDensity.isTouch(context)) {
       return PhonePage(
         title: phoneTitle,
-        actions: [refresh],
+        actions: [enterPickup, refresh],
         body: NativeTypeScale(child: _buildPhoneBody(c)),
       );
     }
     return AdaptivePage(
       title: phoneTitle,
-      actions: [refresh],
+      actions: [enterPickup, refresh],
       desktopHeader: Padding(
           padding: c.windowService.needsMacTrafficLightPadding
               ? const EdgeInsets.fromLTRB(78, 1, 10, 3)
@@ -173,6 +179,12 @@ class _ShareViewState extends State<ShareView> {
                   ),
                 ),
                 const Spacer(),
+                MacIconButton(
+                  icon: CupertinoIcons.number,
+                  tooltip: l10n.enterPickupCode,
+                  size: 13.5,
+                  onPressed: () => showEnterPickupCodeDialog(context, c),
+                ),
                 MacIconButton(
                   icon: CupertinoIcons.refresh,
                   tooltip: l10n.refreshShareLinks,
@@ -517,6 +529,13 @@ class _ShareViewState extends State<ShareView> {
             materialIcon: Icons.open_in_browser,
             onSelected: () => c.windowService.openExternalUrl(fullUrl),
           ),
+          if (!inactive)
+            PhoneMenuEntry(
+              label: l10n.pickupCode,
+              icon: CupertinoIcons.number,
+              materialIcon: Icons.pin_outlined,
+              onSelected: () => showPickupCodeDialog(context, c, link.code),
+            ),
           PhoneMenuEntry(
             label: l10n.revokeLink,
             icon: CupertinoIcons.trash,
@@ -940,6 +959,12 @@ class _ShareViewState extends State<ShareView> {
             tooltip: l10n.openInBrowserShort,
             size: 13.5,
             onPressed: () => c.windowService.openExternalUrl(fullUrl),
+          ),
+          MacIconButton(
+            icon: CupertinoIcons.number,
+            tooltip: l10n.pickupCode,
+            size: 13.5,
+            onPressed: () => showPickupCodeDialog(context, c, link.code),
           ),
           MacIconButton(
             icon: CupertinoIcons.trash,

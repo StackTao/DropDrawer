@@ -1,6 +1,7 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "取件码不存在、已过期或已被使用" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "That pickup code doesn't exist, has expired or was already used" } } } },
     "全部设备" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "All devices" } } } },
     "配对码不存在或已过期" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "That code doesn't exist or has expired" } } } },
     "尝试次数过多，请稍后再试" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Too many attempts. Try again later." } } } },

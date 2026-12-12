@@ -1091,6 +1091,31 @@ class ApiClient {
         .toList();
   }
 
+  /// A one-time 6-digit code for the share; returns (code, seconds valid).
+  Future<(String, int)> createPickupCode(String shareCode) async {
+    final resp = await http.post(
+      Uri.parse('$_cleanBase/api/shares/${Uri.encodeComponent(shareCode)}/pickup-code'),
+      headers: _headers(),
+    );
+    _check(resp);
+    final data = jsonDecode(resp.body) as Map<String, dynamic>;
+    return (data['pickup_code'] as String, (data['expires_in'] as num?)?.toInt() ?? 600);
+  }
+
+  /// The share path (`/s/…`) behind a pickup code; `null` when it is unknown,
+  /// expired or used. Throws on rate limiting and other errors.
+  Future<String?> redeemPickupCode(String code) async {
+    final resp = await http.post(
+      Uri.parse('$_cleanBase/api/pickup'),
+      headers: _headers(),
+      body: jsonEncode({'code': code}),
+    );
+    if (resp.statusCode == 404) return null;
+    _check(resp);
+    final path = (jsonDecode(resp.body) as Map<String, dynamic>)['share_path'] as String? ?? '';
+    return path.startsWith('/s/') ? path : null;
+  }
+
   Future<void> deleteShareLink(String code) async {
     final resp = await http.delete(
       Uri.parse('$_cleanBase/api/shares/$code'),
