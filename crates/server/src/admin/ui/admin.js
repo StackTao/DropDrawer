@@ -766,6 +766,21 @@
     if (booted && PAGE_LOADERS[S.page]) PAGE_LOADERS[S.page]();
   }
 
+  // QR code that points phones at this server (fetched once per console visit).
+  let fetchingServerLink = false;
+  async function loadServerLink() {
+    if (S.page !== "overview" || fetchingServerLink || S.serverLink !== undefined) return;
+    fetchingServerLink = true;
+    try {
+      S.serverLink = await api("/api/admin/server-link?origin=" + encodeURIComponent(location.origin));
+    } catch {
+      S.serverLink = null;
+    } finally {
+      fetchingServerLink = false;
+    }
+    if (S.page === "overview") renderPage({ keepScroll: true });
+  }
+
   let fetchingGithubDownloads = false;
   async function loadGithubDownloads() {
     if (S.page !== "overview" || fetchingGithubDownloads) return;
@@ -896,6 +911,19 @@
       isSuper() ? h("div", { class: "toolbar" },
         h("a", { class: "btn", href: "/api/admin/maintenance/backup", download: "" }, icon("download"), t("下载数据库备份")),
         h("span", { class: "meta", text: t("存储凭据已加密，恢复时需要原来的 secret_key 文件或 DROPDRAWER_SECRET_KEY；不含文件本体") })) : null);
+    const link = S.serverLink;
+    const serverCard = h("div", { class: "card" },
+      h("div", { class: "card-head" }, h("div", null, h("h2", { text: t("手机扫码连接") }),
+        h("p", { text: t("在手机 App 的登录页，用系统相机扫这个二维码，服务器地址会自动填好") }))),
+      link
+        ? h("div", { class: "qr-box" },
+          h("img", { src: link.qr, alt: t("服务器二维码") }),
+          h("div", { class: "page" },
+            h("div", { class: "secret-chip", text: link.server }),
+            btn(t("复制地址"), { size: "sm", iconName: "copy", onclick: () => copyText(link.server) })))
+        : h("div", { class: "meta", text: link === null ? t("无法生成二维码") : t("正在生成二维码") }));
+    if (link === undefined) loadServerLink();
+
     maintenance.lastChild && maintenance.lastChild.classList && maintenance.lastChild.classList.contains("toolbar") && (maintenance.lastChild.style.marginTop = "12px");
 
     return h("div", { class: "page" },
@@ -907,7 +935,7 @@
         kpi("download", t("GitHub 安装包下载量"), S.githubDownloads ? fmtNum(S.githubDownloads.total) : "—", null,
           S.githubDownloads ? t("所有公开版本 · 更新于 {time}", { time: fmtDate(S.githubDownloads.updated_at) })
             : S.githubDownloads === undefined ? t("正在读取 GitHub 统计") : t("暂时无法获取 GitHub 统计"))),
-      h("div", { class: "grid-3" }, policies, h("div", { class: "page" }, kinds, transferCard, maintenance)),
+      h("div", { class: "grid-3" }, policies, h("div", { class: "page" }, kinds, transferCard, serverCard, maintenance)),
       h("div", { class: "grid-3" }, recent, sysCard));
   }
 

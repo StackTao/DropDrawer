@@ -705,5 +705,22 @@
   "clipboardSyncPhoneHint": "While the app is open, text copied on your other devices lands on this clipboard. The server relays it and never stores it.",
   "systemNotifications": "System notifications",
   "systemNotificationsHint": "When DropDrawer isn't in front, show a system notification for new items, deliveries and share downloads.",
-  "clipboardFrom": "Got text copied on {device}"
+  "clipboardFrom": "Got text copied on {device}",
+  "next": "Next",
+  "skip": "Skip",
+  "getStarted": "Get started",
+  "useYourOwnServer": "Use your own server",
+  "onboardingDropTitle": "Put things in the drawer",
+  "onboardingDropBodyDesktop": "Drag a file or text to the edge of the screen and the drawer pops out to catch it. Your other signed-in devices can pick it up right away.",
+  "onboardingDropBodyPhone": "Tap Share in Photos, Files or your browser and choose DropDrawer. Your signed-in computer and other devices can pick it up right away.",
+  "onboardingDirectTitle": "Direct first, cloud as backup",
+  "onboardingDirectBody": "When both devices are online, files go straight from one to the other without passing through the server. If the other device is offline, they can wait in the cloud. To send to someone else, create a share link or pickup code.",
+  "onboardingShareTitle": "Get it on your computer too",
+  "onboardingShareBody": "When signing in on your computer, choose Sign in with QR code and scan it with this phone. No password needed.",
+  "onboardingHotkeyTitle": "Open the drawer any time",
+  "grantAccessibility": "Grant Accessibility access",
+  "onboardingHotkeyBodyMac": "Press {hotkey} to open the drawer. The global shortcut needs Accessibility access; you can also turn it on later in Preferences.",
+  "onboardingHotkeyBody": "Press {hotkey} to open the drawer. Closing the window keeps it in the system tray.",
+  "serverLinkWhileSignedIn": "You're already signed in. Sign out first, then scan again to switch servers.",
+  "serverLinkApplied": "Server set to {server}"
 }

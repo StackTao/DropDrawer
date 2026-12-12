@@ -49,7 +49,8 @@ final class DropDrawerMobileBridge {
       }
       return
     }
-    if url.scheme?.lowercased() == "dropdrawer", url.host?.lowercased() == "pair" {
+    // Sign-in QR codes (pair) and self-hosted server QR codes (server).
+    if url.scheme?.lowercased() == "dropdrawer", ["pair", "server"].contains(url.host?.lowercased() ?? "") {
       if let ch = channel {
         ch.invokeMethod("onPairLink", arguments: url.absoluteString)
       } else {

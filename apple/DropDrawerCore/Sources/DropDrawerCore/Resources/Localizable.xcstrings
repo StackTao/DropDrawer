@@ -1,6 +1,7 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "已经登录了。要换服务器，请先退出登录再扫码。" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "You're already signed in. Sign out first, then scan again to switch servers." } } } },
     "已收到 %@ 复制的文字" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Got text copied on %@" } } } },
     "「%@」的外链被下载了（第 %lld 次）" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Your share “%1$@” was downloaded (download %2$lld)" } } } },
     "你的外链被下载了（第 %lld 次）" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Your share was downloaded (download %lld)" } } } },

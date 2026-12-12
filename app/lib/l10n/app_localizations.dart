@@ -4347,6 +4347,108 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'已收到 {device} 复制的文字'**
   String clipboardFrom(String device);
+
+  /// No description provided for @next.
+  ///
+  /// In zh, this message translates to:
+  /// **'下一步'**
+  String get next;
+
+  /// No description provided for @skip.
+  ///
+  /// In zh, this message translates to:
+  /// **'跳过'**
+  String get skip;
+
+  /// No description provided for @getStarted.
+  ///
+  /// In zh, this message translates to:
+  /// **'开始使用'**
+  String get getStarted;
+
+  /// No description provided for @useYourOwnServer.
+  ///
+  /// In zh, this message translates to:
+  /// **'使用自己的服务器'**
+  String get useYourOwnServer;
+
+  /// No description provided for @onboardingDropTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'把东西放进抽屉'**
+  String get onboardingDropTitle;
+
+  /// No description provided for @onboardingDropBodyDesktop.
+  ///
+  /// In zh, this message translates to:
+  /// **'把文件或文字拖到屏幕边缘，抽屉会弹出来接住它。你登录的其他设备马上就能取到。'**
+  String get onboardingDropBodyDesktop;
+
+  /// No description provided for @onboardingDropBodyPhone.
+  ///
+  /// In zh, this message translates to:
+  /// **'在相册、文件或浏览器里点「分享」，选 DropDrawer。你登录的电脑和其他设备马上就能取到。'**
+  String get onboardingDropBodyPhone;
+
+  /// No description provided for @onboardingDirectTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'直连优先，云端兜底'**
+  String get onboardingDirectTitle;
+
+  /// No description provided for @onboardingDirectBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'设备都在线时点对点直传，文件不经过服务器；对方不在线时可以先暂存在云端。要发给别人，就生成外链或取件码。'**
+  String get onboardingDirectBody;
+
+  /// No description provided for @onboardingShareTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'在电脑上也装一个'**
+  String get onboardingShareTitle;
+
+  /// No description provided for @onboardingShareBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'电脑端登录时选「扫码登录」，用这台手机扫一下就能登录，不用再输密码。'**
+  String get onboardingShareBody;
+
+  /// No description provided for @onboardingHotkeyTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'随时呼出抽屉'**
+  String get onboardingHotkeyTitle;
+
+  /// No description provided for @grantAccessibility.
+  ///
+  /// In zh, this message translates to:
+  /// **'授予辅助功能权限'**
+  String get grantAccessibility;
+
+  /// No description provided for @onboardingHotkeyBodyMac.
+  ///
+  /// In zh, this message translates to:
+  /// **'按 {hotkey} 打开抽屉。全局快捷键需要「辅助功能」权限，你也可以稍后在偏好设置里开启。'**
+  String onboardingHotkeyBodyMac(String hotkey);
+
+  /// No description provided for @onboardingHotkeyBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'按 {hotkey} 打开抽屉。关掉窗口后它会留在系统托盘里。'**
+  String onboardingHotkeyBody(String hotkey);
+
+  /// No description provided for @serverLinkWhileSignedIn.
+  ///
+  /// In zh, this message translates to:
+  /// **'已经登录了。要换服务器，请先退出登录再扫码。'**
+  String get serverLinkWhileSignedIn;
+
+  /// No description provided for @serverLinkApplied.
+  ///
+  /// In zh, this message translates to:
+  /// **'已填入服务器 {server}'**
+  String serverLinkApplied(String server);
 }
 
 class _AppLocalizationsDelegate

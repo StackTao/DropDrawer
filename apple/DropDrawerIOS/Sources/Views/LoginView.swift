@@ -32,6 +32,8 @@ struct LoginView: View {
     @State private var pendingGoogleStart: GoogleSignInStart?
     @State private var showGoogleCode = false
     @State private var showPairing = false
+    /// The default service needs no address; it waits behind a button.
+    @State private var showServer = false
     @State private var authCoordinator = WebAuthCoordinator()
 
     private var showPasswordForm: Bool {
@@ -113,12 +115,14 @@ struct LoginView: View {
                 }
 
                 Section {
-                    LabeledContent(String(localized: "服务器")) {
-                        TextField(SessionStorage.defaultServerUrl, text: $serverUrl)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .keyboardType(.URL)
-                            .multilineTextAlignment(.trailing)
+                    if showServer {
+                        LabeledContent(String(localized: "服务器")) {
+                            TextField(SessionStorage.defaultServerUrl, text: $serverUrl)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .keyboardType(.URL)
+                                .multilineTextAlignment(.trailing)
+                        }
                     }
 
                     if URLComponents(string: serverUrl.trimmingCharacters(in: .whitespacesAndNewlines))?.scheme?.lowercased() == "http" {
@@ -177,6 +181,11 @@ struct LoginView: View {
                             SecureField(String(localized: "至少 6 位"), text: $password)
                                 .multilineTextAlignment(.trailing)
                         }
+                    }
+                } footer: {
+                    if !showServer {
+                        Button(String(localized: "使用自己的服务器")) { showServer = true }
+                            .font(.footnote)
                     }
                 }
 
@@ -308,6 +317,7 @@ struct LoginView: View {
             }
             .onAppear {
                 if serverUrl.isEmpty { serverUrl = store.serverUrl }
+                showServer = showServer || SessionStorage.isCustomServer(serverUrl)
                 scheduleFetchConfig(immediate: true)
             }
             .sheet(isPresented: $showPairing) {
@@ -327,6 +337,10 @@ struct LoginView: View {
                 Button(String(localized: "取消"), role: .cancel) { pendingGoogleStart = nil }
             } message: { start in
                 Text(String(localized: "请在浏览器中输入 \(start.confirmationCode ?? "")，授权这台设备。"))
+            }
+            .onChange(of: store.serverLinkRevision) { _ in
+                serverUrl = store.serverUrl
+                showServer = true
             }
             .onChange(of: serverUrl) { _ in
                 scheduleFetchConfig(immediate: false)

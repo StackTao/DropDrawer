@@ -70,6 +70,7 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/api/admin/logout", post(auth::logout))
         .route("/api/admin/session", get(auth::session))
         .route("/api/admin/overview", get(dashboard::overview))
+        .route("/api/admin/server-link", get(dashboard::server_link))
         .route("/api/admin/system", get(dashboard::system))
         .route("/api/admin/audit", get(dashboard::audit_log))
         .route("/api/admin/maintenance/cleanup", post(dashboard::cleanup_expired))

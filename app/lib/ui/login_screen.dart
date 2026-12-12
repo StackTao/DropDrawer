@@ -47,13 +47,18 @@ class _LoginScreenState extends State<LoginScreen> {
     super.initState();
     unawaited(widget.controller.windowService.setLoginVisible(true));
     _serverCtrl = TextEditingController(text: widget.controller.serverUrl);
+    // Most people use the default service; its address stays under Advanced.
+    _showServer = _isCustomServer(widget.controller.serverUrl);
     _serverCtrl.addListener(_onServerUrlChanged);
+    _serverLinkRevision = widget.controller.serverLinkRevision;
+    widget.controller.addListener(_onControllerChanged);
     unawaited(_loadServerAuthConfig());
   }
 
   @override
   void dispose() {
     unawaited(widget.controller.windowService.setLoginVisible(false));
+    widget.controller.removeListener(_onControllerChanged);
     _configDebounce?.cancel();
     _cooldownTimer?.cancel();
     _serverCtrl.removeListener(_onServerUrlChanged);
@@ -67,6 +72,27 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   bool _termsAccepted = false;
+  bool _showServer = false;
+  int _serverLinkRevision = 0;
+
+  /// A scanned server QR code fills in the address.
+  void _onControllerChanged() {
+    final c = widget.controller;
+    if (c.serverLinkRevision == _serverLinkRevision) return;
+    _serverLinkRevision = c.serverLinkRevision;
+    _serverCtrl.text = c.serverUrl;
+    setState(() => _showServer = true);
+  }
+
+  static bool _isCustomServer(String url) {
+    String trim(String u) => u.trim().replaceFirst(RegExp(r'/+$'), '');
+    return trim(url).isNotEmpty &&
+        trim(url) != trim(DropDrawerController.defaultServerUrl);
+  }
+
+  /// A group must not start with a divider once the server row is hidden.
+  static List<Widget> _trimLeadingDivider(List<Widget> rows) =>
+      rows.isNotEmpty && rows.first is GroupDivider ? rows.sublist(1) : rows;
 
   void _onServerUrlChanged() {
     setState(() {});
@@ -130,7 +156,9 @@ class _LoginScreenState extends State<LoginScreen> {
       await widget.controller.sendEmailVerificationCode(
         url: _serverCtrl.text,
         email: email,
-        purpose: _mode == _AuthMode.resetPassword ? 'reset_password' : 'register',
+        purpose: _mode == _AuthMode.resetPassword
+            ? 'reset_password'
+            : 'register',
       );
       if (mounted) {
         _startCooldown();
@@ -138,9 +166,7 @@ class _LoginScreenState extends State<LoginScreen> {
       }
     } catch (e) {
       if (mounted) {
-        setState(
-          () => _error = describeError(e),
-        );
+        setState(() => _error = describeError(e));
       }
     } finally {
       if (mounted) setState(() => _sendingCode = false);
@@ -164,7 +190,10 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _openTerms(TermsInfo terms) async {
-    if (!await widget.controller.windowService.openExternalUrl(terms.resolve(_serverCtrl.text)) && mounted) {
+    if (!await widget.controller.windowService.openExternalUrl(
+          terms.resolve(_serverCtrl.text),
+        ) &&
+        mounted) {
       setState(() => _error = l10n.enterAValidServerAddressFirst);
     }
   }
@@ -205,14 +234,14 @@ class _LoginScreenState extends State<LoginScreen> {
         isRegister: _mode == _AuthMode.register,
         email: _mode == _AuthMode.register ? _emailCtrl.text.trim() : null,
         emailCode: _mode == _AuthMode.register ? _codeCtrl.text.trim() : null,
-        inviteCode: _mode == _AuthMode.register ? _inviteCtrl.text.trim() : null,
+        inviteCode: _mode == _AuthMode.register
+            ? _inviteCtrl.text.trim()
+            : null,
         acceptedTermsVersion: acceptedTerms,
       );
     } catch (e) {
       if (mounted) {
-        setState(
-          () => _error = describeError(e),
-        );
+        setState(() => _error = describeError(e));
       }
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -234,8 +263,9 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> _signInWithGoogle() async {
     if (_loading) return;
-    final inviteCode =
-        _mode == _AuthMode.register ? _inviteCtrl.text.trim() : null;
+    final inviteCode = _mode == _AuthMode.register
+        ? _inviteCtrl.text.trim()
+        : null;
     if (_mode == _AuthMode.register &&
         (_serverConfig?.inviteCodeRequired ?? false) &&
         (inviteCode == null || inviteCode.isEmpty)) {
@@ -262,7 +292,8 @@ class _LoginScreenState extends State<LoginScreen> {
         canPoll: () {
           final window = widget.controller.windowService;
           return !(window.isAndroid || window.isIOS) ||
-              WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+              WidgetsBinding.instance.lifecycleState ==
+                  AppLifecycleState.resumed;
         },
         confirmDevice: (code) {
           _googleCode = code;
@@ -272,9 +303,7 @@ class _LoginScreenState extends State<LoginScreen> {
       );
     } catch (e) {
       if (mounted && !_cancelGoogle) {
-        setState(
-          () => _error = describeError(e),
-        );
+        setState(() => _error = describeError(e));
       }
     } finally {
       if (mounted) {
@@ -309,7 +338,8 @@ class _LoginScreenState extends State<LoginScreen> {
         _mode != _AuthMode.login || (cfg?.passwordLoginEnabled ?? true);
     final showRegisterToggle = cfg?.registrationAllowed ?? true;
     final requireEmail =
-        _mode == _AuthMode.register && (cfg?.emailVerificationRequired ?? false);
+        _mode == _AuthMode.register &&
+        (cfg?.emailVerificationRequired ?? false);
     final requireInvite =
         _mode == _AuthMode.register && (cfg?.inviteCodeRequired ?? false);
     final showResetEntry =
@@ -329,7 +359,10 @@ class _LoginScreenState extends State<LoginScreen> {
           color: isMobile ? MacPalette.background : MacPalette.surfaceTint,
           border: isMobile
               ? null
-              : Border.all(color: MacPalette.hairline, width: DrawerStyle.stroke(context)),
+              : Border.all(
+                  color: MacPalette.hairline,
+                  width: DrawerStyle.stroke(context),
+                ),
         ),
         child: SafeArea(
           top: isMobile,
@@ -361,8 +394,9 @@ class _LoginScreenState extends State<LoginScreen> {
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: isMobile ? 25 : 19,
-                        fontWeight:
-                            isMobile ? FontWeight.w700 : FontWeight.w600,
+                        fontWeight: isMobile
+                            ? FontWeight.w700
+                            : FontWeight.w600,
                         letterSpacing: -0.3,
                         color: MacPalette.textPrimary,
                       ),
@@ -382,12 +416,14 @@ class _LoginScreenState extends State<LoginScreen> {
                     // Grouped form
                     GroupPanel(
                       child: Column(
-                        children: [
-                          MacFormField(
-                            controller: _serverCtrl,
-                            label: l10n.server,
-                            placeholder: DropDrawerController.defaultServerUrl,
-                          ),
+                        children: _trimLeadingDivider([
+                          if (_showServer)
+                            MacFormField(
+                              controller: _serverCtrl,
+                              label: l10n.server,
+                              placeholder:
+                                  DropDrawerController.defaultServerUrl,
+                            ),
                           if (showPasswordForm &&
                               _mode != _AuthMode.resetPassword) ...[
                             const GroupDivider(),
@@ -420,14 +456,17 @@ class _LoginScreenState extends State<LoginScreen> {
                                 Padding(
                                   padding: const EdgeInsets.only(right: 8),
                                   child: TextButton(
-                                    onPressed: (_sendingCode ||
+                                    onPressed:
+                                        (_sendingCode ||
                                             _codeCooldown > 0 ||
                                             _loading)
                                         ? null
                                         : _sendCode,
                                     style: TextButton.styleFrom(
                                       padding: const EdgeInsets.symmetric(
-                                          horizontal: 8, vertical: 4),
+                                        horizontal: 8,
+                                        vertical: 4,
+                                      ),
                                       minimumSize: Size.zero,
                                       tapTargetSize:
                                           MaterialTapTargetSize.shrinkWrap,
@@ -436,8 +475,8 @@ class _LoginScreenState extends State<LoginScreen> {
                                       _sendingCode
                                           ? l10n.sending
                                           : (_codeCooldown > 0
-                                              ? '${_codeCooldown}s'
-                                              : l10n.sendCode),
+                                                ? '${_codeCooldown}s'
+                                                : l10n.sendCode),
                                       style: TextStyle(
                                         fontSize: hintSize,
                                         color: _codeCooldown > 0
@@ -470,11 +509,28 @@ class _LoginScreenState extends State<LoginScreen> {
                               onSubmitted: (_) => _submit(),
                             ),
                           ],
-                        ],
+                        ]),
                       ),
                     ),
+                    if (!_showServer)
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed: () => setState(() => _showServer = true),
+                          child: Text(
+                            l10n.useYourOwnServer,
+                            style: TextStyle(
+                              fontSize: hintSize,
+                              color: MacPalette.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ),
                     if (Uri.tryParse(_serverCtrl.text.trim())?.scheme == 'http')
-                      Text(l10n.httpLoginWarning, style: TextStyle(color: MacPalette.amber)),
+                      Text(
+                        l10n.httpLoginWarning,
+                        style: TextStyle(color: MacPalette.amber),
+                      ),
                     if (_info != null) ...[
                       const SizedBox(height: 10),
                       Text(
@@ -491,7 +547,9 @@ class _LoginScreenState extends State<LoginScreen> {
                       _TermsConsent(
                         accepted: _termsAccepted,
                         fontSize: hintSize,
-                        onChanged: _loading ? null : (v) => setState(() => _termsAccepted = v),
+                        onChanged: _loading
+                            ? null
+                            : (v) => setState(() => _termsAccepted = v),
                         onOpen: () => _openTerms(terms),
                       ),
                     ],
@@ -522,12 +580,11 @@ class _LoginScreenState extends State<LoginScreen> {
                             disabledBackgroundColor: MacPalette.fill(0.25),
                             elevation: 0,
                             shape: RoundedRectangleBorder(
-                              borderRadius:
-                                  BorderRadius.circular(isMobile ? 12 : 9),
+                              borderRadius: BorderRadius.circular(
+                                isMobile ? 12 : 9,
+                              ),
                             ),
-                            textStyle: Theme.of(context)
-                                .textTheme
-                                .labelLarge
+                            textStyle: Theme.of(context).textTheme.labelLarge
                                 ?.copyWith(
                                   fontSize: 13,
                                   fontWeight: FontWeight.w600,
@@ -634,12 +691,12 @@ class _LoginScreenState extends State<LoginScreen> {
                           onTap: _loading
                               ? null
                               : () => setState(() {
-                                    _mode = _mode == _AuthMode.login
-                                        ? _AuthMode.register
-                                        : _AuthMode.login;
-                                    _error = null;
-                                    _info = null;
-                                  }),
+                                  _mode = _mode == _AuthMode.login
+                                      ? _AuthMode.register
+                                      : _AuthMode.login;
+                                  _error = null;
+                                  _info = null;
+                                }),
                           child: MouseRegion(
                             cursor: SystemMouseCursors.click,
                             child: Padding(
@@ -687,7 +744,10 @@ class _TermsConsent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final style = TextStyle(fontSize: fontSize, color: MacPalette.textSecondary);
+    final style = TextStyle(
+      fontSize: fontSize,
+      color: MacPalette.textSecondary,
+    );
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
@@ -707,7 +767,10 @@ class _TermsConsent extends StatelessWidget {
                 onTap: onOpen,
                 child: Text(
                   l10n.termsOfService,
-                  style: style.copyWith(color: MacPalette.accent, decoration: TextDecoration.underline),
+                  style: style.copyWith(
+                    color: MacPalette.accent,
+                    decoration: TextDecoration.underline,
+                  ),
                 ),
               ),
             ],

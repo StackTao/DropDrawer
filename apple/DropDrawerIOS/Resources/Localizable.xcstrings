@@ -1,6 +1,7 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "使用自己的服务器" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Use your own server" } } } },
     "剪贴板同步" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Clipboard sync" } } } },
     "打开应用时，其他设备上复制的文字会写进这里的剪贴板。服务器只转发，不保存。" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "While the app is open, text copied on your other devices lands on this clipboard. The server relays it and never stores it." } } } },
     "输入取件码" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Enter pickup code" } } } },

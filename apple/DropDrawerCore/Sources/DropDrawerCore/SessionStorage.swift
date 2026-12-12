@@ -149,6 +149,16 @@ public final class SessionStorage: @unchecked Sendable {
 
     public static let defaultServerUrl = "https://drop.stacktao.cn"
 
+    /// True for any address other than the default service (trailing slashes ignored).
+    public static func isCustomServer(_ url: String) -> Bool {
+        func trim(_ s: String) -> String {
+            var t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+            while t.hasSuffix("/") { t.removeLast() }
+            return t
+        }
+        return !trim(url).isEmpty && trim(url) != trim(defaultServerUrl)
+    }
+
     public var serverUrl: String {
         get { defaults.string(forKey: Keys.serverUrl) ?? Self.defaultServerUrl }
         set { defaults.set(newValue, forKey: Keys.serverUrl) }

@@ -169,6 +169,18 @@ extension DropDrawerStore {
     }
 
     /// A `dropdrawer://pair` link opened from the camera.
+    /// `dropdrawer://server?url=…` from a self-hosted server's admin dashboard
+    /// fills in the sign-in server; a signed-in account is never switched.
+    public func receiveServerLink(_ url: URL) {
+        guard let server = PairTarget.server(fromServerLink: url) else { return }
+        if isLoggedIn {
+            showToast(String(localized: "已经登录了。要换服务器，请先退出登录再扫码。", bundle: Bundle.module))
+        } else {
+            serverUrl = server
+            serverLinkRevision += 1
+        }
+    }
+
     public func receivePairLink(_ url: URL) {
         guard let target = PairTarget(link: url) else { return }
         if !isLoggedIn {
@@ -189,5 +201,23 @@ extension DropDrawerStore {
         guard let api else { throw PairingError.notFound }
         try await api.approvePairing(target)
         showToast(String(localized: "已允许新设备登录", bundle: Bundle.module))
+    }
+}
+
+extension PairTarget {
+    /// The http(s) origin in a `dropdrawer://server?url=…` link, or nil.
+    public static func server(fromServerLink url: URL) -> String? {
+        guard url.scheme?.lowercased() == "dropdrawer", url.host?.lowercased() == "server",
+              let value = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                  .queryItems?.first(where: { $0.name == "url" })?.value,
+              let server = URLComponents(string: value),
+              let scheme = server.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              let host = server.host, !host.isEmpty
+        else { return nil }
+        var origin = URLComponents()
+        origin.scheme = scheme
+        origin.host = host
+        origin.port = server.port
+        return origin.string
     }
 }

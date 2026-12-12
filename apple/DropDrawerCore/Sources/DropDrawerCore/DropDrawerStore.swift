@@ -24,6 +24,8 @@ public final class DropDrawerStore: ObservableObject {
     // MARK: - Published state
 
     @Published public var serverUrl: String
+    /// Bumped when a scanned server QR code changes `serverUrl`.
+    @Published public internal(set) var serverLinkRevision = 0
     @Published private var deviceRelayUrl: String?
     public var customP2pRelayUrl: String? {
         if let account = clientConfig?.accountP2pRelayUrl { return Self.validatedP2pRelayUrl(account) }

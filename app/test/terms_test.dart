@@ -87,6 +87,8 @@ void main() {
     );
     addTearDown(ctrl.dispose);
     await tester.pumpWidget(MaterialApp(home: LoginScreen(controller: ctrl)));
+    await tester.tap(find.text(l10n.useYourOwnServer));
+    await tester.pump();
     await tester.enterText(find.byType(TextField).first, 'https://drawer.example');
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pumpAndSettle();
@@ -116,6 +118,8 @@ void main() {
     final ctrl = _Controller(_Window(), const AuthPublicConfig());
     addTearDown(ctrl.dispose);
     await tester.pumpWidget(MaterialApp(home: LoginScreen(controller: ctrl)));
+    await tester.tap(find.text(l10n.useYourOwnServer));
+    await tester.pump();
     await tester.enterText(find.byType(TextField).first, 'https://drawer.example');
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pumpAndSettle();

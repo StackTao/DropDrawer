@@ -249,7 +249,8 @@ class MainActivity : FlutterActivity() {
         if (intent == null) return
         val action = intent.action ?: return
         val data = intent.data
-        if (action == Intent.ACTION_VIEW && data?.scheme == "dropdrawer" && data.host == "pair") {
+        // Sign-in QR codes (pair) and self-hosted server QR codes (server).
+        if (action == Intent.ACTION_VIEW && data?.scheme == "dropdrawer" && (data.host == "pair" || data.host == "server")) {
             val link = data.toString()
             val channel = mobileChannel
             if (pushLive && channel != null) {

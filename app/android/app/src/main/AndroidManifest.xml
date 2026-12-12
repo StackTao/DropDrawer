@@ -45,12 +45,14 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="*/*" />
             </intent-filter>
-            <!-- Sign-in QR codes scanned with the camera: dropdrawer://pair?... -->
+            <!-- QR codes scanned with the camera: dropdrawer://pair?... (sign-in)
+                 and dropdrawer://server?url=... (self-hosted server address) -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="dropdrawer" android:host="pair" />
+                <data android:scheme="dropdrawer" android:host="server" />
             </intent-filter>
         </activity>
 

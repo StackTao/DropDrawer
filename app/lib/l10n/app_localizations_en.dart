@@ -2783,4 +2783,66 @@ class AppLocalizationsEn extends AppLocalizations {
   String clipboardFrom(String device) {
     return 'Got text copied on $device';
   }
+
+  @override
+  String get next => 'Next';
+
+  @override
+  String get skip => 'Skip';
+
+  @override
+  String get getStarted => 'Get started';
+
+  @override
+  String get useYourOwnServer => 'Use your own server';
+
+  @override
+  String get onboardingDropTitle => 'Put things in the drawer';
+
+  @override
+  String get onboardingDropBodyDesktop =>
+      'Drag a file or text to the edge of the screen and the drawer pops out to catch it. Your other signed-in devices can pick it up right away.';
+
+  @override
+  String get onboardingDropBodyPhone =>
+      'Tap Share in Photos, Files or your browser and choose DropDrawer. Your signed-in computer and other devices can pick it up right away.';
+
+  @override
+  String get onboardingDirectTitle => 'Direct first, cloud as backup';
+
+  @override
+  String get onboardingDirectBody =>
+      'When both devices are online, files go straight from one to the other without passing through the server. If the other device is offline, they can wait in the cloud. To send to someone else, create a share link or pickup code.';
+
+  @override
+  String get onboardingShareTitle => 'Get it on your computer too';
+
+  @override
+  String get onboardingShareBody =>
+      'When signing in on your computer, choose Sign in with QR code and scan it with this phone. No password needed.';
+
+  @override
+  String get onboardingHotkeyTitle => 'Open the drawer any time';
+
+  @override
+  String get grantAccessibility => 'Grant Accessibility access';
+
+  @override
+  String onboardingHotkeyBodyMac(String hotkey) {
+    return 'Press $hotkey to open the drawer. The global shortcut needs Accessibility access; you can also turn it on later in Preferences.';
+  }
+
+  @override
+  String onboardingHotkeyBody(String hotkey) {
+    return 'Press $hotkey to open the drawer. Closing the window keeps it in the system tray.';
+  }
+
+  @override
+  String get serverLinkWhileSignedIn =>
+      'You\'re already signed in. Sign out first, then scan again to switch servers.';
+
+  @override
+  String serverLinkApplied(String server) {
+    return 'Server set to $server';
+  }
 }

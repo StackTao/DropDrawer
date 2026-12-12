@@ -14,6 +14,7 @@ import 'services/app_log.dart';
 import 'services/session_token_store.dart';
 import 'ui/drawer_screen.dart';
 import 'ui/login_screen.dart';
+import 'ui/onboarding/onboarding_screen.dart';
 import 'ui/theme.dart';
 
 bool get _isMobile => Platform.isIOS || Platform.isAndroid;
@@ -164,6 +165,9 @@ class _DropDrawerAppState extends State<DropDrawerApp>
       home: AnimatedBuilder(
         animation: _controller,
         builder: (context, _) {
+          if (_controller.showOnboarding) {
+            return OnboardingScreen(controller: _controller);
+          }
           if (!_controller.isLoggedIn) {
             return LoginScreen(controller: _controller);
           }

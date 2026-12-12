@@ -101,3 +101,31 @@ struct ClipboardSyncTests {
         store.setClipboardSync(false)
     }
 }
+
+@Suite("Default server")
+struct DefaultServerTests {
+    @Test func customServerDetection() {
+        #expect(!SessionStorage.isCustomServer(SessionStorage.defaultServerUrl))
+        #expect(!SessionStorage.isCustomServer(SessionStorage.defaultServerUrl + "/"))
+        #expect(!SessionStorage.isCustomServer("  "))
+        #expect(SessionStorage.isCustomServer("https://drawer.example"))
+    }
+}
+
+@Suite("Server links")
+struct ServerLinkTests {
+    @Test func parse() {
+        #expect(PairTarget.server(fromServerLink: URL(string: "dropdrawer://server?url=https%3A%2F%2Fdrawer.example%3A8443%2Fx")!)
+            == "https://drawer.example:8443")
+        #expect(PairTarget.server(fromServerLink: URL(string: "dropdrawer://server?url=javascript%3Aalert(1)")!) == nil)
+        #expect(PairTarget.server(fromServerLink: URL(string: "dropdrawer://pair?server=https://x")!) == nil)
+    }
+
+    @Test @MainActor func signedOutStoreTakesTheServer() {
+        let suite = "test.\(UUID().uuidString)"
+        let store = DropDrawerStore(storage: SessionStorage(suiteName: suite, keychainService: suite))
+        store.receiveServerLink(URL(string: "dropdrawer://server?url=https%3A%2F%2Fdrawer.example")!)
+        #expect(store.serverUrl == "https://drawer.example")
+        #expect(store.serverLinkRevision == 1)
+    }
+}

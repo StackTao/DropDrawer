@@ -140,6 +140,8 @@ struct DropDrawerIOSApp: App {
             await store.addFiles([url])
         } else if url.scheme?.lowercased() == "dropdrawer", url.host?.lowercased() == "pair" {
             store.receivePairLink(url)
+        } else if url.scheme?.lowercased() == "dropdrawer", url.host?.lowercased() == "server" {
+            store.receiveServerLink(url)
         } else if url.scheme?.lowercased() == "dropdrawer" {
             await store.consumeSharedAppGroupQueue()
             await consumePasteboardShareHandoff()

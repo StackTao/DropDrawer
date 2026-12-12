@@ -2442,4 +2442,64 @@ class AppLocalizationsZh extends AppLocalizations {
   String clipboardFrom(String device) {
     return '已收到 $device 复制的文字';
   }
+
+  @override
+  String get next => '下一步';
+
+  @override
+  String get skip => '跳过';
+
+  @override
+  String get getStarted => '开始使用';
+
+  @override
+  String get useYourOwnServer => '使用自己的服务器';
+
+  @override
+  String get onboardingDropTitle => '把东西放进抽屉';
+
+  @override
+  String get onboardingDropBodyDesktop =>
+      '把文件或文字拖到屏幕边缘，抽屉会弹出来接住它。你登录的其他设备马上就能取到。';
+
+  @override
+  String get onboardingDropBodyPhone =>
+      '在相册、文件或浏览器里点「分享」，选 DropDrawer。你登录的电脑和其他设备马上就能取到。';
+
+  @override
+  String get onboardingDirectTitle => '直连优先，云端兜底';
+
+  @override
+  String get onboardingDirectBody =>
+      '设备都在线时点对点直传，文件不经过服务器；对方不在线时可以先暂存在云端。要发给别人，就生成外链或取件码。';
+
+  @override
+  String get onboardingShareTitle => '在电脑上也装一个';
+
+  @override
+  String get onboardingShareBody => '电脑端登录时选「扫码登录」，用这台手机扫一下就能登录，不用再输密码。';
+
+  @override
+  String get onboardingHotkeyTitle => '随时呼出抽屉';
+
+  @override
+  String get grantAccessibility => '授予辅助功能权限';
+
+  @override
+  String onboardingHotkeyBodyMac(String hotkey) {
+    return '按 $hotkey 打开抽屉。全局快捷键需要「辅助功能」权限，你也可以稍后在偏好设置里开启。';
+  }
+
+  @override
+  String onboardingHotkeyBody(String hotkey) {
+    return '按 $hotkey 打开抽屉。关掉窗口后它会留在系统托盘里。';
+  }
+
+  @override
+  String get serverLinkWhileSignedIn => '已经登录了。要换服务器，请先退出登录再扫码。';
+
+  @override
+  String serverLinkApplied(String server) {
+    return '已填入服务器 $server';
+  }
 }

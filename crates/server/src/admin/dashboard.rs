@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use axum::{
     extract::{Query, State},
+    http::StatusCode,
     Json,
 };
 use serde::{Deserialize, Serialize};
@@ -41,6 +42,41 @@ pub(super) async fn overview(
         backend_kinds: state.db.backend_kind_counts().map_err(internal_err)?,
         recent_audit: state.db.list_audit(8).map_err(internal_err)?,
     }))
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct ServerLinkQuery {
+    #[serde(default)]
+    origin: String,
+}
+
+#[derive(Debug, Serialize)]
+pub(super) struct ServerLink {
+    server: String,
+    link: String,
+    qr: String,
+}
+
+/// A QR code self-hosting admins show to phones: scanning it opens the app
+/// with this server filled in. Uses the configured public address when there
+/// is one, otherwise the origin the console was opened from.
+pub(super) async fn server_link(
+    _admin: AdminSession,
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<ServerLinkQuery>,
+) -> ApiResult<Json<ServerLink>> {
+    let configured = state.runtime_settings().preview.public_origin;
+    let server = if configured.is_empty() {
+        crate::preview_providers::normalize_public_origin(&query.origin)
+            .ok()
+            .filter(|origin| !origin.is_empty())
+            .ok_or_else(|| (StatusCode::BAD_REQUEST, t!("服务器地址无效", "Invalid server address").to_string()))?
+    } else {
+        configured
+    };
+    let link = format!("dropdrawer://server?url={}", urlencoding::encode(&server));
+    let qr = super::totp::qr_svg_data_uri(&link).ok_or_else(|| internal_err("QR code"))?;
+    Ok(Json(ServerLink { server, link, qr }))
 }
 
 #[derive(Debug, serde::Deserialize)]

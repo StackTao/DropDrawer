@@ -250,7 +250,36 @@ class DropDrawerController extends ChangeNotifier {
   /// A scanned sign-in request waiting for this device to approve it.
   PairTarget? pendingPairing;
 
+  /// The server address in a `dropdrawer://server?url=…` link, as shown by
+  /// the admin dashboard of a self-hosted server; null for anything else.
+  static String? serverFromLink(String link) {
+    final uri = Uri.tryParse(link);
+    if (uri == null || uri.scheme != 'dropdrawer' || uri.host != 'server') return null;
+    final server = Uri.tryParse(uri.queryParameters['url'] ?? '');
+    if (server == null || !{'http', 'https'}.contains(server.scheme) || server.host.isEmpty) return null;
+    return server.origin;
+  }
+
+  /// Bumped when a scanned server link changes [serverUrl], so the sign-in
+  /// form can show the new address.
+  int serverLinkRevision = 0;
+
+  void receiveServerLink(String url) {
+    if (token != null) {
+      statusBanner = l10n.serverLinkWhileSignedIn;
+    } else {
+      serverUrl = url;
+      serverLinkRevision++;
+      statusBanner = l10n.serverLinkApplied(url);
+    }
+    notifyListeners();
+  }
+
   void receivePairLink(String link) {
+    if (serverFromLink(link) case final url?) {
+      receiveServerLink(url);
+      return;
+    }
     final target = PairTarget.parseLink(link);
     if (target == null) return;
     if (token == null) {
@@ -561,6 +590,7 @@ class DropDrawerController extends ChangeNotifier {
       statusBanner = l10n.sessionStoreLocked;
     }
 
+    showOnboarding = !isLoggedIn && prefs.getBool(_onboardingKey) != true;
     systemNotifications = prefs.getBool('system_notifications') ?? true;
     _applyClipboardSync(prefs.getBool('clipboard_sync') ?? false);
     if (!windowService.isMobile && prefs.getBool('desktop_delivery') == true) {
@@ -1318,6 +1348,21 @@ class DropDrawerController extends ChangeNotifier {
   void announce(String message) {
     statusBanner = message;
     _notifyInBackground('DropDrawer', message);
+  }
+
+  /// First-run introduction, shown once before the first sign-in.
+  bool showOnboarding = false;
+  static const _onboardingKey = 'onboarding_done';
+
+  Future<void> loadOnboarding() async {
+    final prefs = await SharedPreferences.getInstance();
+    showOnboarding = !isLoggedIn && prefs.getBool(_onboardingKey) != true;
+  }
+
+  Future<void> finishOnboarding() async {
+    showOnboarding = false;
+    notifyListeners();
+    await (await SharedPreferences.getInstance()).setBool(_onboardingKey, true);
   }
 
   /// Desktop system notifications, shown only while DropDrawer is not in front.
