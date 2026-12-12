@@ -679,6 +679,7 @@ async fn drive_reconnect_is_owner_scoped_and_cancel_keeps_the_binding() {
     assert_eq!(send_raw(&app, "POST", url, Some(&bob.token), Some(body.clone())).await.0, StatusCode::NOT_FOUND);
     assert_eq!(send_raw(&app, "POST", url, Some(&alice.token), Some(body.clone())).await.0, StatusCode::CONFLICT);
     state.db.create_drawer_item(&DrawerItemRow {
+        team_id: None,
         id: "item".into(), user_id: alice.user.id.clone(), owner_device_id: "desktop".into(),
         kind: DrawerItemKind::File, name: "file".into(), size: 1, mime_type: None,
         blake3_hash: None, text_content: None, thumbnail_base64: None,

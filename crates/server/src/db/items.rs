@@ -10,8 +10,8 @@ impl Database {
                  id, user_id, owner_device_id, kind, name, size, mime_type,
                  blake3_hash, text_content, thumbnail_base64, transfer_mode,
                  storage_backend_id, storage_path, cloud_ready, expires_at, created_at,
-                 target_device_ids
-             ) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17
+                 target_device_ids, team_id
+             ) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18
                WHERE ?12 IS NULL OR EXISTS (SELECT 1 FROM storage_backends WHERE id = ?12 AND user_id = ?2)",
             params![
                 item.id,
@@ -33,6 +33,7 @@ impl Database {
                 (!item.target_device_ids.is_empty())
                     .then(|| serde_json::to_string(&item.target_device_ids))
                     .transpose()?,
+                item.team_id,
             ],
         )?;
         Ok(inserted > 0)
@@ -241,7 +242,7 @@ impl Database {
         conn.query_row(
             "SELECT id, user_id, owner_device_id, kind, name, size, mime_type,
                     blake3_hash, text_content, thumbnail_base64, transfer_mode,
-                    storage_backend_id, storage_path, cloud_ready, expires_at, created_at, target_device_ids
+                    storage_backend_id, storage_path, cloud_ready, expires_at, created_at, target_device_ids, team_id
              FROM drawer_items WHERE id = ?1 AND user_id = ?2",
             params![item_id, user_id],
             Self::map_item_row,
@@ -250,28 +251,48 @@ impl Database {
         .map_err(Into::into)
     }
 
-    /// The newest 200 items, as the drawer list shows them.
+    /// The newest 200 items of a personal drawer, as the drawer list shows them.
     pub fn list_drawer_items(&self, user_id: &str) -> anyhow::Result<Vec<DrawerItemRow>> {
-        self.query_drawer_items(user_id, 200)
+        self.query_drawer_items(ItemScope::Personal(user_id), 200)
     }
 
-    /// Every item of a user. Bulk deletion must use this so items beyond the
+    /// Every item of a personal drawer. Bulk deletion must use this so items beyond the
     /// list page never lose their records while their storage objects remain.
     pub fn list_all_drawer_items(&self, user_id: &str) -> anyhow::Result<Vec<DrawerItemRow>> {
-        self.query_drawer_items(user_id, -1)
+        self.query_drawer_items(ItemScope::Personal(user_id), -1)
     }
 
-    pub(super) fn query_drawer_items(&self, user_id: &str, limit: i64) -> anyhow::Result<Vec<DrawerItemRow>> {
+    /// Every item `user_id` put anywhere, team drawers included: their
+    /// storage goes when the account does.
+    pub fn list_all_items_put_by(&self, user_id: &str) -> anyhow::Result<Vec<DrawerItemRow>> {
+        self.query_drawer_items(ItemScope::PutBy(user_id), -1)
+    }
+
+    /// The newest 200 items of a team drawer.
+    pub fn list_team_items(&self, team_id: &str) -> anyhow::Result<Vec<DrawerItemRow>> {
+        self.query_drawer_items(ItemScope::Team(team_id), 200)
+    }
+
+    pub fn list_all_team_items(&self, team_id: &str) -> anyhow::Result<Vec<DrawerItemRow>> {
+        self.query_drawer_items(ItemScope::Team(team_id), -1)
+    }
+
+    pub(super) fn query_drawer_items(&self, scope: ItemScope<'_>, limit: i64) -> anyhow::Result<Vec<DrawerItemRow>> {
+        let (filter, key) = match scope {
+            ItemScope::Personal(user_id) => ("user_id = ?1 AND team_id IS NULL", user_id),
+            ItemScope::PutBy(user_id) => ("user_id = ?1", user_id),
+            ItemScope::Team(team_id) => ("team_id = ?1", team_id),
+        };
         let conn = self.lock_conn();
-        let mut stmt = conn.prepare(
+        let mut stmt = conn.prepare(&format!(
             "SELECT id, user_id, owner_device_id, kind, name, size, mime_type,
                     blake3_hash, text_content, thumbnail_base64, transfer_mode,
-                    storage_backend_id, storage_path, cloud_ready, expires_at, created_at, target_device_ids
-             FROM drawer_items WHERE user_id = ?1
+                    storage_backend_id, storage_path, cloud_ready, expires_at, created_at, target_device_ids, team_id
+             FROM drawer_items WHERE {filter}
                AND (?2 < 0 OR expires_at IS NULL OR julianday(expires_at) > julianday('now'))
-             ORDER BY created_at DESC LIMIT ?2",
-        )?;
-        let rows = stmt.query_map(params![user_id, limit], Self::map_item_row)?;
+             ORDER BY created_at DESC LIMIT ?2"
+        ))?;
+        let rows = stmt.query_map(params![key, limit], Self::map_item_row)?;
         let mut out = Vec::new();
         for r in rows {
             out.push(r?);
@@ -293,7 +314,7 @@ impl Database {
         let mut stmt = conn.prepare(
             "SELECT id, user_id, owner_device_id, kind, name, size, mime_type,
                     blake3_hash, text_content, thumbnail_base64, transfer_mode,
-                    storage_backend_id, storage_path, cloud_ready, expires_at, created_at, target_device_ids
+                    storage_backend_id, storage_path, cloud_ready, expires_at, created_at, target_device_ids, team_id
              FROM drawer_items WHERE expires_at IS NOT NULL AND expires_at <= ?1",
         )?;
         let rows = stmt.query_map(params![now.to_rfc3339()], Self::map_item_row)?;
@@ -312,6 +333,7 @@ impl Database {
         let created: String = row.get(15)?;
         let targets: Option<String> = row.get(16)?;
         Ok(DrawerItemRow {
+            team_id: row.get(17)?,
             target_device_ids: targets
                 .and_then(|t| serde_json::from_str(&t).ok())
                 .unwrap_or_default(),
@@ -341,4 +363,12 @@ impl Database {
     }
 
     // ---- Share Links ----
+}
+
+/// Which items a listing covers.
+#[derive(Clone, Copy)]
+pub(super) enum ItemScope<'a> {
+    Personal(&'a str),
+    PutBy(&'a str),
+    Team(&'a str),
 }

@@ -14,6 +14,7 @@ pub use preview_origin::preview_router;
 mod share_ticket;
 mod shares;
 mod storage_backends;
+mod teams;
 mod ws;
 
 use self::google_drive_oauth::{google_oauth_callback, start_google_oauth};
@@ -193,6 +194,17 @@ pub fn build_router_with_cors(state: Arc<AppState>, allowed_origins: Option<&[St
         .route("/wopi/files/{file_id}/contents", get(preview_external::wopi_get_file))
         .route("/api/s/{code}/peer", post(browser_share::offer))
         .route("/api/s/{code}/peer/{session}/claim", post(browser_share::claim))
+        // Team drawers
+        .route("/api/teams", get(teams::list_teams).post(teams::create_team))
+        .route("/api/teams/join", post(teams::join_team))
+        .route("/api/teams/{id}", axum::routing::patch(teams::rename_team).delete(teams::delete_team))
+        .route("/api/teams/{id}/invites", post(teams::create_invite))
+        .route("/api/teams/{id}/members", get(teams::list_members))
+        .route(
+            "/api/teams/{id}/members/{user}",
+            axum::routing::patch(teams::set_member_role).delete(teams::remove_member),
+        )
+        .route("/api/teams/{id}/audit", get(teams::list_audit))
         // Real-time WebSocket
         .route("/ws", get(ws_upgrade))
         .layer(cors)

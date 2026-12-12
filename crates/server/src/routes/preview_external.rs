@@ -446,6 +446,7 @@ mod tests {
     #[test]
     fn onlyoffice_configs_are_view_only_and_signed() {
         let item = DrawerItemRow {
+            team_id: None,
             id: "item-1".into(),
             user_id: "u".into(),
             owner_device_id: "d".into(),

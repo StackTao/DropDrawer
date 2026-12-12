@@ -1,5 +1,6 @@
 #[macro_use]
 pub mod i18n;
+pub mod access;
 pub mod admin;
 pub mod auth;
 pub mod db;

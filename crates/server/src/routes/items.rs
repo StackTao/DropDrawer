@@ -86,6 +86,7 @@ pub(super) async fn create_drawer_item(
 
     let is_text = req.kind == protocol::DrawerItemKind::Text;
     let row = DrawerItemRow {
+        team_id: None,
         id: id.clone(),
         user_id: auth.user_id.clone(),
         owner_device_id: req.device_id,

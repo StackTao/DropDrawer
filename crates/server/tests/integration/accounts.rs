@@ -444,6 +444,7 @@ async fn account_deletion_keeps_files_on_a_blocked_storage_endpoint() {
     state
         .db
         .create_drawer_item(&DrawerItemRow {
+            team_id: None,
             id: "stuck".into(),
             user_id: user_id.clone(),
             owner_device_id: "device".into(),

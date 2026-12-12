@@ -129,6 +129,7 @@ fn stuck_cloud_file(state: &AppState, user_id: &str) -> std::path::PathBuf {
     state
         .db
         .create_drawer_item(&DrawerItemRow {
+            team_id: None,
             id: "stuck".into(),
             user_id: user_id.to_owned(),
             owner_device_id: "device".into(),

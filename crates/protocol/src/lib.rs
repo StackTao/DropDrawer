@@ -414,6 +414,10 @@ pub struct DrawerItem {
     /// Devices this item was sent to; empty means every device.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub target_device_ids: Vec<String>,
+    /// The team drawer holding it; absent for the account's own drawer.
+    /// `user_id` is then the member who put it there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team_id: Option<String>,
 }
 
 impl DrawerItem {
@@ -556,6 +560,9 @@ pub enum WsEvent {
     ItemDeleted {
         item_id: String,
     },
+    /// This account joined, left or was removed from a team, or a team it is
+    /// in changed; clients refetch `GET /api/teams`.
+    TeamsChanged,
     /// Sent by server to source device to pre-authorize an incoming P2P pull token.
     AuthorizeP2pToken {
         item_id: String,

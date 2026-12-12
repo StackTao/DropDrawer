@@ -170,6 +170,7 @@ async fn test_auth_device_local_storage_and_ttl_cleanup() {
     state
         .db
         .create_drawer_item(&DrawerItemRow {
+            team_id: None,
             id: "expired-item-1".to_string(),
             user_id: reg.user.id.clone(),
             owner_device_id: device.id.clone(),
@@ -216,6 +217,7 @@ async fn test_clear_drawer_removes_owned_files_and_retries_failed_deletions() {
         state
             .db
             .create_drawer_item(&DrawerItemRow {
+                team_id: None,
                 id: id.to_owned(),
                 user_id: user_id.to_owned(),
                 owner_device_id: "device".into(),

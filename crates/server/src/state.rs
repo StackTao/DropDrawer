@@ -136,6 +136,8 @@ pub struct AppState {
     pub pair_starts: AttemptLimiter,
     /// Wrong 6-digit pairing codes per account and per IP.
     pub pair_codes: AttemptLimiter,
+    /// Wrong team invite codes per account and per IP.
+    pub team_joins: AttemptLimiter,
     /// Transfer report requests per user.
     pub telemetry_reports: AttemptLimiter,
     /// Transfer counters for `/metrics`.
@@ -383,6 +385,7 @@ impl AppState {
             pickup_misses_total: AttemptLimiter::new(2000, Duration::from_secs(10 * 60)),
             pair_starts: AttemptLimiter::new(20, Duration::from_secs(10 * 60)),
             pair_codes: AttemptLimiter::new(10, Duration::from_secs(10 * 60)),
+            team_joins: AttemptLimiter::new(10, Duration::from_secs(10 * 60)),
             transfer_metrics: Default::default(),
             metrics_token: std::sync::OnceLock::new(),
             failed_admin_logins: AttemptLimiter::new(8, Duration::from_secs(15 * 60)),
@@ -661,6 +664,17 @@ impl AppState {
         Ok(true)
     }
 
+    /// Deletes a team: its items first, through the normal path so their
+    /// stored objects are removed, then the team with its members and log.
+    pub(crate) async fn delete_team(&self, team_id: &str) -> anyhow::Result<()> {
+        for item in self.db.list_all_team_items(team_id)? {
+            self.delete_drawer_item_with_storage_policy(&item.user_id, &item.id, true)
+                .await?;
+        }
+        self.db.delete_team(team_id)?;
+        Ok(())
+    }
+
     /// Clears the per-IP login counters of an account (keys are `"{ip}|{name}"`).
     pub(crate) fn reset_login_failures(&self, username: &str, email: Option<&str>) {
         self.failed_account_logins.reset(&username.trim().to_lowercase());
@@ -670,11 +684,25 @@ impl AppState {
         }
     }
 
-    /// Deletes every drawer item of a user, storage files included. Returns how
-    /// many could not be removed; those keep their records so cleanup can retry.
+    /// Deletes every drawer item of a user, storage files included: the teams
+    /// they own with all their items, and what they put in other teams. Returns
+    /// how many could not be removed; those keep their records so cleanup can retry.
     pub(crate) async fn delete_all_drawer_items(&self, user_id: &str) -> anyhow::Result<usize> {
         let mut failed = 0;
-        for item in self.db.list_all_drawer_items(user_id)? {
+        for team in self.db.list_teams_for_user(user_id)? {
+            if team.role != crate::db::TeamRole::Owner {
+                continue;
+            }
+            let members = self.db.team_member_ids(&team.id)?;
+            match self.delete_team(&team.id).await {
+                Ok(()) => members.iter().for_each(|m| self.broadcast_user(m, WsEvent::TeamsChanged)),
+                Err(err) => {
+                    tracing::warn!(team_id = %team.id, "could not delete team: {err:#}");
+                    failed += 1;
+                }
+            }
+        }
+        for item in self.db.list_all_items_put_by(user_id)? {
             if let Err(err) = self
                 .delete_drawer_item_with_storage_policy(user_id, &item.id, true)
                 .await

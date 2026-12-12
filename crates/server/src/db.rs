@@ -27,8 +27,10 @@ mod devices;
 mod backends;
 mod items;
 mod shares;
+mod teams;
 
 pub use push::PushTokenRecord;
+pub use teams::{JoinOutcome, TeamAuditRow, TeamMemberRow, TeamRole, TeamRow, MAX_TEAMS_PER_USER, MAX_TEAM_MEMBERS};
 pub use reports::{BlockedContentRow, ReportFiled, ShareReportRow};
 pub use transfer_stats::TransferSummaryRow;
 
@@ -144,6 +146,9 @@ pub struct DrawerItemRow {
     pub created_at: DateTime<Utc>,
     /// Devices it was sent to; empty means every device of the account.
     pub target_device_ids: Vec<String>,
+    /// The team whose drawer holds it; `None` is `user_id`'s personal drawer.
+    /// `user_id` is then whoever put it there.
+    pub team_id: Option<String>,
 }
 
 impl DrawerItemRow {
@@ -472,6 +477,7 @@ impl Database {
         terms::migrate(&conn)?;
         transfer_stats::migrate(&conn)?;
         pickup::migrate(&conn)?;
+        teams::migrate(&conn)?;
         // The backend kind gets its own column so statistics never need to read
         // the (encrypted) configuration. Backfill it while configs are still plaintext.
         let _ = conn.execute("ALTER TABLE storage_backends ADD COLUMN kind TEXT", []);
@@ -664,6 +670,7 @@ pub fn hydrate_drawer_item(
         expires_at: row.expires_at,
         created_at: row.created_at,
         target_device_ids: row.target_device_ids.clone(),
+        team_id: row.team_id.clone(),
     }
 }
 
