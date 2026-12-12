@@ -1,4 +1,8 @@
 mod browser_share;
+mod lan;
+#[cfg(not(target_os = "ios"))]
+mod lan_discovery;
+pub use lan::{LAN_ALPN, LanFileOffer, LanOffer, LanPeer, LanSendOutcome, LanVisibility, lan_safe_file_name};
 pub mod ffi;
 pub mod native_log;
 mod transfers;
@@ -251,6 +255,7 @@ pub struct P2pNode {
     relay_probe: Arc<relay_probe::RelayProbe>,
     browser_share_permits: Arc<Semaphore>,
     browser_share_shutdown: tokio_util::sync::CancellationToken,
+    lan: Arc<lan::LanState>,
 }
 
 impl P2pNode {
@@ -283,14 +288,14 @@ impl P2pNode {
         let endpoint = if config.disable_relay {
             Endpoint::builder(iroh::endpoint::presets::Minimal)
                 .secret_key(secret_key)
-                .alpns(vec![DROPDRAWER_ALPN.to_vec()])
+                .alpns(vec![DROPDRAWER_ALPN.to_vec(), LAN_ALPN.to_vec()])
                 .relay_mode(RelayMode::Disabled)
                 .bind()
                 .await?
         } else {
             Endpoint::builder(iroh::endpoint::presets::N0)
                 .secret_key(secret_key)
-                .alpns(vec![DROPDRAWER_ALPN.to_vec()])
+                .alpns(vec![DROPDRAWER_ALPN.to_vec(), LAN_ALPN.to_vec()])
                 .relay_mode(relay_mode)
                 .bind()
                 .await?
@@ -323,6 +328,8 @@ impl P2pNode {
         });
         let incoming_transfers = transfers.clone();
 
+        let lan = Arc::new(lan::LanState::default());
+        let lan_clone = lan.clone();
         let ep_clone = endpoint.clone();
         let source_clone = source.clone();
         let relay_probe = Arc::new(relay_probe::RelayProbe::new(endpoint.clone()));
@@ -338,10 +345,16 @@ impl P2pNode {
                 };
                 let source = source_clone.clone();
                 let transfers = incoming_transfers.clone();
+                let lan = lan_clone.clone();
                 tokio::spawn(async move {
                     let _slot = slot;
                     let _active = transfers.relay_activity.read().await;
                     match incoming.await {
+                        Ok(conn) if conn.alpn() == LAN_ALPN => {
+                            if let Err(err) = lan::handle_offer(conn, lan).await {
+                                tracing::warn!("LAN offer error: {err}");
+                            }
+                        }
                         Ok(conn) => {
                             if let Err(err) =
                                 handle_incoming_connection(conn, source, transfers.clone()).await
@@ -366,6 +379,7 @@ impl P2pNode {
             relay_probe,
             browser_share_permits: Arc::new(Semaphore::new(3)),
             browser_share_shutdown: tokio_util::sync::CancellationToken::new(),
+            lan,
         }))
     }
 

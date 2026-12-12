@@ -29,6 +29,11 @@ iroh = "1"
 webrtc = "0.14"
 tokio-util.workspace = true
 
+# LAN discovery. iOS browses with Network.framework instead: raw multicast
+# there needs a restricted entitlement.
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+mdns-sd = "0.22"
+
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"
 

@@ -1,5 +1,6 @@
 #[cfg(target_os = "android")]
 mod android;
+mod lan;
 
 use std::ffi::{CStr, CString};
 use std::os::raw::c_char;
