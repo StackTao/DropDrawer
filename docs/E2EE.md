@@ -1,0 +1,147 @@
+# 云端端到端加密设计（路线图 #22）
+
+状态：设计稿，尚未实现。
+
+## 1. 目标与范围
+
+P2P 直连本来就是 iroh QUIC 端到端加密，服务端看不到内容。本设计解决的是**经云端中转的内容**：
+
+| 数据 | 现在 | 加密后 |
+| --- | --- | --- |
+| 云端文件（`storage_path` 指向的对象） | 明文存在用户自己的网盘或服务端本地目录 | 分块密文 |
+| 文字条目 `drawer_items.text_content` | 明文存在 SQLite | 密文（base64） |
+| 缩略图 `drawer_items.thumbnail_base64` | 明文 JPEG | 密文（base64） |
+| 剪贴板同步 `clipboard_set` | 明文经服务端转发（不落盘） | 第三阶段加密 |
+| 文件名、大小、类型、时间 | 明文 | 第一、二阶段仍明文，第三阶段加密文件名 |
+
+**不保护**：
+- 已被攻破的客户端设备（它本来就持有密钥）。
+- 分享页的网页代码：浏览器解密依赖服务端下发的 JS，恶意服务端可以改 JS 偷走 `#k=` 里的密钥。这是网页端到端加密的固有限制，文档和界面都要如实说明；对此敏感的用户只用客户端互传。
+- 元数据：大小、条目数量、时间、哪台设备发给哪台设备。
+
+## 2. 算法
+
+只用 WebCrypto 原生支持的原语，保证分享页能在浏览器里解密：
+
+- **内容加密**：AES-256-GCM，分块 1 MiB（`chunk_size` 写在头部，解密方以头部为准）。
+- **Nonce**：12 字节 = 7 字节随机前缀（每个文件一个）‖ 4 字节大端块序号 ‖ 1 字节「最后一块」标记（`0x01` 最后一块，否则 `0x00`）。这就是 age / Tink 的 STREAM 构造：截断、重排、删块都会解密失败。
+- **附加数据（AAD）**：完整的 17 字节文件头（见下），把方案版本、块大小和前缀绑定进每一块。
+- **每个条目一把随机文件密钥（CK，32 字节）**，只用一次，所以不存在 nonce 复用。
+- **密钥封装**：用账号主密钥（AK）以 AES-256-GCM 封装 CK（随机 12 字节 nonce，AAD = `"dd-ck-v1" ‖ item_id`，防止把一个条目的密钥搬到另一个条目）。
+- **设备间传递 AK**：X25519 + HKDF-SHA256 + AES-256-GCM（等同 HPKE base 模式的简化版）。浏览器端不需要这一步。
+- **恢复码**：32 字节随机数，显示成 Crockford Base32 分 8 组。恢复码经 HKDF-SHA256 派生成 KEK 来封装 AK。恢复码本身是高熵随机数，不需要 Argon2。
+
+### 2.1 密文格式（`DDE1`）
+
+```
+offset  size  内容
+0       4     magic "DDE1"
+4       1     版本 = 1
+5       1     保留 = 0
+6       4     chunk_size（大端，字节）
+10      7     nonce 前缀
+17      ...   密文块：每块 = min(chunk_size, 剩余明文) + 16 字节 GCM 标签
+```
+
+每块的 AAD 是完整的 17 字节头部。空文件也有一块（0 字节明文 + 16 字节标签，最后一块标记置 1），这样「被截成空」能被发现。
+
+- 明文大小 `n`、块大小 `c`：块数 `max(1, ceil(n / c))`；密文大小 = 17 + n + 16 × 块数。服务端的大小限额按密文大小算。
+- **分段读取**：第 `i` 块的密文在 `17 + i × (c + 16)`。预览要第 `[a, b)` 字节时，客户端取覆盖它的整块密文区间再解密，所以现有 Range 机制（4e）不用改，只是区间要按块对齐。
+
+## 3. 密钥管理
+
+```
+账号主密钥 AK（32 字节，只在设备上）
+ ├─ 每台设备：X25519 密钥对，私钥在 Keychain / flutter_secure_storage
+ │    服务端存「用这台设备公钥封装的 AK」
+ ├─ 恢复码封装的 AK（服务端存，可选但强烈建议）
+ └─ 每个条目：CK，用 AK 封装后存在 drawer_items.encryption
+```
+
+- **开启**：账号第一台开启加密的设备生成 AK 和恢复码，上传「设备公钥封装的 AK」和「恢复码封装的 AK」。界面要求用户确认已保存恢复码。
+- **新设备**：扫码登录（4j）批准时，批准方用新设备在 `pair/start` 里附带的 X25519 公钥封装 AK，随 `approve` 上传；新设备 `poll` 取会话时一并取走。配对记录只在内存里，和现在一致。换不了码的设备用恢复码。
+- **不用登录密码派生密钥**：服务端在登录时能看到密码，用它派生等于服务端也能派生。
+- **移除设备**：删除它那份封装的 AK。被移除的设备可能已缓存 AK，所以「移除并轮换」会生成新 AK′，用 AK′ 重新封装所有 CK（只重写封装，不重加密内容），并给剩下的设备各发一份。旧设备仍能解开它已经缓存了 CK 的条目，这一点要在界面上说清。
+- **服务端从不校验解密**：服务端只存取不透明的字节，不知道密钥对不对。
+
+## 4. 协议与服务端改动
+
+### 4.1 数据表
+
+```sql
+-- 账号级：每台设备一份封装的 AK
+CREATE TABLE e2ee_device_keys (
+    device_id TEXT PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    public_key TEXT NOT NULL,        -- base64 X25519 公钥
+    wrapped_account_key TEXT,        -- base64，空表示待批准
+    key_epoch INTEGER NOT NULL,      -- 轮换后加一
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE e2ee_accounts (
+    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    key_epoch INTEGER NOT NULL,
+    recovery_wrapped_key TEXT,       -- base64，恢复码封装的 AK
+    created_at TEXT NOT NULL
+);
+ALTER TABLE drawer_items ADD COLUMN encryption TEXT;  -- JSON，空表示明文
+ALTER TABLE share_links ADD COLUMN encrypted INTEGER NOT NULL DEFAULT 0;
+```
+
+`drawer_items.encryption` 的 JSON：
+
+```json
+{ "scheme": "dde1", "chunk_size": 1048576, "key_epoch": 3,
+  "wrapped_key": "<base64: nonce ‖ 密文 ‖ 标签>" }
+```
+
+封装后的 AK 和 CK 本身就是密文，不需要再经 `secret_box`（4a 只针对服务端自己的凭据）。
+
+### 4.2 接口
+
+- `GET /api/e2ee/state`：本账号是否开启、`key_epoch`、本设备那份封装的 AK。
+- `POST /api/e2ee/enable`：首次开启，提交本设备公钥、封装的 AK、恢复码封装的 AK。已开启时返回 409。
+- `PUT /api/e2ee/devices/{id}`：已有设备为另一台设备上传封装的 AK（配对之外的手动批准）。
+- `POST /api/e2ee/rotate`：提交新的 `key_epoch`、每台留下设备的新封装 AK、所有条目重新封装的 CK（分批，带 `expected_epoch` 防并发）。
+- 配对：`pair/start` 加可选 `e2ee_public_key`；`approve` 加可选 `wrapped_account_key`；`poll` 原样带回。字段都可选，旧客户端不受影响。
+
+### 4.3 条目与上传
+
+- `CreateItemRequest` 加可选 `encryption`。有它时 `size` 填**明文大小**（界面展示用），另加 `stored_size`（密文大小，用于限额、上传计划和 Range 校验）。
+- 去重：`UploadPlan::AlreadyCached` 现在按 `content_sha256` 判断。加密后每次 CK 不同，密文不同，自然不会和明文或其他加密条目命中，不用特殊处理；`content_sha256` 一律是密文的摘要。
+- `blake3_hash`（P2P 副本匹配用）对加密条目改成「用 AK 派生的键做 keyed BLAKE3」，同账号设备仍能匹配副本，服务端看不出两个条目内容相同。P2P 本身传明文（链路已加密），接收方按明文 BLAKE3 校验，这个值由发送方在令牌里给。
+- `text_content`、`thumbnail_base64` 对加密条目存 `DDE1` 密文的 base64。服务端的文字长度限额按密文算。
+- 推送（4b）对加密条目不变：只含设备名和文件名；第三阶段加密文件名后，推送改成「一个文件」。
+
+### 4.4 外链分享
+
+- 加密条目的分享：创建分享时客户端生成分享密钥 SK，把每个条目的 CK 用 SK 封装（AAD = `"dd-share-v1" ‖ share_code ‖ item_id`）上传，SK 只放在客户端生成的链接 `#k=<base64url>` 里，不发给服务端。
+- `public_share.html` 从 `location.hash` 读 SK，读完立刻 `history.replaceState` 去掉 hash，避免被截图或复制时带出去。没有 `#k=` 时提示「链接不完整」，仍允许下载密文（不推荐，默认隐藏）。
+- 下载：`routes/preview/e2ee.mjs` 用 WebCrypto 流式解密（`ReadableStream` 每读满一块解一块），大文件优先 Service Worker / `showSaveFilePicker`，退回 Blob。
+- 内置预览：先解密成 Blob，再交给现有查看器（images / text / documents 等都已经支持 Blob 地址）。压缩包预览需要随机读，按块对齐取密文区间后解密。
+- **禁用**：外部预览服务和 WOPI（`preview_external.rs`）、交互 HTML 外壳（4g）、取件码（4l：`/p` 跳转会丢掉 `#k=`，6 位码熵太低，不能当密钥），服务端缩略图。
+- 举报（`share_reports`）照常可以停用链接；按内容哈希屏蔽（`blocked_content`）对加密条目无效，管理端要标明。
+
+## 5. 客户端
+
+- **Rust 内核**：`e2ee.rs` 提供分块加解密、CK/AK 封装、X25519 封装、恢复码编解码，经 FFI 导出（符号前缀 `dropdrawer_p2p_e2ee_*`，按 4/4n 的规则同步 `p2p_ffi.dart`、两个头文件脚本和 CI 符号检查）。Flutter 和 iOS 都调它，不各写一份。
+- **大文件**：FFI 按文件路径加密到临时文件（同卷），不经 Dart/Swift 内存；上传完删临时文件。解密也是写同卷临时文件再原子改名（沿用第 7 条）。
+- **Flutter**：`api_client.dart` 上传前加密、下载后解密；AK 和设备私钥存 `flutter_secure_storage`（macOS Keychain、Windows DPAPI、Linux libsecret，没有时拒绝开启加密）。
+- **iOS**：`APIClient.swift`；AK 存 Keychain，访问组用 App Group 让分享扩展也能加密上传。
+- **设置**：「端到端加密」开关、显示 / 重新生成恢复码、「移除设备并轮换密钥」。开启后新条目默认加密；已有条目不自动重加密，提供手动「加密已有云端文件」。
+
+## 6. 分阶段
+
+1. **内核**：`e2ee.rs` + 单元测试 + 固定测试向量（`tests/e2ee_vectors.json`，浏览器端测试复用）。
+2. **账号与条目**：数据表、接口、配对带密钥；Flutter/iOS 上传下载加密；文字和缩略图加密。
+3. **分享页**：`e2ee.mjs`、分享密钥、下载与内置预览；`public_share_preview.test.mjs` 加加密分享用例。
+4. **元数据与剪贴板**：文件名加密、剪贴板同步加密、轮换密钥。
+
+每个阶段都要能单独发布：旧客户端看到带 `encryption` 的条目时显示「需要新版本才能打开」，不能当明文下载。
+
+## 7. 测试
+
+- Rust：往返（空文件、恰好一块、多块、最后一块不满）、篡改任一字节 / 截断 / 交换块 / 改块大小都失败、错误密钥失败、封装 AAD 不匹配失败、恢复码往返和校验位。
+- 固定测试向量：固定密钥、前缀和明文，断言密文字节，供浏览器 `e2ee.mjs` 和将来别的实现对照。
+- 服务端：加密条目的分享禁止取件码、外部预览返回 404、限额按密文大小。
+- 客户端：上传后服务端拿到的字节不含明文；旧客户端遇到加密条目不崩溃。
