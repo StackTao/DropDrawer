@@ -660,6 +660,20 @@ private struct DeleteAccountSheet: View {
 
 private struct DiagnosticLogsView: View {
     @ObservedObject var store: DropDrawerStore
+    @State private var exported: ExportedReport?
+
+    private struct ExportedReport: Identifiable {
+        let url: URL
+        var id: String { url.path }
+    }
+
+    private func export() {
+        do {
+            exported = ExportedReport(url: try store.exportDiagnostics())
+        } catch {
+            store.showToast(String(localized: "导出诊断日志失败：\(error.localizedDescription)"))
+        }
+    }
 
     var body: some View {
         Group {
@@ -681,6 +695,22 @@ private struct DiagnosticLogsView: View {
         }
         .navigationTitle(String(localized: "诊断日志"))
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $exported) { report in
+            ActivitySheet(items: [report.url])
+        }
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 6) {
+                Button(String(localized: "导出诊断日志"), action: export)
+                    .buttonStyle(.borderedProminent)
+                Text(String(localized: "日志只保存在本机，不会自动上传；导出后由你决定发给谁"))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            .padding()
+            .frame(maxWidth: .infinity)
+            .background(.bar)
+        }
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if !store.diagnosticLogs.isEmpty {
@@ -695,6 +725,17 @@ private struct DiagnosticLogsView: View {
             }
         }
     }
+}
+
+/// The system share sheet for a file.
+private struct ActivitySheet: UIViewControllerRepresentable {
+    let items: [Any]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
 private struct ContentUnavailableViewCompat: View {

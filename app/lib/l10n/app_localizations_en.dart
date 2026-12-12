@@ -2598,6 +2598,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String get diagnosticsSaved => 'Diagnostics saved to your downloads folder';
 
   @override
+  String get termsUpdated => 'The terms of service have changed';
+
+  @override
+  String get termsUpdatedBody =>
+      'Please read the new terms and confirm that you agree.';
+
+  @override
+  String get termsView => 'Read';
+
+  @override
+  String get termsAgree => 'Agree';
+
+  @override
   String diagnosticsFailed(Object e) {
     return 'Could not export diagnostics: $e';
   }

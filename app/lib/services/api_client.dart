@@ -440,6 +440,18 @@ class ApiClient {
     return ClientConfig.fromJson(jsonDecode(resp.body) as Map<String, dynamic>);
   }
 
+  /// Records that this account accepts the server's current terms.
+  Future<void> acceptTerms(String version) async {
+    final resp = await http
+        .post(
+          Uri.parse('$_cleanBase/api/auth/me/terms'),
+          headers: _headers(),
+          body: jsonEncode({'version': version}),
+        )
+        .timeout(const Duration(seconds: 10));
+    _check(resp);
+  }
+
   /// Older servers only support a device-local preference.
   Future<ClientConfig?> saveAccountRelay(String relayUrl) async {
     final response = await http.put(

@@ -40,6 +40,11 @@ struct HomeView: View {
                         withAnimation { store.dismissAnnouncement() }
                     }
                 }
+                if !isSelecting, let terms = store.termsToAccept {
+                    TermsUpdateSection(terms: terms, server: store.serverUrl) {
+                        await store.acceptCurrentTerms()
+                    }
+                }
                 if !isSelecting {
                     quickActionsSection
                 }

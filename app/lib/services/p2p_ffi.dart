@@ -181,11 +181,13 @@ class P2pFfiBridge {
     required String dataDir,
     String? customRelayUrl,
     bool disableRelay = false,
+    String? logDir,
   }) {
     final res = _callJson(_start!, {
       'data_dir': dataDir,
       'custom_relay_url': customRelayUrl,
       'disable_relay': disableRelay,
+      'log_dir': ?logDir,
     });
     return LocalNodeInfo.fromJson(res['data'] as Map<String, dynamic>);
   }

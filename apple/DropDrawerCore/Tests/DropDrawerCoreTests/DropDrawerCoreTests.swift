@@ -536,6 +536,23 @@ struct DropDrawerCoreTests {
         #expect(plain.terms == nil)
     }
 
+    @Test("ClientConfig reports new terms until this account accepts them") @MainActor
+    func clientConfigTermsReacceptance() throws {
+        let cfg = try JSONDecoder().decode(ClientConfig.self, from: Data("""
+        {"terms": {"version": "v2", "url": "/terms"}, "terms_outdated": true}
+        """.utf8))
+        #expect(cfg.terms?.version == "v2")
+        #expect(cfg.termsOutdated)
+        #expect(try JSONDecoder().decode(ClientConfig.self, from: Data("{}".utf8)).termsOutdated == false)
+
+        let suite = "test.\(UUID().uuidString)"
+        let store = DropDrawerStore(storage: SessionStorage(suiteName: suite, keychainService: suite))
+        store.clientConfig = cfg
+        #expect(store.termsToAccept?.version == "v2")
+        store.markTermsAccepted("v2")
+        #expect(store.termsToAccept == nil)
+    }
+
     @Test("ClientConfig decodes server switches and defaults missing fields to permissive values")
     func decodeClientConfig() throws {
         let json = """

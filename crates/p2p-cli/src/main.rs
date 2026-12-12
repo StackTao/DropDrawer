@@ -34,6 +34,7 @@ async fn main() -> anyhow::Result<()> {
                     data_dir,
                     custom_relay_url: None,
                     disable_relay: false,
+                    log_dir: None,
                 },
                 true,
             )
@@ -75,6 +76,7 @@ async fn main() -> anyhow::Result<()> {
                     data_dir: "./data/p2p-pull".to_string(),
                     custom_relay_url: None,
                     disable_relay: false,
+                    log_dir: None,
                 },
                 true,
             )

@@ -58,9 +58,12 @@ class _FakeService extends AppUpdateService {
   int checks = 0;
   File? downloaded;
 
+  final installIds = <String?>[];
+
   @override
-  Future<UpdateCheck> check(Version installed, UpdatePlatform platform) async {
+  Future<UpdateCheck> check(Version installed, UpdatePlatform platform, {String? installId}) async {
     checks++;
+    installIds.add(installId);
     if (checkError != null) throw checkError!;
     return result!;
   }
@@ -703,6 +706,66 @@ void main() {
       expect(find.textContaining('开发版本'), findsOneWidget);
       expect(find.text('检查更新'), findsNothing);
       expect(find.text('发布页'), findsOneWidget);
+    });
+  });
+
+  group('Release channels and staged rollout', () {
+    String installIn(String tag, bool Function(int bucket) wanted) {
+      for (var i = 0;; i++) {
+        if (wanted(AppUpdateService.rolloutBucket('install-$i', tag))) return 'install-$i';
+      }
+    }
+
+    test('a partial rollout reaches only its share of installs', () async {
+      const apk = 'DropDrawer-Android-universal.apk';
+      final rows = [
+        {..._release('v2.0.0', [_asset(apk, 'new')]), 'body': 'Fixes.\r\nDropDrawer-Rollout: 30%\r\n'},
+        _release('v1.5.0', [_asset(apk, 'older')]),
+      ];
+      final service = AppUpdateService(
+        client: MockClient((_) async => http.Response(jsonEncode(rows), 200)),
+      );
+      addTearDown(service.close);
+      final from = Version.parse('1.0.0');
+      Future<String?> offered(String? id) async =>
+          (await service.check(from, UpdatePlatform.androidArm, installId: id)).update?.version.toString();
+
+      final inside = installIn('v2.0.0', (b) => b < 30);
+      final outside = installIn('v2.0.0', (b) => b >= 30);
+      expect(await offered(inside), '2.0.0');
+      expect(await offered(outside), '1.5.0', reason: 'falls back to the last full release');
+      expect(await offered(null), '2.0.0', reason: 'a manual check is not held back');
+
+      rows[0] = {..._release('v2.0.0', [_asset(apk, 'new')]), 'rollout': 0};
+      expect(await offered(inside), '1.5.0', reason: 'the mirror field wins and 0 pauses the release');
+      expect(AppUpdateService.rolloutBucket('a', 'v2.0.0'), AppUpdateService.rolloutBucket('a', 'v2.0.0'));
+      expect(AppUpdateService.rolloutBucket('a', 'v2.0.0'), inInclusiveRange(0, 99));
+    });
+
+    test('automatic checks send the install id, manual checks do not', () async {
+      final fake = _FakeService(result: (update: null, hasNewerRelease: false));
+      final controller = await _controller(service: fake, window: _FakeWindow(), platform: UpdatePlatform.windowsX64);
+      addTearDown(controller.dispose);
+      await controller.check(quiet: true);
+      await controller.check();
+      expect(fake.installIds.first, matches(RegExp(r'^[0-9a-f]{32}$')));
+      expect(fake.installIds.last, isNull);
+      await controller.check(quiet: true);
+      expect(fake.installIds.last, fake.installIds.first, reason: 'the id is stable');
+    });
+
+    test('store and Flatpak builds leave updates to the store', () {
+      expect(ReleaseChannel.updatesInApp('direct'), isTrue);
+      for (final store in ['play', 'appstore', 'msstore', 'flathub', 'unknown']) {
+        expect(ReleaseChannel.updatesInApp(store), isFalse, reason: store);
+      }
+      expect(
+        LinuxInstall.detect(
+          environment: {'FLATPAK_ID': 'com.dropdrawer.DropDrawer', 'HOME': '/home/a'},
+          executable: '/app/bin/dropdrawer',
+        ),
+        LinuxInstall.none,
+      );
     });
   });
 }

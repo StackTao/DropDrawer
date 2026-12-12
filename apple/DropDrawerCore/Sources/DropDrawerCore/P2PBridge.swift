@@ -80,19 +80,22 @@ public final class P2PBridge: Sendable {
     public func start(
         dataDir: String,
         customRelayUrl: String? = nil,
-        disableRelay: Bool = false
+        disableRelay: Bool = false,
+        logDir: String? = nil
     ) throws -> LocalNodeInfo {
         struct StartConfig: Encodable {
             let data_dir: String
             let custom_relay_url: String?
             let disable_relay: Bool
+            let log_dir: String?
         }
         return try callJSON(
             dropdrawer_p2p_start,
             payload: StartConfig(
                 data_dir: dataDir,
                 custom_relay_url: customRelayUrl,
-                disable_relay: disableRelay
+                disable_relay: disableRelay,
+                log_dir: logDir
             )
         )
     }

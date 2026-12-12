@@ -10,6 +10,7 @@
 | `DROPDRAWER_BIND` | `0.0.0.0:8080` | 服务端监听地址。 |
 | `DROPDRAWER_DB_PATH` | `./data/dropdrawer.db` | SQLite 数据库文件。 |
 | `DROPDRAWER_P2P_RELAY_URL` | 空 | 客户端自动模式首选的 Iroh 中继，例如 `https://relay.example.com`。填写独立 Iroh 中继的 HTTPS 地址，局域网仍优先直连。留空使用公共中继。 |
+| `DROPDRAWER_LOG_FORMAT` | `text` | 服务端日志格式。设为 `json` 时每行一个 JSON 对象，方便日志采集系统解析。任何线程的 panic 都会记一条 `panic` 错误日志，带位置和线程名。 |
 | `DROPDRAWER_METRICS_TOKEN` | 空 | 设置后在 `/metrics` 提供 Prometheus 指标（传输次数、成功率、字节数、在线连接），抓取时用 `Authorization: Bearer <令牌>`。至少 24 个字符；留空时 `/metrics` 返回 404。客户端只上报传输方式、结果、字节数和耗时，不含文件名或地址。 |
 | `DROPDRAWER_LOCAL_STORAGE` | `./data/blobs` | 服务端本地盘目录。 |
 | `DROPDRAWER_LOCAL_MAX_FILE_BYTES` | 空 | 本地盘单文件上限，单位为字节。空表示未配置上限，`10485760` 表示 10 MiB。 |

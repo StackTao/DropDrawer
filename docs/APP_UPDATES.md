@@ -71,6 +71,20 @@ Set these repository Actions secrets for tagged Android builds:
 
 Keep the keystore backed up and reuse it for every release. Untagged CI builds use the debug key, and Android does not install an update signed with a different key over an existing install. Publish both APKs: an install from the split arm64 APK has a higher version code than the universal APK, so it keeps updating from the arm64 APK.
 
+### Staged rollout
+
+To offer a release to part of the installs first, add a line to its release notes:
+
+```text
+DropDrawer-Rollout: 20%
+```
+
+Automatic checks then offer it to about that share of installs; the rest keep seeing the previous release. Each install draws a random bucket for every new tag, so the same installs are not always first. Raise the number by editing the notes (the mirror picks it up on its next sync), remove the line to release to everyone, or set `0` to pause. A manual "Check for updates" always sees the newest release.
+
+### Store builds
+
+Builds distributed by a store set `--dart-define=DROPDRAWER_CHANNEL=play`, `appstore`, `msstore` or `flathub`. They never check for or install updates themselves; the store delivers them. Builds without the flag use `direct` and update in the app. A Flatpak install (`FLATPAK_ID` set) never updates itself either.
+
 ## Limits
 
 - The mirror copies GitHub’s SHA-256 digests. They detect damaged downloads. The app retains platform signature checks for installation.

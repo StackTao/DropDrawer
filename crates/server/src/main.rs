@@ -16,13 +16,35 @@ use dropdrawer_server::{
 };
 use tracing_subscriber::EnvFilter;
 
+/// Records panics on any thread (request handlers, background tasks) in the
+/// server log with their location, then keeps the default report on stderr.
+fn install_panic_hook() {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let location = info.location().map(|l| format!("{}:{}", l.file(), l.line()));
+        let message = info
+            .payload()
+            .downcast_ref::<&str>()
+            .map(|s| (*s).to_string())
+            .or_else(|| info.payload().downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "unknown panic".to_string());
+        let thread = std::thread::current().name().unwrap_or("unnamed").to_string();
+        tracing::error!(panic.message = %message, panic.location = location.as_deref(), panic.thread = %thread, "panic");
+        previous(info);
+    }));
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let settings = load_env_file()?;
     let get = |key: &str| env::var(key).ok().or_else(|| settings.get(key).cloned());
-    tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::new(get("RUST_LOG").as_deref().unwrap_or("info")))
-        .init();
+    let filter = EnvFilter::new(get("RUST_LOG").as_deref().unwrap_or("info"));
+    match get("DROPDRAWER_LOG_FORMAT").as_deref().map(str::trim) {
+        Some("json") => tracing_subscriber::fmt().json().with_env_filter(filter).init(),
+        None | Some("") | Some("text") => tracing_subscriber::fmt().with_env_filter(filter).init(),
+        Some(other) => anyhow::bail!("DROPDRAWER_LOG_FORMAT must be text or json, not {other}"),
+    }
+    install_panic_hook();
 
     let bind_addr = get("DROPDRAWER_BIND").unwrap_or_else(|| "0.0.0.0:8080".to_string());
     let db_path = get("DROPDRAWER_DB_PATH").unwrap_or_else(|| "./data/dropdrawer.db".to_string());

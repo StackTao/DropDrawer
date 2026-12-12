@@ -20,6 +20,7 @@ import 'storage_settings_view.dart';
 import 'theme.dart';
 import 'transfer_status_row.dart';
 import 'announcement_banner.dart';
+import 'terms_update_banner.dart';
 import 'update_banner.dart';
 import '../l10n/l10n.dart';
 
@@ -704,6 +705,7 @@ class _DrawerScreenState extends State<DrawerScreen>
                       _buildBatchFooter(c)
                     else ...[
                       AnnouncementBanner(controller: c, mobile: false),
+                      TermsUpdateBanner(controller: c, mobile: false),
                       UpdateBanner(updates: c.updates, mobile: false),
                       _buildFooter(c),
                     ],
@@ -881,6 +883,7 @@ class _DrawerScreenState extends State<DrawerScreen>
           _buildBatchFooter(c)
         else ...[
           AnnouncementBanner(controller: c, mobile: true),
+          TermsUpdateBanner(controller: c, mobile: true),
           UpdateBanner(updates: c.updates, mobile: true),
         ],
       ],

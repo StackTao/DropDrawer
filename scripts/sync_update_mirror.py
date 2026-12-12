@@ -39,6 +39,8 @@ ASSET_NAMES = frozenset({
       for checksum in ("", ".sha256")),
 })
 TAG = re.compile(r"v\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?", re.ASCII)
+# A line in the release notes that limits automatic updates to a share of installs.
+ROLLOUT = re.compile(r"^DropDrawer-Rollout:\s*(\d{1,3})\s*%?\s*$", re.MULTILINE)
 DIGEST = re.compile(r"sha256:([a-f0-9]{64})")
 MAX_FILE_BYTES = 256 * 1024**2
 MAX_CACHE_BYTES = 768 * 1024**2
@@ -52,6 +54,7 @@ class Asset:
     name: str
     size: int
     digest: str
+    rollout: int = 100
 
     @property
     def path(self):
@@ -78,6 +81,12 @@ def fetch(url, accept):
     return OPENER.open(request, timeout=45)
 
 
+def rollout_percent(release: dict) -> int:
+    """Share of installs (0-100) offered this release by automatic checks."""
+    match = ROLLOUT.search(release.get("body") or "")
+    return 100 if match is None else min(int(match[1]), 100)
+
+
 def select_assets(releases):
     assets = {}
     tags = set()
@@ -94,7 +103,7 @@ def select_assets(releases):
                     or not 0 < length <= MAX_FILE_BYTES or not digest
                     or size + length > MAX_CACHE_BYTES):
                 continue
-            asset = Asset(tag, name, length, digest[1])
+            asset = Asset(tag, name, length, digest[1], rollout_percent(release))
             if asset.path not in assets:
                 tags.add(tag)
                 assets[asset.path] = asset
@@ -134,12 +143,19 @@ def download(asset, path):
 def release_feed(assets):
     # Only announce packages in the same verified snapshot as this index.
     grouped = {}
+    rollouts = {}
     for asset in assets.values():
         grouped.setdefault(asset.tag, []).append({
             "name": asset.name, "size": asset.size, "digest": "sha256:" + asset.digest,
         })
-    return json.dumps([{"tag_name": tag, "assets": rows} for tag, rows in grouped.items()],
-                      separators=(",", ":")).encode()
+        rollouts[asset.tag] = asset.rollout
+    feed = []
+    for tag, rows in grouped.items():
+        entry = {"tag_name": tag, "assets": rows}
+        if rollouts[tag] < 100:
+            entry["rollout"] = rollouts[tag]
+        feed.append(entry)
+    return json.dumps(feed, separators=(",", ":")).encode()
 
 
 def synchronize(root, assets):

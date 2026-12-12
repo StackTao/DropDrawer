@@ -45,6 +45,16 @@ void main() {
     expect(text.indexOf('line 1'), lessThan(text.indexOf('line 19')), reason: 'older file comes first');
   });
 
+  test('the report includes the P2P core log, masked the same way', () {
+    final log = open();
+    File('${dir.path}/p2p.log.1').writeAsStringSync('old relay warning\n');
+    File('${dir.path}/p2p.log').writeAsStringSync('PANIC [tokio] at /Users/alice/x.rs token=zzz\n');
+    final report = log.report(const {});
+    expect(report, contains('---- p2p.log ----'));
+    expect(report.indexOf('old relay warning'), lessThan(report.indexOf('PANIC')));
+    expect(report, contains('PANIC [tokio] at ~/x.rs token=<redacted>'));
+  });
+
   test('a diagnostics report has a header and the log', () {
     final log = open();
     log.info('started');

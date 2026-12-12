@@ -16,6 +16,13 @@ class MirrorTest(unittest.TestCase):
         feed = json.loads(mirror.release_feed(mirror.select_assets([release])))
         self.assertEqual(feed, [release])
 
+    def test_rollout_line_in_release_notes_reaches_the_feed(self):
+        row = dict(name="DropDrawer-macOS-arm64.dmg", size=1, digest="sha256:" + "a" * 64)
+        partial = dict(tag_name="v2.0.0", assets=[row], body="Fixes\r\nDropDrawer-Rollout: 25%\r\n")
+        full = dict(tag_name="v1.0.0", assets=[row], body="DropDrawer-Rollout: 250")
+        feed = json.loads(mirror.release_feed(mirror.select_assets([partial, full])))
+        self.assertEqual([(r["tag_name"], r.get("rollout")) for r in feed], [("v2.0.0", 25), ("v1.0.0", None)])
+
     def test_feed_switches_with_verified_files_and_survives_failed_sync(self):
         name = "DropDrawer-Windows-x64-Setup.exe"
         row = {"name": name, "size": 3, "digest": "sha256:" + hashlib.sha256(b"exe").hexdigest()}

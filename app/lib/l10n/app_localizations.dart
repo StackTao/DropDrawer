@@ -4048,6 +4048,30 @@ abstract class AppLocalizations {
   /// **'诊断日志已保存到下载文件夹'**
   String get diagnosticsSaved;
 
+  /// No description provided for @termsUpdated.
+  ///
+  /// In zh, this message translates to:
+  /// **'服务条款已更新'**
+  String get termsUpdated;
+
+  /// No description provided for @termsUpdatedBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'请阅读新版条款并确认同意。'**
+  String get termsUpdatedBody;
+
+  /// No description provided for @termsView.
+  ///
+  /// In zh, this message translates to:
+  /// **'查看'**
+  String get termsView;
+
+  /// No description provided for @termsAgree.
+  ///
+  /// In zh, this message translates to:
+  /// **'同意'**
+  String get termsAgree;
+
   /// No description provided for @diagnosticsFailed.
   ///
   /// In zh, this message translates to:

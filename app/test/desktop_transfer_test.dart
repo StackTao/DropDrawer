@@ -35,6 +35,7 @@ class Bridge extends P2pFfiBridge {
     required String dataDir,
     String? customRelayUrl,
     bool disableRelay = false,
+    String? logDir,
   }) => nodeInfo();
   @override
   LocalNodeInfo nodeInfo() => address;

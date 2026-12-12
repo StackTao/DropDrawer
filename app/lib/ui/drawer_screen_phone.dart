@@ -233,6 +233,7 @@ extension _PhoneLayout on _DrawerScreenState {
           _buildBatchFooter(c)
         else ...[
           AnnouncementBanner(controller: c, mobile: true),
+          TermsUpdateBanner(controller: c, mobile: true),
           UpdateBanner(updates: c.updates, mobile: true),
         ],
       ],

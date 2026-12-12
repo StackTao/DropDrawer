@@ -12,6 +12,15 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:pub_semver/pub_semver.dart';
 
+/// Where this build is distributed. Only `direct` builds (GitHub releases and
+/// the website) update themselves; store builds leave updates to the store.
+/// Set with `--dart-define=DROPDRAWER_CHANNEL=play|appstore|msstore|flathub`.
+abstract final class ReleaseChannel {
+  static const current = String.fromEnvironment('DROPDRAWER_CHANNEL', defaultValue: 'direct');
+
+  static bool updatesInApp([String channel = current]) => channel == 'direct';
+}
+
 /// How the Linux app was installed, which decides the update package.
 enum LinuxInstall {
   /// Running from an AppImage (`APPIMAGE` is set): replaced by the new one.
@@ -38,6 +47,10 @@ enum LinuxInstall {
     required Map<String, String> environment,
     required String executable,
   }) {
+    // Flathub delivers Flatpak updates; the sandbox cannot replace itself.
+    if (environment.containsKey('FLATPAK_ID')) {
+      return LinuxInstall.none;
+    }
     final appImagePath = environment['APPIMAGE'];
     if (appImagePath != null && p.isAbsolute(appImagePath)) {
       return LinuxInstall.appImage;
@@ -64,7 +77,10 @@ enum UpdatePlatform {
   androidArm,
   unsupported;
 
-  static UpdatePlatform get current => switch (Abi.current()) {
+  static UpdatePlatform get current =>
+      ReleaseChannel.updatesInApp() ? _forAbi : unsupported;
+
+  static UpdatePlatform get _forAbi => switch (Abi.current()) {
     Abi.macosArm64 => macosArm64,
     Abi.macosX64 => macosX64,
     Abi.windowsX64 => windowsX64,
@@ -280,7 +296,29 @@ class AppUpdateService {
     return rows;
   }
 
-  Future<UpdateCheck> check(Version installed, UpdatePlatform platform) async {
+  static final _rolloutMarker = RegExp(r'^DropDrawer-Rollout:\s*(\d{1,3})\s*%?\s*$', multiLine: true);
+
+  /// The share of installs (0–100) a release is offered to: the mirror's
+  /// `rollout` field, or a `DropDrawer-Rollout: 25%` line in the release notes.
+  static int rolloutPercent(Map<String, dynamic> row) {
+    final field = row['rollout'];
+    if (field is int) return field.clamp(0, 100);
+    final body = row['body'];
+    final match = body is String ? _rolloutMarker.firstMatch(body) : null;
+    return match == null ? 100 : int.parse(match.group(1)!).clamp(0, 100);
+  }
+
+  /// Where this install falls (0–99) for [tag]. A new release reshuffles the
+  /// buckets, so the same installs are not always first.
+  static int rolloutBucket(String installId, String tag) {
+    final digest = sha256.convert(utf8.encode('$installId:$tag')).bytes;
+    return ((digest[0] << 8) | digest[1]) % 100;
+  }
+
+  /// Finds the newest installable release. With [installId] (automatic
+  /// checks) releases still rolling out are offered only to their share of
+  /// installs; a manual check (no id) sees every release.
+  Future<UpdateCheck> check(Version installed, UpdatePlatform platform, {String? installId}) async {
     final rows = await _releaseRows();
     final releases = <({String tag, Version version, List<dynamic> assets})>[];
     for (final row in rows) {
@@ -292,6 +330,10 @@ class AppUpdateService {
       }
       final version = parseVersion(tag);
       if (version == null || version <= installed) continue;
+      if (installId != null) {
+        final percent = rolloutPercent(row);
+        if (percent < 100 && rolloutBucket(installId, tag) >= percent) continue;
+      }
       releases.add((tag: tag, version: version, assets: assets));
     }
     releases.sort((a, b) => b.version.compareTo(a.version));

@@ -3,6 +3,7 @@ import 'package:dropdrawer_app/models/models.dart';
 import 'package:dropdrawer_app/services/drawer_window_service.dart';
 import 'package:dropdrawer_app/state/drawer_controller.dart';
 import 'package:dropdrawer_app/ui/login_screen.dart';
+import 'package:dropdrawer_app/ui/terms_update_banner.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -54,6 +55,10 @@ class _Controller extends DropDrawerController {
   }) async {
     registrations.add(acceptedTermsVersion);
   }
+
+  final accepted = <String>[];
+  @override
+  Future<void> postTermsAcceptance(String version) async => accepted.add(version);
 }
 
 void main() {
@@ -122,5 +127,46 @@ void main() {
     await tester.tap(submit);
     await tester.pumpAndSettle();
     expect(ctrl.registrations, [null]);
+  });
+
+  test('client config carries the terms and whether this account accepted them', () {
+    final cfg = ClientConfig.fromJson({
+      'terms': {'version': 'v2', 'url': '/terms'},
+      'terms_outdated': true,
+    });
+    expect(cfg.terms?.version, 'v2');
+    expect(cfg.termsOutdated, isTrue);
+    expect(ClientConfig.fromJson({}).termsOutdated, isFalse);
+  });
+
+  testWidgets('accounts that accepted older terms see a banner until they agree', (tester) async {
+    final window = _Window();
+    final ctrl = _Controller(window, const AuthPublicConfig());
+    addTearDown(ctrl.dispose);
+    ctrl.serverUrl = 'https://drawer.example';
+    ctrl.clientConfig = ClientConfig.fromJson({
+      'terms': {'version': 'v2', 'url': '/terms'},
+      'terms_outdated': true,
+    });
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(body: TermsUpdateBanner(controller: ctrl, mobile: false)),
+    ));
+    expect(find.text(l10n.termsUpdated), findsOneWidget);
+
+    await tester.tap(find.text(l10n.termsView));
+    expect(window.openedUrl, 'https://drawer.example/terms');
+
+    await tester.tap(find.text(l10n.termsAgree));
+    await tester.pumpAndSettle();
+    expect(ctrl.accepted, ['v2']);
+    expect(find.text(l10n.termsUpdated), findsNothing);
+  });
+
+  testWidgets('no banner without new terms', (tester) async {
+    final ctrl = _Controller(_Window(), const AuthPublicConfig());
+    addTearDown(ctrl.dispose);
+    ctrl.clientConfig = ClientConfig.fromJson({'terms': {'version': 'v2'}, 'terms_outdated': false});
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: TermsUpdateBanner(controller: ctrl, mobile: true))));
+    expect(find.text(l10n.termsUpdated), findsNothing);
   });
 }

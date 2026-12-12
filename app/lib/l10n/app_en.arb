@@ -656,5 +656,9 @@
   "exportDiagnostics": "Export diagnostics",
   "exportDiagnosticsSubtitle": "The log stays on this device and is never uploaded. You choose who to send the export to.",
   "diagnosticsSaved": "Diagnostics saved to your downloads folder",
+  "termsUpdated": "The terms of service have changed",
+  "termsUpdatedBody": "Please read the new terms and confirm that you agree.",
+  "termsView": "Read",
+  "termsAgree": "Agree",
   "diagnosticsFailed": "Could not export diagnostics: {e}"
 }

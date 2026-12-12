@@ -47,6 +47,30 @@ public final class DropDrawerStore: ObservableObject {
         customP2pRelayUrl ?? Self.validatedP2pRelayUrl(clientConfig?.p2pRelayUrl)
     }
 
+    /// Version accepted in this session, so the banner hides before the next config refresh.
+    @Published private var acceptedTermsVersion: String?
+
+    /// New terms this account has not accepted yet; `nil` when up to date.
+    public var termsToAccept: TermsInfo? {
+        guard let cfg = clientConfig, cfg.termsOutdated, let terms = cfg.terms,
+              terms.version != acceptedTermsVersion else { return nil }
+        return terms
+    }
+
+    func markTermsAccepted(_ version: String) {
+        acceptedTermsVersion = version
+    }
+
+    public func acceptCurrentTerms() async {
+        guard let terms = termsToAccept, let api else { return }
+        do {
+            try await api.acceptTerms(version: terms.version)
+            markTermsAccepted(terms.version)
+        } catch {
+            showToast(error.localizedDescription)
+        }
+    }
+
     public func setCustomP2pRelayUrl(_ raw: String) async {
         let value = Self.validatedP2pRelayUrl(raw)
         guard value != nil || raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
@@ -351,7 +375,33 @@ public final class DropDrawerStore: ObservableObject {
         return data
     }
 
+    /// Sends transfer outcomes to this server's statistics.
+    private var transferReporter: TransferReporter?
+    var transferReports: TransferReporter {
+        if let transferReporter { return transferReporter }
+        let reporter = TransferReporter { [weak self] batch in
+            guard let api = self?.api else { return }
+            try await api.reportTransfers(batch)
+        }
+        transferReporter = reporter
+        return reporter
+    }
+
+    /// Writes the diagnostics report (device details and logs) for the share sheet.
+    public func exportDiagnostics() throws -> URL {
+        guard let log = AppLog.shared else { throw CocoaError(.fileNoSuchFile) }
+        let info = Bundle.main.infoDictionary
+        return try log.exportReport([
+            "App version": "\(info?["CFBundleShortVersionString"] as? String ?? "?") (\(info?["CFBundleVersion"] as? String ?? "?"))",
+            "Server": serverUrl,
+            "Signed in": user == nil ? "no" : "yes",
+            "P2P": p2pReady ? "ready" : "not ready",
+            "Active transfers": "\(activeTransfers.count + outgoingTransfers.count)",
+        ])
+    }
+
     public func appendDiagnosticLog(_ message: String) {
+        AppLog.shared?.info(message)
         let stamp = Date().formatted(date: .omitted, time: .standard)
         diagnosticLogs.append("[\(stamp)] \(message)")
         if diagnosticLogs.count > 200 {
@@ -594,6 +644,8 @@ public final class DropDrawerStore: ObservableObject {
         for token in activeCancelTokens.values { token.cancel() }
         stopBackgroundTasks()
         p2p.shutdown()
+        let pendingReports = transferReports
+        Task { await pendingReports.flush(); pendingReports.reset() }
         removeSessionFiles()
         p2pReady = false
         localNodeInfo = nil
@@ -843,7 +895,8 @@ public final class DropDrawerStore: ObservableObject {
         do {
             let info = try p2p.start(
                 dataDir: p2pDataDirectory().path,
-                customRelayUrl: preferredP2pRelayUrl
+                customRelayUrl: preferredP2pRelayUrl,
+                logDir: AppLog.shared?.directory.path
             )
             localNodeInfo = info
             p2pReady = true
@@ -890,6 +943,33 @@ public final class DropDrawerStore: ObservableObject {
         startP2PPoller()
     }
 
+    private func reportP2PEvent(_ ev: P2PEvent) {
+        let key = "p2p:\(ev.transferId)"
+        guard ev.finished else {
+            transferReports.begin(key)
+            return
+        }
+        let outcome: TransferReporter.Outcome = ev.cancelled ? .cancelled : ev.error != nil ? .failed : .ok
+        transferReports.finish(
+            key: key,
+            direction: ev.sendingTo == nil ? .receive : .send,
+            path: ev.pathKind == "relay" ? .p2pRelay : .p2pDirect,
+            outcome: outcome,
+            bytes: ev.bytesTransferred,
+            error: ev.error.map { NSError(domain: "p2p", code: 0, userInfo: [NSLocalizedDescriptionKey: $0]) }
+        )
+        if let err = ev.error { AppLog.shared?.warn("p2p \(ev.pathKind) transfer failed: \(err)") }
+    }
+
+    private func reportCloud(_ key: String, _ direction: TransferReporter.Direction,
+                             _ outcome: TransferReporter.Outcome, bytes: Int64, error: Error? = nil) {
+        transferReports.finish(key: key, direction: direction, path: .cloud, outcome: outcome,
+                               bytes: bytes, error: error)
+        if outcome == .failed, let error {
+            AppLog.shared?.warn("cloud \(direction.rawValue) failed: \(error.localizedDescription)")
+        }
+    }
+
     func updateTransfer(_ progress: TransferProgress, outgoingId: String? = nil) {
         let current = if let outgoingId { outgoingTransfers[outgoingId] } else { activeTransfers[progress.itemId] }
         if let current, current.progress.finished == progress.finished {
@@ -922,6 +1002,7 @@ public final class DropDrawerStore: ObservableObject {
             default:
                 "p2p_connecting"
             }
+            reportP2PEvent(ev)
             let progress = TransferProgress(
                 itemId: ev.itemId,
                 transferred: ev.bytesTransferred,
@@ -1448,6 +1529,7 @@ public final class DropDrawerStore: ObservableObject {
         activeCancelTokens[itemId] = cancelToken
         cloudTransferSpeedMeters[itemId] = TransferSpeedMeter()
         appendDiagnosticLog(String(localized: "开始云端上传", bundle: Bundle.module))
+        transferReports.begin("upload:\(itemId)")
         pendingCloudUploads[itemId] = fileURL.path
         storage.pendingCloudUploads = pendingCloudUploads
         updateTransfer(TransferProgress(
@@ -1509,6 +1591,7 @@ public final class DropDrawerStore: ObservableObject {
             cloudTransferSpeedMeters.removeValue(forKey: itemId)
             syncBackgroundExecutionGuard()
             appendDiagnosticLog(String(localized: "已缓存到云盘", bundle: Bundle.module))
+            reportCloud("upload:\(itemId)", .send, .ok, bytes: updated.size)
             showToast(String(localized: "已缓存到云盘", bundle: Bundle.module))
         } catch is TransferCancelledError {
             guard self.api === api else { return }
@@ -1518,6 +1601,7 @@ public final class DropDrawerStore: ObservableObject {
             activeCancelTokens.removeValue(forKey: itemId)
             cloudTransferSpeedMeters.removeValue(forKey: itemId)
             syncBackgroundExecutionGuard()
+            reportCloud("upload:\(itemId)", .send, .cancelled, bytes: 0)
             showToast(String(localized: "已取消上传", bundle: Bundle.module))
         } catch {
             guard self.api === api else { return }
@@ -1526,6 +1610,7 @@ public final class DropDrawerStore: ObservableObject {
             cloudTransferSpeedMeters.removeValue(forKey: itemId)
             syncBackgroundExecutionGuard()
             appendDiagnosticLog(String(localized: "云端上传失败", bundle: Bundle.module))
+            reportCloud("upload:\(itemId)", .send, .failed, bytes: 0, error: error)
             showToast(String(localized: "云盘上传失败：\(error.localizedDescription)", bundle: Bundle.module))
         }
     }
@@ -1607,6 +1692,7 @@ public final class DropDrawerStore: ObservableObject {
             }
 
             cloudTransferSpeedMeters[item.id] = TransferSpeedMeter()
+            transferReports.begin("cloud:\(item.id)")
             let saved = try await api.downloadFromCloud(
                 cloud: cloud,
                 destURL: destURL,
@@ -1636,18 +1722,21 @@ public final class DropDrawerStore: ObservableObject {
             activeTransfers.removeValue(forKey: item.id)
             activeCancelTokens.removeValue(forKey: item.id)
             cloudTransferSpeedMeters.removeValue(forKey: item.id)
+            reportCloud("cloud:\(item.id)", .receive, .ok, bytes: item.size)
             showToast(String(localized: "已从云端下载完成", bundle: Bundle.module))
         } catch is TransferCancelledError {
             guard self.api === api else { return }
             activeTransfers.removeValue(forKey: item.id)
             activeCancelTokens.removeValue(forKey: item.id)
             cloudTransferSpeedMeters.removeValue(forKey: item.id)
+            if transferReports.isStarted("cloud:\(item.id)") { reportCloud("cloud:\(item.id)", .receive, .cancelled, bytes: 0) }
             showToast(String(localized: "已取消下载", bundle: Bundle.module))
         } catch {
             guard self.api === api else { return }
             activeTransfers.removeValue(forKey: item.id)
             activeCancelTokens.removeValue(forKey: item.id)
             cloudTransferSpeedMeters.removeValue(forKey: item.id)
+            if transferReports.isStarted("cloud:\(item.id)") { reportCloud("cloud:\(item.id)", .receive, .failed, bytes: 0, error: error) }
             showToast(String(localized: "下载失败：\(error.localizedDescription)", bundle: Bundle.module))
         }
     }

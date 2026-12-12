@@ -12,7 +12,8 @@ class AppLog {
     String? home,
     this.maxBytes = 512 * 1024,
     DateTime Function()? clock,
-  })  : _file = File('${directory.path}${Platform.pathSeparator}dropdrawer.log'),
+  })  : _directory = directory,
+        _file = File('${directory.path}${Platform.pathSeparator}dropdrawer.log'),
         _home = home ?? Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'],
         _clock = clock ?? DateTime.now {
     directory.createSync(recursive: true);
@@ -21,8 +22,15 @@ class AppLog {
   /// The app-wide log, set up in `main`; `null` until then and in tests.
   static AppLog? instance;
 
+  final Directory _directory;
   final File _file;
   final String? _home;
+
+  /// The folder native code (the P2P core) writes its own logs into.
+  String get directory => _directory.path;
+
+  /// Native logs kept next to this one, included in reports.
+  static const nativeLogs = ['p2p.log'];
   final DateTime Function() _clock;
   final int maxBytes;
 
@@ -39,10 +47,16 @@ class AppLog {
   }
 
   /// Both files, oldest first.
-  String read() {
+  String read() => _readPair(_file);
+
+  static String _readPair(File file) {
     final buffer = StringBuffer();
-    for (final file in [_previous, _file]) {
-      if (file.existsSync()) buffer.write(file.readAsStringSync());
+    for (final f in [File('${file.path}.1'), file]) {
+      try {
+        if (f.existsSync()) buffer.write(f.readAsStringSync());
+      } on FileSystemException {
+        // A file being rotated right now is simply left out.
+      }
     }
     return buffer.toString();
   }
@@ -59,6 +73,14 @@ class AppLog {
       ..writeln()
       ..writeln('---- log ----')
       ..write(read());
+    for (final name in nativeLogs) {
+      final text = _readPair(File('${_directory.path}${Platform.pathSeparator}$name'));
+      if (text.isEmpty) continue;
+      buffer
+        ..writeln()
+        ..writeln('---- $name ----')
+        ..write(redact(text));
+    }
     return buffer.toString();
   }
 

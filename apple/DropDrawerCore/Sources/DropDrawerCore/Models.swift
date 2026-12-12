@@ -899,8 +899,13 @@ public struct ClientConfig: Codable, Sendable, Equatable {
     public var push: PushClientConfig?
     public var p2pRelayUrl: String?
     public var accountP2pRelayUrl: String?
+    /// The server's current terms, and whether this account has yet to accept them.
+    public var terms: TermsInfo?
+    public var termsOutdated: Bool = false
 
     enum CodingKeys: String, CodingKey {
+        case terms
+        case termsOutdated = "terms_outdated"
         case serverVersion = "server_version"
         case features
         case announcement
@@ -935,6 +940,8 @@ public struct ClientConfig: Codable, Sendable, Equatable {
         push = try? c.decodeIfPresent(PushClientConfig.self, forKey: .push)
         accountP2pRelayUrl = try c.decodeIfPresent(String.self, forKey: .accountP2pRelayUrl)
         p2pRelayUrl = try? c.decodeIfPresent(String.self, forKey: .p2pRelayUrl)
+        terms = try? c.decodeIfPresent(TermsInfo.self, forKey: .terms)
+        termsOutdated = (try? c.decodeIfPresent(Bool.self, forKey: .termsOutdated)) ?? false
     }
 }
 

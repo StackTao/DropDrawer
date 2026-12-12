@@ -2266,6 +2266,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String get diagnosticsSaved => '诊断日志已保存到下载文件夹';
 
   @override
+  String get termsUpdated => '服务条款已更新';
+
+  @override
+  String get termsUpdatedBody => '请阅读新版条款并确认同意。';
+
+  @override
+  String get termsView => '查看';
+
+  @override
+  String get termsAgree => '同意';
+
+  @override
   String diagnosticsFailed(Object e) {
     return '导出诊断日志失败: $e';
   }

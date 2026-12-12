@@ -341,6 +341,40 @@ class DropDrawerController extends ChangeNotifier {
       !(clientConfig?.features.disabledStorageKinds.contains(kind) ?? false);
 
   /// The announcement to show, unless the user already closed this revision.
+  String? _acceptedTermsVersion;
+  bool acceptingTerms = false;
+
+  /// New terms this account has not accepted yet; `null` when up to date.
+  TermsInfo? get termsToAccept {
+    final cfg = clientConfig;
+    final terms = cfg?.terms;
+    if (cfg == null || terms == null || !cfg.termsOutdated) return null;
+    return terms.version == _acceptedTermsVersion ? null : terms;
+  }
+
+  Future<void> acceptCurrentTerms() async {
+    final terms = termsToAccept;
+    if (terms == null || acceptingTerms) return;
+    acceptingTerms = true;
+    notifyListeners();
+    try {
+      await postTermsAcceptance(terms.version);
+      _acceptedTermsVersion = terms.version;
+    } catch (e) {
+      statusBanner = l10n.saveFailedColon(e);
+    } finally {
+      acceptingTerms = false;
+      notifyListeners();
+    }
+  }
+
+  @protected
+  Future<void> postTermsAcceptance(String version) async {
+    final api = _api;
+    if (api == null) throw StateError('signed out');
+    await api.acceptTerms(version);
+  }
+
   ClientAnnouncement? get activeAnnouncement {
     final a = clientConfig?.announcement;
     if (a == null || a.id == _dismissedAnnouncementId) return null;
@@ -1039,6 +1073,7 @@ class DropDrawerController extends ChangeNotifier {
       localNodeInfo = p2p.start(
         dataDir: p2pDir,
         customRelayUrl: preferredP2pRelayUrl,
+        logDir: AppLog.instance?.directory,
       );
       p2pReady = true;
       final previousCount = localFilePaths.length;

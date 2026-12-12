@@ -1,5 +1,6 @@
 mod browser_share;
 pub mod ffi;
+pub mod native_log;
 mod transfers;
 
 use transfers::{CANCEL_CODE, Cancelled, PROBE_CODE, Transfer, Transfers, while_connected};
@@ -52,6 +53,9 @@ pub struct P2pConfig {
     /// If true, disable relay servers (useful for pure LAN / offline testing).
     #[serde(default)]
     pub disable_relay: bool,
+    /// Apps pass their log folder; warnings and panics then go to `p2p.log` there.
+    #[serde(default)]
+    pub log_dir: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1231,6 +1235,7 @@ mod tests {
                         data_dir: dir.path().join(name).display().to_string(),
                         custom_relay_url: None,
                         disable_relay: true,
+                        log_dir: None,
                     },
                     true,
                 )
@@ -1354,6 +1359,7 @@ mod tests {
                 data_dir: dir_a.path().to_string_lossy().to_string(),
                 custom_relay_url: None,
                 disable_relay: true,
+                log_dir: None,
             },
             true,
         )
@@ -1365,6 +1371,7 @@ mod tests {
                 data_dir: dir_b.path().to_string_lossy().to_string(),
                 custom_relay_url: None,
                 disable_relay: true,
+                log_dir: None,
             },
             true,
         )
@@ -1477,6 +1484,7 @@ mod tests {
                 data_dir: dir.join(name).display().to_string(),
                 custom_relay_url: None,
                 disable_relay: true,
+                log_dir: None,
             },
             true,
         )

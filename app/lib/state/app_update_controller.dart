@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -39,6 +40,7 @@ class AppUpdateController extends ChangeNotifier {
   static const _autoCheckKey = 'update_auto_check';
   static const _lastCheckKey = 'update_last_check';
   static const _dismissedKey = 'update_dismissed_version';
+  static const _installIdKey = 'update_install_id';
 
   final DrawerWindowService window;
   final AppUpdateService _service;
@@ -155,7 +157,11 @@ class AppUpdateController extends ChangeNotifier {
     message = null;
     notifyListeners();
     try {
-      final result = await _service.check(version, platform);
+      final result = await _service.check(
+        version,
+        platform,
+        installId: quiet ? await _installId() : null,
+      );
       try {
         final prefs = await SharedPreferences.getInstance();
         await prefs.setInt(_lastCheckKey, DateTime.now().millisecondsSinceEpoch);
@@ -176,6 +182,21 @@ class AppUpdateController extends ChangeNotifier {
       }
     }
     if (!_disposed) notifyListeners();
+  }
+
+  /// A random id kept on this device that places it in staged rollouts.
+  Future<String?> _installId() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final existing = prefs.getString(_installIdKey);
+      if (existing != null) return existing;
+      final random = Random.secure();
+      final id = List.generate(16, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+      await prefs.setString(_installIdKey, id);
+      return id;
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Downloads, verifies and installs the update. On desktop the app quits and

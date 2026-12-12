@@ -109,6 +109,11 @@ pub unsafe extern "C" fn dropdrawer_p2p_start(config_json: *const c_char) -> *mu
     ffi_call(|| -> Result<_, String> {
         let raw = unsafe { parse_c_str(config_json)? };
         let cfg: P2pConfig = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+        if let Some(dir) = cfg.log_dir.as_deref().filter(|d| !d.is_empty()) {
+            if let Err(err) = crate::native_log::init(std::path::Path::new(dir)) {
+                tracing::warn!("P2P log file unavailable: {err}");
+            }
+        }
         // Restarting must not leave the previous endpoint running and bound.
         let _lifecycle = lifecycle();
         let previous = node_slot().take();

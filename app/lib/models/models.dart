@@ -245,7 +245,13 @@ class ClientConfig {
   final String? p2pRelayUrl;
   final String? accountP2pRelayUrl;
 
+  /// The server's current terms, and whether this account has yet to accept them.
+  final TermsInfo? terms;
+  final bool termsOutdated;
+
   const ClientConfig({
+    this.terms,
+    this.termsOutdated = false,
     this.serverVersion = '',
     this.features = const ClientFeatures(),
     this.announcement,
@@ -272,6 +278,8 @@ class ClientConfig {
         fcm: json['push'] is Map<String, dynamic>
             ? FcmClientOptions.fromJson((json['push'] as Map<String, dynamic>)['fcm'])
             : null,
+        terms: TermsInfo.fromJson(json['terms']),
+        termsOutdated: json['terms_outdated'] == true,
       );
 }
 

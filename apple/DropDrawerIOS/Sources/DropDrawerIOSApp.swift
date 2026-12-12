@@ -11,6 +11,8 @@ final class DropDrawerIOSAppDelegate: NSObject, UIApplicationDelegate, UNUserNot
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
+        AppLog.installExceptionHandler()
+        AppLog.shared?.info("started on iOS")
         UNUserNotificationCenter.current().delegate = self
         return true
     }

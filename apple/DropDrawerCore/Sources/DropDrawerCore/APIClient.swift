@@ -751,6 +751,19 @@ public final class APIClient: @unchecked Sendable {
         }
     }
 
+    /// Anonymous transfer outcomes for the server's statistics.
+    public func reportTransfers(_ reports: [TransferReport]) async throws {
+        let rows = try JSONSerialization.jsonObject(with: JSONEncoder().encode(reports))
+        let req = try makeRequest("/api/telemetry/transfers", method: "POST", jsonBody: ["reports": rows])
+        _ = try await perform(req)
+    }
+
+    /// Records that this account accepts the server's current terms.
+    public func acceptTerms(version: String) async throws {
+        let req = try makeRequest("/api/auth/me/terms", method: "POST", jsonBody: ["version": version])
+        _ = try await perform(req)
+    }
+
     /// Registers this device's APNs token so the server can notify it while the
     /// app is in the background. `sandbox` matches the app's provisioning profile.
     public func registerPushToken(deviceId: String, token: String, sandbox: Bool) async throws {

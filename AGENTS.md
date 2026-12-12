@@ -35,6 +35,9 @@
 4e. **预览授权（`routes/preview_grants.rs`）一次只扣一次下载**：分享页用 `POST /api/s/{code}/visit` 取得两小时授权，只保存在本页内存。通过 `preview-grant` 的 JSON 请求体换取绑定分享、文件和用途的签名令牌。只有单文件令牌可进入取件 URL。不同页面独立。同一 IPv4 或 IPv6 /64 每分钟最多新建 64 份，同时有效最多 256 份，单分享 512 份，全站 8192 份。达到上限时拒绝新申请，保留已有授权及其获取其他文件的能力。首次云端读取或批准局域网领取时事务计次，限次混合分享展示文字时即计次并返回本页授权。分段、保存、跨文件和跨网络重试共用额度。每次取件重查分享和文件归属，预览还要检查开关。旧单文件授权继续按文件生效。存储后端的 `resolve_share_range` 必须经 `partial_content()` 校验对方确实返回 206 和完全一致的 `Content-Range`，不支持分段的后端（quark、baidu）`supports_ranges()` 保持 `false`。pdf.js 的 CMap 和标准字体按文件单独嵌入（`vendor/documents/assets.rs` 由 `build.mjs` 生成，资源名带 `cmap-` / `font-` 前缀），不要恢复成整包 JSON。
 4f. **外部预览服务（`crate::preview_providers`、`routes/preview_external.rs`）只读、只取授权文件**：服务列表和 `public_origin` 是 `PreviewSettings` 的一部分，类型和打开方式存成字符串（不认识的类型保留但不使用）；修改它们需要超级管理员。OnlyOffice 密钥只在服务器上，`with_defaults_filled()` 只回 `has_secret`，保存时留空表示保留原值；不要把密钥放进 `public_config()`。OnlyOffice 配置必须在服务端生成并签名，保持 `mode: view`；WOPI 宿主只实现 CheckFileInfo 和 GetFile，`ReadOnly`，不实现锁和写入，访问令牌就是预览授权。服务取文件的地址只能由服务端或前端用配置的公网地址拼出，不要采用请求的 `Host`。网址模板的协议和域名不能含占位符，前端填入的值都要编码。分享页 CSP 由 `share_page_csp()` 按启用的服务生成。新增服务类型时同步 `KINDS`、`provider_origins()`、`external.mjs`、`admin-preview.js` 的预设与说明，以及冒烟测试。
 
+4h. **传输上报和诊断日志不带内容**：客户端（`transfer_reporter.dart`、`TransferReporter.swift`）只上报方向、方式、结果、字节数、耗时和粗略错误码，服务端 `telemetry::validate` 拒绝不在白名单里的值，`/metrics` 没有 `DROPDRAWER_METRICS_TOKEN` 时返回 404。本地日志（`app_log.dart`、`AppLog.swift`）写入时遮掉家目录、令牌和密码参数，只在用户导出时离开设备。P2P 内核的日志目录经 `P2pConfig.log_dir` 传入（不新增 C 导出符号），写 `p2p.log`。
+4i. **软件内更新的渠道与灰度**：`DROPDRAWER_CHANNEL` 不是 `direct` 的商店版、Flatpak 安装都不检查更新。发布说明里的 `DropDrawer-Rollout: N%` 只限制自动检查（按安装 ID 和版本号分桶），手动检查始终能看到最新版；`sync_update_mirror.py` 把它写成镜像清单的 `rollout` 字段。
+
 ### P2P & 传输安全不变量
 4. **C-ABI 符号变更需同步双端与文档**：修改 `crates/p2p-core/src/ffi.rs` 导出函数时，必须同步更新 `app/lib/services/p2p_ffi.dart`、重新编译本机动态库，并确认 CI 中的符号检查同步。
 5. **`TransferCancelToken` 必须支持多监听器**：`app/lib/services/api_client.dart` 中的 `TransferCancelToken.attach()` 维护回调列表（严禁改回单回调覆盖）。
