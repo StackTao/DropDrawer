@@ -382,8 +382,9 @@ def deliver_snapshot(server, token, snapshot, payload, key, sha, interactive):
             "cloud_ready": True, "already_available": already_available, "expires_at": item.get("expires_at")}
 
 
-def push(args):
-    cfg = desktop_config(args)
+def push_file(file, *, standalone=False, interactive=False):
+    """Upload one regular file; returns (receipt, path, size). Prints only to stderr."""
+    cfg = desktop_config(argparse.Namespace(standalone=standalone))
     if cfg is not None:
         info = desktop_request(cfg)
         device = info["device_id"]
@@ -391,12 +392,11 @@ def push(args):
     else:
         server, token, device = active_session()
         enabled = device_config(server, token, device)["features"]["cloud_upload_enabled"]
-    path = Path(args.file)
+    path = Path(file).expanduser()
     if not path.is_file():
         raise Failure(t(f"请选择一个普通文件：{path}", f"Expected one regular file: {path}"), "invalid_file")
     if not enabled:
         raise Failure(t("当前账号未启用云端上传。", "Cloud upload is disabled for this account."), "forbidden")
-    interactive = not args.json and sys.stderr.isatty()
     # Capture exactly the bytes hashed, even if a build replaces its output during upload.
     with path.open("rb") as src, tempfile.TemporaryFile() as snapshot:
         before = os.fstat(src.fileno())
@@ -426,6 +426,12 @@ def push(args):
                 if interactive:
                     print(t("连接暂时失败，正在重试同一条目…", "Temporary failure. Retrying the same item…"), file=sys.stderr)
                 time.sleep(1)
+    return receipt, path, size
+
+
+def push(args):
+    interactive = not args.json and sys.stderr.isatty()
+    receipt, path, size = push_file(args.file, standalone=getattr(args, "standalone", False), interactive=interactive)
     if args.json:
         print(json.dumps(receipt))
     else:
@@ -447,7 +453,7 @@ def push(args):
 def main():
     parser = argparse.ArgumentParser(prog="dropdrawer", description=t("推送指定文件到自己的 DropDrawer 抽屉。", __doc__),
                                      formatter_class=argparse.RawDescriptionHelpFormatter,
-                                     epilog='dropdrawer login\ndropdrawer status\ndropdrawer push -- "./build/My App.apk"')
+                                     epilog='dropdrawer login\ndropdrawer status\ndropdrawer push -- "./build/My App.apk"\ndropdrawer mcp --print-config')
     parser.add_argument("--version", action="version", version="%(prog)s " + VERSION)
     commands = parser.add_subparsers(dest="command")
     if getattr(sys, "frozen", False):
@@ -467,6 +473,9 @@ def main():
     send.add_argument("--json", action="store_true", help=t("输出机器可读的投递回执", "Print a machine-readable receipt"))
     for command in (info, send):
         command.add_argument("--standalone", action="store_true", help=t("使用独立 CLI 账号", "Use the standalone CLI account"))
+    server = commands.add_parser("mcp", help=t("作为 MCP 服务运行（stdio），供 AI 工具调用", "Run as an MCP server over stdio for AI tools"))
+    server.add_argument("--print-config", action="store_true",
+                        help=t("输出 AI 工具的 mcpServers 配置", "Print the mcpServers entry for AI tools"))
     commands.add_parser("logout", help=t("清除本地保存的登录会话", "Forget the saved local session"))
     args = parser.parse_args()
     if not args.command:
@@ -482,6 +491,15 @@ def main():
             push(args)
         elif args.command == "status":
             status(args)
+        elif args.command == "mcp":
+            # Installed copies have no .py name, so the module sits beside the script.
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            import dropdrawer_mcp
+            if args.print_config:
+                argv = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, str(Path(__file__).resolve())]
+                print(json.dumps(dropdrawer_mcp.client_config(argv), indent=2))
+            else:
+                dropdrawer_mcp.serve(dropdrawer_mcp.AccountBackend(sys.modules[__name__]))
         else:
             session = read_session()
             if session:

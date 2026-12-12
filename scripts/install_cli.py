@@ -78,6 +78,7 @@ def main(argv=None, *, packaged=False):
     ).encode()
     files = []
     cli_marker = b"Upload an explicit local file to a DropDrawer account."
+    mcp_marker = b"A Model Context Protocol server (stdio) for the user's own DropDrawer."
     desktop_marker = b"Use the desktop helper installed with this app."
     keep_cli = args.uninstall and args.skill_dir and any(
         other not in folders and (other / "SKILL.md").is_file()
@@ -99,8 +100,12 @@ def main(argv=None, *, packaged=False):
     else:
         data = cli.read_bytes()
         files.append((bin_dir / "dropdrawer.py" if windows else exe, data, 0o755, cli_marker))
+        # The MCP server module is imported from beside the script that runs it.
+        mcp = cli.with_name("dropdrawer_mcp.py").read_bytes()
+        files.append((bin_dir / "dropdrawer_mcp.py", mcp, 0o644, mcp_marker))
         for folder in folders:
             files.append((folder / "scripts/dropdrawer.py", data, 0o644, cli_marker))
+            files.append((folder / "scripts/dropdrawer_mcp.py", mcp, 0o644, mcp_marker))
     if windows and (not packaged or (bin_dir / "dropdrawer.cmd").exists()):
         launcher = ('@rem DropDrawer CLI launcher\r\n@echo off\r\n' +
                     ('"%~dp0dropdrawer.exe"' if packaged else

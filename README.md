@@ -152,6 +152,8 @@ Run `dropdrawer` for quick-start examples. Login shows the destination server an
 
 For scripts, use `status --json` or `push --json`. Success writes JSON to stdout. Runtime errors write `error.code`, `message` and `retryable` to stderr and leave stdout empty. Exit code 4 requests sign-in and 130 indicates cancellation. Receipts include `already_available` and the server’s `expires_at`.
 
+`dropdrawer mcp` runs the CLI as an MCP server over stdio for AI tools, with the tools `list_items`, `push_file`, `send_text` and `pull_item`. `pull_item` saves a cloud copy into `~/Downloads/DropDrawer` (or `dest_dir`) under a free name after checking its SHA-256; text items come back inline. `dropdrawer mcp --print-config` prints the `mcpServers` entry to paste into a tool's MCP settings. The tools use the account from `dropdrawer login`; `push_file` prefers the desktop app's AI file delivery when it is on.
+
 Run the one-line installer again to upgrade. To uninstall this build, run the downloaded executable with `install --uninstall`. For a custom agent skills directory pass `install --skill-dir <directory>` and use the same directory for uninstall. Local sign-in state is preserved.
 
 `dropdrawer logout` clears the local session token. The session file is owner-only on macOS/Linux. Windows protects the token with the current user's DPAPI.

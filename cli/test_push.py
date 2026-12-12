@@ -45,6 +45,12 @@ class InteractionTest(unittest.TestCase):
             result = subprocess.run([str(exe), "status", "--json"], env=env, capture_output=True)
             self.assertEqual((result.returncode, result.stdout), (4, b""))
             self.assertEqual(json.loads(result.stderr)["error"]["code"], "auth_required")
+            # AI tools start the installed command as an MCP server.
+            hello = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}) + "\n"
+            for command in ([str(exe), "mcp"], [sys.executable, str(bundled), "mcp"]):
+                served = subprocess.run(command, env=env, input=hello.encode(), capture_output=True, check=True)
+                tools = {tool["name"] for tool in json.loads(served.stdout)["result"]["tools"]}
+                self.assertIn("push_file", tools)
             skill = root / "codex/skills/dropdrawer-push/SKILL.md"
             skill.write_text("locally edited skill")
             conflict = subprocess.run(installer + ["--uninstall"], env=env, capture_output=True)
@@ -229,6 +235,19 @@ class PushTest(unittest.TestCase):
         self.assertEqual(cli.api(server, "GET", "/api/drawer/items", token=other["token"]), [])
         with self.assertRaises(error.HTTPError):
             request.urlopen(request.Request(url, headers={"Authorization": "Bearer " + other["token"]}))
+        # The same session answers an AI tool over MCP: list, pull back with a digest check, send text.
+        calls = [("send_text", {"text": "from an agent"}), ("list_items", {"limit": 5}),
+                 ("pull_item", {"item_id": first["item_id"], "dest_dir": str(work / "pulled")})]
+        lines = "".join(json.dumps({"jsonrpc": "2.0", "id": n, "method": "tools/call",
+                                    "params": {"name": name, "arguments": arguments}}) + "\n"
+                        for n, (name, arguments) in enumerate(calls))
+        served = subprocess.run([str(exe), "mcp"], input=lines.encode(), capture_output=True, check=True, cwd=work)
+        results = [json.loads(json.loads(line)["result"]["content"][0]["text"]) for line in served.stdout.splitlines()]
+        sent, listed, pulled = results
+        self.assertEqual({row["id"] for row in listed}, {first["item_id"], sent["item_id"]})
+        self.assertEqual(next(row["text"] for row in listed if row["kind"] == "text"), "from an agent")
+        self.assertEqual(Path(pulled["path"]).read_bytes(), payload)
+        self.assertEqual(Path(pulled["path"]).parent, work / "pulled")
         path.write_bytes(b"")
         empty = json.loads(subprocess.check_output(command, cwd=work))
         self.assertNotEqual(empty["item_id"], first["item_id"])
@@ -241,6 +260,7 @@ class PushTest(unittest.TestCase):
         self.assertEqual(cli.read_session()["server"], server)
         subprocess.run(installer + ["--uninstall"], check=True)
         self.assertFalse(exe.exists())
+        self.assertFalse(exe.with_name("dropdrawer_mcp.py").exists())
         self.assertFalse((work / "codex/skills/dropdrawer-push/SKILL.md").exists())
 
 
