@@ -2255,4 +2255,18 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get acceptTermsFirst => '请先阅读并同意服务条款';
+
+  @override
+  String get exportDiagnostics => '导出诊断日志';
+
+  @override
+  String get exportDiagnosticsSubtitle => '日志只保存在本机，不会自动上传；导出后由你决定发给谁';
+
+  @override
+  String get diagnosticsSaved => '诊断日志已保存到下载文件夹';
+
+  @override
+  String diagnosticsFailed(Object e) {
+    return '导出诊断日志失败: $e';
+  }
 }

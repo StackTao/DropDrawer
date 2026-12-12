@@ -734,3 +734,30 @@ pub struct RegisterPushTokenRequest {
     #[serde(default)]
     pub sandbox: bool,
 }
+
+/// One finished transfer, reported by a client so the operator can see how
+/// often files go peer to peer, through a relay or through the cloud.
+/// Carries no file names or addresses.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TransferReport {
+    /// `"send"` | `"receive"`
+    pub direction: String,
+    /// `"p2p_direct"` | `"p2p_relay"` | `"cloud"` | `"browser_lan"`
+    pub path: String,
+    /// `"ok"` | `"failed"` | `"cancelled"`
+    pub outcome: String,
+    pub bytes: u64,
+    pub duration_ms: u64,
+    /// Short snake_case failure code, never a message or a path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub platform: Option<String>,
+}
+
+/// Body of `POST /api/telemetry/transfers`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct TransferReportBatch {
+    #[serde(default)]
+    pub reports: Vec<TransferReport>,
+}

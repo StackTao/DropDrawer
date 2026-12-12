@@ -19,10 +19,12 @@ pub(crate) use preview::PreviewKey;
 mod push;
 mod reports;
 mod terms;
+mod transfer_stats;
 mod system;
 
 pub use push::PushTokenRecord;
 pub use reports::{BlockedContentRow, ReportFiled, ShareReportRow};
+pub use transfer_stats::TransferSummaryRow;
 
 pub use admins::{AdminAccount, AdminAccountSummary, AdminRole};
 
@@ -452,6 +454,7 @@ impl Database {
         push::migrate(&conn)?;
         reports::migrate(&conn)?;
         terms::migrate(&conn)?;
+        transfer_stats::migrate(&conn)?;
         // The backend kind gets its own column so statistics never need to read
         // the (encrypted) configuration. Backfill it while configs are still plaintext.
         let _ = conn.execute("ALTER TABLE storage_backends ADD COLUMN kind TEXT", []);

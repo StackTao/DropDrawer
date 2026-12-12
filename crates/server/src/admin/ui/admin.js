@@ -781,9 +781,9 @@
   }
 
   async function loadOverview() {
-    const results = await run(null, () => Promise.all([api("/api/admin/overview"), api("/api/admin/system")]));
+    const results = await run(null, () => Promise.all([api("/api/admin/overview"), api("/api/admin/system"), api("/api/admin/transfers?days=7")]));
     if (!results) return;
-    [S.overview, S.system] = results;
+    [S.overview, S.system, S.transfers] = results;
     loadGithubDownloads();
     renderNav();
     if (S.page === "overview") renderPage({ keepScroll: true });
@@ -843,6 +843,24 @@
         }))
         : empty("database", t("还没有用户添加存储后端")));
 
+    const pathLabels = { p2p_direct: t("P2P 直连"), p2p_relay: t("P2P 中继"), cloud: t("云端中转"), browser_lan: t("浏览器局域网") };
+    const transfers = S.transfers || [];
+    const transferTotal = transfers.reduce((s, r) => s + r.ok + r.failed + r.cancelled, 0);
+    const transferCard = h("div", { class: "card" },
+      h("div", { class: "card-head" }, h("div", null, h("h2", { text: t("传输方式（近 7 天）") }), h("p", { text: t("客户端上报的传输次数与成功率，不含文件名") }))),
+      transferTotal
+        ? h("div", { class: "bars", role: "list" }, transfers.map((r) => {
+          const count = r.ok + r.failed + r.cancelled;
+          const rate = Math.round((r.ok / Math.max(1, r.ok + r.failed)) * 100);
+          const fill = h("div", { class: "bar-fill" });
+          fill.style.width = Math.max(3, (count / transferTotal) * 100) + "%";
+          return h("div", { class: "bar-row", role: "listitem", title: t("成功 {ok} · 失败 {failed} · 取消 {cancelled} · {bytes}", { ok: fmtNum(r.ok), failed: fmtNum(r.failed), cancelled: fmtNum(r.cancelled), bytes: fmtBytes(r.bytes) }) },
+            h("span", { class: "name", text: pathLabels[r.path] || r.path }),
+            h("div", { class: "bar-track" }, fill),
+            h("span", { class: "val", text: t("{count} 次 · {rate}%", { count: fmtNum(count), rate }) }));
+        }))
+        : empty("download", t("还没有客户端上报传输记录")));
+
     const sysCard = h("div", { class: "card" },
       h("div", { class: "card-head" }, h("div", null, h("h2", { text: t("系统") }))),
       sys ? h("dl", { class: "kv" },
@@ -889,7 +907,7 @@
         kpi("download", t("GitHub 安装包下载量"), S.githubDownloads ? fmtNum(S.githubDownloads.total) : "—", null,
           S.githubDownloads ? t("所有公开版本 · 更新于 {time}", { time: fmtDate(S.githubDownloads.updated_at) })
             : S.githubDownloads === undefined ? t("正在读取 GitHub 统计") : t("暂时无法获取 GitHub 统计"))),
-      h("div", { class: "grid-3" }, policies, h("div", { class: "page" }, kinds, maintenance)),
+      h("div", { class: "grid-3" }, policies, h("div", { class: "page" }, kinds, transferCard, maintenance)),
       h("div", { class: "grid-3" }, recent, sysCard));
   }
 

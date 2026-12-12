@@ -488,6 +488,16 @@ class _PreferencesViewState extends State<PreferencesView> {
           ],
         ),
         UpdateSettings(updates: c.updates, mobile: true),
+        PhoneSection(
+          footer: l10n.exportDiagnosticsSubtitle,
+          children: [
+            PhoneRow(
+              title: l10n.exportDiagnostics,
+              action: true,
+              onTap: c.exportDiagnostics,
+            ),
+          ],
+        ),
       ],
     );
   }
@@ -1333,6 +1343,13 @@ class _PreferencesViewState extends State<PreferencesView> {
                   UpdateSettings(
                     updates: c.updates,
                     mobile: c.windowService.isMobile,
+                  ),
+                  const GroupDivider(),
+                  _AccountActionRow(
+                    title: l10n.exportDiagnostics,
+                    subtitle: l10n.exportDiagnosticsSubtitle,
+                    buttonLabel: l10n.exportDiagnostics,
+                    onPressed: c.exportDiagnostics,
                   ),
                 ],
               ),

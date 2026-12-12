@@ -15,6 +15,7 @@ pub mod secret_box;
 pub mod settings;
 pub mod state;
 pub mod storage;
+pub mod telemetry;
 pub mod terms_page;
 
 use std::sync::Arc;

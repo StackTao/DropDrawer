@@ -7,6 +7,7 @@ pub(crate) mod preview_external;
 pub(crate) mod preview_grants;
 mod preview_origin;
 mod reports;
+mod telemetry;
 pub use preview_origin::preview_router;
 mod share_ticket;
 mod shares;
@@ -90,6 +91,8 @@ pub fn build_router_with_cors(state: Arc<AppState>, allowed_origins: Option<&[St
 
     Router::new()
         .route("/health", get(health))
+        .route("/metrics", get(telemetry::metrics))
+        .route("/api/telemetry/transfers", post(telemetry::report_transfers))
         .route("/privacy", get(crate::google_login::privacy_notice))
         .route("/terms", get(crate::terms_page::terms_page))
         // Auth

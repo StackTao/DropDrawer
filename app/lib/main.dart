@@ -5,10 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'l10n/l10n.dart';
 import 'state/drawer_controller.dart';
+import 'services/app_log.dart';
 import 'services/session_token_store.dart';
 import 'ui/drawer_screen.dart';
 import 'ui/login_screen.dart';
@@ -18,6 +20,7 @@ bool get _isMobile => Platform.isIOS || Platform.isAndroid;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await _startLog();
   if (_isMobile) {
     // Phones follow the system appearance; the desktop drawer is always dark.
     MacPalette.use(
@@ -36,6 +39,18 @@ Future<void> main() async {
   await initializeDateFormatting();
   AppLocale.apply(AppLanguage.fromId(initialPrefs?.getString(AppLocale.prefsKey)));
   runApp(DropDrawerApp(initialPrefs: initialPrefs, initialToken: initialToken));
+}
+
+Future<void> _startLog() async {
+  try {
+    final support = await getApplicationSupportDirectory();
+    final log = AppLog(directory: Directory('${support.path}${Platform.pathSeparator}logs'));
+    log.installErrorHooks();
+    log.info('started on ${Platform.operatingSystem}');
+    AppLog.instance = log;
+  } catch (e) {
+    debugPrint('app log unavailable: $e');
+  }
 }
 
 void _applySystemBars() {

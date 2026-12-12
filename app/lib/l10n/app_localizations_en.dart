@@ -2586,4 +2586,19 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get acceptTermsFirst => 'Read and accept the terms of service first';
+
+  @override
+  String get exportDiagnostics => 'Export diagnostics';
+
+  @override
+  String get exportDiagnosticsSubtitle =>
+      'The log stays on this device and is never uploaded. You choose who to send the export to.';
+
+  @override
+  String get diagnosticsSaved => 'Diagnostics saved to your downloads folder';
+
+  @override
+  String diagnosticsFailed(Object e) {
+    return 'Could not export diagnostics: $e';
+  }
 }

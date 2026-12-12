@@ -652,5 +652,9 @@
   "downloadedVia": "Downloaded via {transport}",
   "termsAgreePrefix": "I have read and agree to the",
   "termsOfService": "Terms of Service",
-  "acceptTermsFirst": "Read and accept the terms of service first"
+  "acceptTermsFirst": "Read and accept the terms of service first",
+  "exportDiagnostics": "Export diagnostics",
+  "exportDiagnosticsSubtitle": "The log stays on this device and is never uploaded. You choose who to send the export to.",
+  "diagnosticsSaved": "Diagnostics saved to your downloads folder",
+  "diagnosticsFailed": "Could not export diagnostics: {e}"
 }

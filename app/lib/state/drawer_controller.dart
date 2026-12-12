@@ -18,7 +18,9 @@ import '../services/api_client.dart';
 import '../services/desktop_delivery.dart';
 import '../services/session_token_store.dart';
 import '../services/drawer_window_service.dart';
+import '../services/app_log.dart';
 import '../services/p2p_ffi.dart';
+import '../services/transfer_reporter.dart';
 import 'app_update_controller.dart';
 import '../l10n/l10n.dart';
 
@@ -57,6 +59,10 @@ class DropDrawerController extends ChangeNotifier {
 
   final DrawerWindowService windowService = DrawerWindowService();
   final P2pFfiBridge p2p = P2pFfiBridge();
+  late final TransferReporter _transferReports = TransferReporter(send: (batch) async {
+    final api = _api;
+    if (api != null) await api.reportTransfers(batch);
+  });
 
   ApiClient? _api;
   late final _delivery = DesktopDelivery(() {
@@ -821,6 +827,8 @@ class DropDrawerController extends ChangeNotifier {
     _pendingCloudUploads.clear();
     _syncPlatformTransferState();
     p2p.shutdown();
+    unawaited(_transferReports.flush());
+    _transferReports.reset();
 
     token = null;
     user = null;
@@ -1082,6 +1090,7 @@ class DropDrawerController extends ChangeNotifier {
       final savedPath = ev['saved_path'] as String?;
       final finished = ev['finished'] as bool? ?? false;
       final err = ev['error'] as String?;
+      _reportP2pEvent(ev, pathKind, finished, err);
 
       final transferId = ev['transfer_id'] as String;
       final sendingTo = ev['sending_to'] as String?;
@@ -1160,6 +1169,76 @@ class DropDrawerController extends ChangeNotifier {
         notifyTransferProgress(itemId);
       }
     }
+  }
+
+  void _reportP2pEvent(Map<String, dynamic> ev, String pathKind, bool finished, String? err) {
+    final key = 'p2p:${ev['transfer_id']}';
+    if (!finished) {
+      _transferReports.begin(key);
+      return;
+    }
+    _transferReports.finish(
+      key: key,
+      direction: ev['sending_to'] == null ? TransferDirection.receive : TransferDirection.send,
+      path: pathKind == 'relay' ? TransferPath.p2pRelay : TransferPath.p2pDirect,
+      outcome: ev['cancelled'] == true
+          ? TransferOutcome.cancelled
+          : err != null ? TransferOutcome.failed : TransferOutcome.ok,
+      bytes: (ev['bytes_transferred'] as num?)?.toInt() ?? 0,
+      error: err,
+    );
+    if (err != null) AppLog.instance?.warn('p2p $pathKind transfer failed: $err');
+  }
+
+  void _reportCloud(String key, TransferDirection direction, TransferOutcome outcome, int bytes, [Object? error]) {
+    _transferReports.finish(
+      key: key,
+      direction: direction,
+      path: TransferPath.cloud,
+      outcome: outcome,
+      bytes: bytes,
+      error: error,
+    );
+    if (outcome == TransferOutcome.failed) {
+      AppLog.instance?.warn('cloud ${direction.name} failed: $error');
+    }
+  }
+
+  /// Writes a diagnostics report (device details and the local log) and
+  /// hands it to the user: the share sheet on phones, the downloads folder
+  /// on desktops. Nothing is sent anywhere by itself.
+  Future<void> exportDiagnostics() async {
+    final log = AppLog.instance;
+    try {
+      if (log == null) throw StateError('log unavailable');
+      final report = log.report({
+        'App version': await _appVersion() ?? 'unknown',
+        'Server': serverUrl,
+        'Signed in': isLoggedIn ? 'yes' : 'no',
+        'P2P': p2pReady ? 'ready' : 'not ready',
+        'Active transfers': '$activeTransferCount',
+      });
+      final stamp = DateTime.now().toIso8601String().split('.').first.replaceAll(':', '-');
+      final name = 'DropDrawer-diagnostics-$stamp.txt';
+      if (windowService.isMobile) {
+        final file = File(p.join((await getTemporaryDirectory()).path, name));
+        await file.writeAsString(report);
+        if (!await windowService.shareFilesNative([file.path])) {
+          throw StateError('share sheet unavailable');
+        }
+      } else {
+        final dir = await _resolveDownloadDir();
+        await Directory(dir).create(recursive: true);
+        final file = File(p.join(dir, name));
+        await file.writeAsString(report);
+        statusBanner = l10n.diagnosticsSaved;
+        await windowService.revealInFinder(file.path);
+      }
+    } catch (e, stack) {
+      log?.error(e, stack, context: 'diagnostics');
+      statusBanner = l10n.diagnosticsFailed(e);
+    }
+    notifyListeners();
   }
 
   Future<void> _connectWs() async {
@@ -1310,6 +1389,7 @@ class DropDrawerController extends ChangeNotifier {
   @override
   void dispose() {
     unawaited(_delivery.stop());
+    _transferReports.dispose();
     _api = null;
     _wsReconnectTimer?.cancel();
     _p2pPollTimer?.cancel();
@@ -1759,6 +1839,8 @@ class DropDrawerController extends ChangeNotifier {
 
     final sw = Stopwatch()..start();
     var lastNotifyMs = 0;
+    final reportKey = 'upload:$itemId';
+    _transferReports.begin(reportKey);
 
     activeTransfers[itemId] = TransferProgress(
       itemId: itemId,
@@ -1822,13 +1904,16 @@ class DropDrawerController extends ChangeNotifier {
         savedPath: filePath,
       );
       statusBanner = l10n.savedToBackend(defaultStorageBackendName);
+      _reportCloud(reportKey, TransferDirection.send, TransferOutcome.ok, total);
     } on TransferCancelledException {
+      _reportCloud(reportKey, TransferDirection.send, TransferOutcome.cancelled, 0);
       if (!identical(_api, api)) return;
       _pendingCloudUploads.remove(itemId);
       unawaited(_persistPendingCloudUploads());
       activeTransfers.remove(itemId);
       statusBanner = l10n.uploadCanceled;
     } catch (e) {
+      _reportCloud(reportKey, TransferDirection.send, TransferOutcome.failed, 0, e);
       if (!identical(_api, api)) return;
       activeTransfers[itemId] = TransferProgress(
         itemId: itemId,
@@ -1978,6 +2063,8 @@ class DropDrawerController extends ChangeNotifier {
   ) async {
     final sw = Stopwatch()..start();
     var lastNotifyMs = 0;
+    final reportKey = 'cloud:$itemId';
+    _transferReports.begin(reportKey);
 
     activeTransfers[itemId] = TransferProgress(
       itemId: itemId,
@@ -2035,12 +2122,16 @@ class DropDrawerController extends ChangeNotifier {
         savedPath: saved,
       );
       statusBanner = l10n.downloadedFromBackend(cloud.backendName);
+      _reportCloud(reportKey, TransferDirection.receive, TransferOutcome.ok, expectedSize);
     } on TransferCancelledException {
+      _reportCloud(reportKey, TransferDirection.receive, TransferOutcome.cancelled, 0);
       if (_activeCancelTokens[itemId] == cancelToken) {
         activeTransfers.remove(itemId);
         statusBanner = l10n.downloadCanceled;
       }
     } catch (e) {
+      _reportCloud(reportKey, TransferDirection.receive,
+          cancelToken.isCancelled ? TransferOutcome.cancelled : TransferOutcome.failed, 0, e);
       if (cancelToken.isCancelled) return;
       activeTransfers[itemId] = TransferProgress(
         itemId: itemId,

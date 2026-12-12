@@ -1565,16 +1565,17 @@ void main() {
           await tester.tap(guide);
           expect((ctrl.windowService as _FakeWindowService).openedUrl,
               'https://drop.stacktao.cn/?lang=en#ai-install');
-          await tester.drag(find.byType(ListView), const Offset(0, 3000));
-          await tester.pumpAndSettle();
         }
+        // The list keeps its scroll offset across the two passes; start at the top.
+        await tester.drag(find.byType(ListView), const Offset(0, 6000));
+        await tester.pumpAndSettle();
         // Row heights vary by platform. Check for each section as it passes
         // through the viewport instead of assuming it remains built at the end.
         final account = find.text('Account & Security');
         final relay = find.text('P2P relay');
         var sawAccount = account.evaluate().isNotEmpty;
         var sawRelay = relay.evaluate().isNotEmpty;
-        for (var i = 0; i < 8; i++) {
+        for (var i = 0; i < 10; i++) {
           await tester.drag(find.byType(ListView), const Offset(0, -340));
           await tester.pump();
           expect(tester.takeException(), isNull, reason: 'mobile=$mobile step=$i');

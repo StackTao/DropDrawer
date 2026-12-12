@@ -118,6 +118,13 @@ async fn main() -> anyhow::Result<()> {
             .set_p2p_relay_url(relay.trim())
             .map_err(|err| anyhow::anyhow!("DROPDRAWER_P2P_RELAY_URL: {err}"))?;
     }
+    if let Some(token) = get("DROPDRAWER_METRICS_TOKEN").map(|raw| raw.trim().to_string()).filter(|t| !t.is_empty()) {
+        if token.len() < 24 {
+            anyhow::bail!("DROPDRAWER_METRICS_TOKEN must be at least 24 characters");
+        }
+        state.set_metrics_token(token);
+        tracing::info!("Prometheus metrics are served at /metrics");
+    }
     if let Some(push) = dropdrawer_server::push::PushService::from_settings(get)? {
         let config = push.client_config();
         tracing::info!(apns = config.apns, fcm = config.fcm.is_some(), "push notifications are enabled");

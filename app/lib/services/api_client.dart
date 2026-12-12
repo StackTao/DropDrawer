@@ -469,6 +469,18 @@ class ApiClient {
     _check(resp);
   }
 
+  /// Anonymous transfer outcomes for the server's statistics.
+  Future<void> reportTransfers(List<Map<String, dynamic>> reports) async {
+    final resp = await http
+        .post(
+          Uri.parse('$_cleanBase/api/telemetry/transfers'),
+          headers: _headers(),
+          body: jsonEncode({'reports': reports}),
+        )
+        .timeout(const Duration(seconds: 10));
+    _check(resp);
+  }
+
   Future<void> deletePushToken(String deviceId) async {
     final resp = await http
         .delete(

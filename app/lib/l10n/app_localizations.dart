@@ -4029,6 +4029,30 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'请先阅读并同意服务条款'**
   String get acceptTermsFirst;
+
+  /// No description provided for @exportDiagnostics.
+  ///
+  /// In zh, this message translates to:
+  /// **'导出诊断日志'**
+  String get exportDiagnostics;
+
+  /// No description provided for @exportDiagnosticsSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'日志只保存在本机，不会自动上传；导出后由你决定发给谁'**
+  String get exportDiagnosticsSubtitle;
+
+  /// No description provided for @diagnosticsSaved.
+  ///
+  /// In zh, this message translates to:
+  /// **'诊断日志已保存到下载文件夹'**
+  String get diagnosticsSaved;
+
+  /// No description provided for @diagnosticsFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'导出诊断日志失败: {e}'**
+  String diagnosticsFailed(Object e);
 }
 
 class _AppLocalizationsDelegate

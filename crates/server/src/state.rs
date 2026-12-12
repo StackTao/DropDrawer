@@ -121,6 +121,12 @@ pub struct AppState {
     pub failed_passcodes: AttemptLimiter,
     /// Abuse reports filed per client IP.
     pub share_reports: AttemptLimiter,
+    /// Transfer report requests per user.
+    pub telemetry_reports: AttemptLimiter,
+    /// Transfer counters for `/metrics`.
+    pub transfer_metrics: crate::telemetry::TransferMetrics,
+    /// Bearer token for `/metrics` (`DROPDRAWER_METRICS_TOKEN`); unset hides it.
+    metrics_token: std::sync::OnceLock<String>,
     /// Failed admin token attempts per client IP.
     pub failed_admin_logins: AttemptLimiter,
     /// Server-wide ceiling on failed admin token attempts (all IPs together).
@@ -353,6 +359,9 @@ impl AppState {
             failed_share_lookups: AttemptLimiter::new(60, Duration::from_secs(60)),
             failed_passcodes: AttemptLimiter::new(10, Duration::from_secs(15 * 60)),
             share_reports: AttemptLimiter::new(5, Duration::from_secs(60 * 60)),
+            telemetry_reports: AttemptLimiter::new(60, Duration::from_secs(60)),
+            transfer_metrics: Default::default(),
+            metrics_token: std::sync::OnceLock::new(),
             failed_admin_logins: AttemptLimiter::new(8, Duration::from_secs(15 * 60)),
             failed_admin_logins_global: AttemptLimiter::new(60, Duration::from_secs(15 * 60)),
             admin_challenges: AttemptLimiter::new(30, Duration::from_secs(60)),
@@ -374,6 +383,14 @@ impl AppState {
     /// Enables push notifications. Set once at startup (or in tests).
     pub fn set_push_service(&self, service: Arc<crate::push::PushService>) {
         let _ = self.push.set(service);
+    }
+
+    pub fn set_metrics_token(&self, token: String) {
+        let _ = self.metrics_token.set(token);
+    }
+
+    pub fn metrics_token(&self) -> Option<&str> {
+        self.metrics_token.get().map(String::as_str)
     }
 
     pub fn push(&self) -> Option<Arc<crate::push::PushService>> {

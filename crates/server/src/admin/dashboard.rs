@@ -43,6 +43,22 @@ pub(super) async fn overview(
     }))
 }
 
+#[derive(Debug, serde::Deserialize)]
+pub(super) struct TransferQuery {
+    #[serde(default)]
+    days: Option<u32>,
+}
+
+/// Transfer totals per path (P2P direct, relay, cloud, browser LAN).
+pub(super) async fn transfers(
+    _admin: AdminSession,
+    State(state): State<Arc<AppState>>,
+    axum::extract::Query(q): axum::extract::Query<TransferQuery>,
+) -> ApiResult<Json<Vec<crate::db::TransferSummaryRow>>> {
+    let days = q.days.unwrap_or(7).clamp(1, 90);
+    Ok(Json(state.db.transfer_summary(days).map_err(internal_err)?))
+}
+
 #[derive(Debug, Serialize)]
 pub(super) struct SystemInfo {
     version: &'static str,
