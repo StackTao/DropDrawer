@@ -123,6 +123,12 @@ extension _PhoneLayout on _DrawerScreenState {
         onSelected: () => _switchPage(_DrawerPage.share),
       ),
       PhoneMenuEntry(
+        label: l10n.nearby,
+        icon: CupertinoIcons.dot_radiowaves_left_right,
+        materialIcon: Icons.wifi_tethering,
+        onSelected: () => openNearbyPage(context, c),
+      ),
+      PhoneMenuEntry(
         label: l10n.devicesP2p,
         icon: CupertinoIcons.device_laptop,
         materialIcon: Icons.devices_outlined,

@@ -9,6 +9,7 @@ import 'oauth_confirmation.dart';
 import 'pairing_dialogs.dart';
 import 'theme.dart';
 import '../l10n/l10n.dart';
+import 'nearby_view.dart';
 
 enum _AuthMode { login, register, resetPassword }
 
@@ -646,6 +647,14 @@ class _LoginScreenState extends State<LoginScreen> {
                       Wrap(
                         alignment: WrapAlignment.center,
                         children: [
+                          if (_mode == _AuthMode.login)
+                            TextButton(
+                              onPressed: () => openNearbyPage(context, widget.controller),
+                              child: Text(
+                                l10n.nearbyNoAccount,
+                                style: TextStyle(color: MacPalette.accent, fontSize: hintSize),
+                              ),
+                            ),
                           if (_mode == _AuthMode.login)
                             TextButton(
                               onPressed: _signInWithPairing,

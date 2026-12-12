@@ -189,6 +189,14 @@ struct LoginView: View {
                     }
                 }
 
+                Section {
+                    NavigationLink {
+                        NearbyView(store: store, lan: store.lan)
+                    } label: {
+                        Label(String(localized: "不登录，传给附近的设备"), systemImage: "dot.radiowaves.left.and.right")
+                    }
+                }
+
                 if let terms = requiredTerms {
                     Section {
                         Toggle(String(localized: "我已阅读并同意服务条款"), isOn: $termsAccepted)

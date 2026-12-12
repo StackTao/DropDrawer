@@ -2845,4 +2845,86 @@ class AppLocalizationsEn extends AppLocalizations {
   String serverLinkApplied(String server) {
     return 'Server set to $server';
   }
+
+  @override
+  String get nearby => 'Nearby';
+
+  @override
+  String get nearbyNoAccount => 'Send to a nearby device without signing in';
+
+  @override
+  String get nearbyVisibility => 'Who can send to me';
+
+  @override
+  String get lanVisibilityOff => 'No one';
+
+  @override
+  String get lanVisibilityTenMinutes => 'Everyone (10 minutes)';
+
+  @override
+  String get lanVisibilityEveryone => 'Everyone';
+
+  @override
+  String get nearbyHint =>
+      'Devices on the same Wi-Fi with DropDrawer open appear here, no account needed. Nothing is sent until the other side accepts, and files don\'t pass through any server.';
+
+  @override
+  String get nearbyDevices => 'Nearby devices';
+
+  @override
+  String get nearbySearching => 'Looking for nearby devices…';
+
+  @override
+  String get nearbyNotSupported =>
+      'This build\'s transfer engine doesn\'t support nearby sharing.';
+
+  @override
+  String get nearbyReceived => 'Received files';
+
+  @override
+  String get nearbySendFiles => 'Send files';
+
+  @override
+  String get accept => 'Accept';
+
+  @override
+  String get decline => 'Decline';
+
+  @override
+  String get nearbyOffers => 'Waiting for you';
+
+  @override
+  String lanOfferArrived(String name, int count) {
+    return '$name wants to send you $count file(s)';
+  }
+
+  @override
+  String lanAccepted(String name) {
+    return '$name accepted; sending';
+  }
+
+  @override
+  String lanDeclined(String name) {
+    return '$name didn\'t accept';
+  }
+
+  @override
+  String lanSendFailed(Object error) {
+    return 'Nearby transfer failed: $error';
+  }
+
+  @override
+  String lanWaitingFor(String name) {
+    return 'Waiting for $name to accept…';
+  }
+
+  @override
+  String lanReceived(String name) {
+    return 'Received “$name”';
+  }
+
+  @override
+  String lanOfferFiles(int count, String size) {
+    return '$count file(s) · $size';
+  }
 }

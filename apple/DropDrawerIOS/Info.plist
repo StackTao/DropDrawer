@@ -60,6 +60,10 @@
 		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_dropdrawer._udp</string>
+	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>用于局域网设备间 P2P 直连传输文件。</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>

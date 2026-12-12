@@ -13,6 +13,7 @@ import '../models/models.dart';
 import '../services/drawer_window_service.dart';
 import '../state/drawer_controller.dart';
 import 'item_preview_view.dart';
+import 'nearby_view.dart';
 import 'pairing_dialogs.dart';
 import 'send_target.dart';
 import 'phone_page.dart';

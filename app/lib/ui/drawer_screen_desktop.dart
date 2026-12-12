@@ -400,6 +400,14 @@ extension _DesktopLayout on _DrawerScreenState {
               const SizedBox(width: 2),
             ],
             MacIconButton(
+              icon: CupertinoIcons.dot_radiowaves_left_right,
+              tooltip: l10n.nearby,
+              size: isMobile ? 19 : 14.5,
+              boxSize: isMobile ? 36 : 26,
+              onPressed: () => openNearbyPage(context, c),
+            ),
+            SizedBox(width: isMobile ? 4 : 2),
+            MacIconButton(
               icon: CupertinoIcons.cloud,
               tooltip: l10n.cloudStorageTransferStorage,
               size: isMobile ? 19 : 14.5,

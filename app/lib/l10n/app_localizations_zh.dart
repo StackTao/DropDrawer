@@ -2502,4 +2502,85 @@ class AppLocalizationsZh extends AppLocalizations {
   String serverLinkApplied(String server) {
     return '已填入服务器 $server';
   }
+
+  @override
+  String get nearby => '附近';
+
+  @override
+  String get nearbyNoAccount => '不登录，传给附近的设备';
+
+  @override
+  String get nearbyVisibility => '谁能发给我';
+
+  @override
+  String get lanVisibilityOff => '不接收';
+
+  @override
+  String get lanVisibilityTenMinutes => '所有人（10 分钟）';
+
+  @override
+  String get lanVisibilityEveryone => '所有人';
+
+  @override
+  String get nearbyHint =>
+      '同一个 Wi-Fi 下打开 DropDrawer 的设备会显示在这里，不需要登录。对方确认后才会开始传，文件不经过服务器。';
+
+  @override
+  String get nearbyDevices => '附近的设备';
+
+  @override
+  String get nearbySearching => '正在找附近的设备…';
+
+  @override
+  String get nearbyNotSupported => '这个版本的传输组件不支持附近传输。';
+
+  @override
+  String get nearbyReceived => '收到的文件';
+
+  @override
+  String get nearbySendFiles => '发送文件';
+
+  @override
+  String get accept => '接收';
+
+  @override
+  String get decline => '拒绝';
+
+  @override
+  String get nearbyOffers => '等你确认';
+
+  @override
+  String lanOfferArrived(String name, int count) {
+    return '$name 想发给你 $count 个文件';
+  }
+
+  @override
+  String lanAccepted(String name) {
+    return '$name 已接收，正在传输';
+  }
+
+  @override
+  String lanDeclined(String name) {
+    return '$name 没有接收';
+  }
+
+  @override
+  String lanSendFailed(Object error) {
+    return '附近传输失败：$error';
+  }
+
+  @override
+  String lanWaitingFor(String name) {
+    return '等待 $name 确认…';
+  }
+
+  @override
+  String lanReceived(String name) {
+    return '已收到「$name」';
+  }
+
+  @override
+  String lanOfferFiles(int count, String size) {
+    return '$count 个文件 · $size';
+  }
 }

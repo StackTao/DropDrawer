@@ -73,8 +73,15 @@ class P2pFfiBridge {
   _VoidToStrDart? _pollEvents;
   _VoidToStrDart? _shutdown;
   _FreeStrDart? _freeString;
+  _StrInOutDart? _lanConfigure;
+  _VoidToStrDart? _lanPoll;
+  _StrInOutDart? _lanSend;
+  _StrInOutDart? _lanRespond;
 
   bool get isAvailable => _lib != null;
+
+  /// Older native libraries have no LAN sharing.
+  bool get supportsLan => _lanPoll != null;
   bool get supportsBrowserShare => _prepareBrowserShare != null;
 
   bool loadLibrary() {
@@ -155,7 +162,30 @@ class P2pFfiBridge {
     _pollEvents = lib.lookupFunction<_VoidToStrNative, _VoidToStrDart>('dropdrawer_p2p_poll_events');
     _shutdown = lib.lookupFunction<_VoidToStrNative, _VoidToStrDart>('dropdrawer_p2p_shutdown');
     _freeString = lib.lookupFunction<_FreeStrNative, _FreeStrDart>('dropdrawer_p2p_free_string');
+    try {
+      _lanConfigure = lib.lookupFunction<_StrInOutNative, _StrInOutDart>('dropdrawer_p2p_lan_configure');
+      _lanPoll = lib.lookupFunction<_VoidToStrNative, _VoidToStrDart>('dropdrawer_p2p_lan_poll');
+      _lanSend = lib.lookupFunction<_StrInOutNative, _StrInOutDart>('dropdrawer_p2p_lan_send');
+      _lanRespond = lib.lookupFunction<_StrInOutNative, _StrInOutDart>('dropdrawer_p2p_lan_respond');
+    } on ArgumentError {
+      _lanConfigure = _lanPoll = _lanSend = _lanRespond = null;
+    }
   }
+
+  /// Sets who may send to this device and whether to browse for (and, while
+  /// visible, announce to) nearby devices. Returns whether it is visible.
+  bool lanConfigure(Map<String, dynamic> request) =>
+      _callJson(_lanConfigure!, request)['data'] as bool? ?? false;
+
+  Map<String, dynamic> lanPoll() =>
+      _decodeAndFree(_lanPoll!())['data'] as Map<String, dynamic>? ?? const {};
+
+  /// Offers files; the outcome arrives in a later [lanPoll] under this id.
+  String lanSend(Map<String, dynamic> request) => _callJson(_lanSend!, request)['data'] as String;
+
+  /// `inbox` null declines.
+  void lanRespond(String offerId, String? inbox) =>
+      _callJson(_lanRespond!, {'offer_id': offerId, 'inbox': inbox});
 
   Map<String, dynamic> _decodeAndFree(Pointer<Utf8> ptr) {
     final text = ptr.toDartString();

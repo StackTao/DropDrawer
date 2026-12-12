@@ -24,6 +24,7 @@ import '../services/p2p_ffi.dart';
 import '../services/transfer_reporter.dart';
 import 'app_update_controller.dart';
 import 'clipboard_sync.dart';
+import 'lan_controller.dart';
 import '../l10n/l10n.dart';
 
 /// Keep a listener group only while a row or detail view is mounted.
@@ -61,6 +62,44 @@ class DropDrawerController extends ChangeNotifier {
 
   final DrawerWindowService windowService = DrawerWindowService();
   final P2pFfiBridge p2p = P2pFfiBridge();
+
+  /// Sharing with nearby devices, signed in or not.
+  late final LanController lan = LanController(
+    backend: FfiLanBackend(
+      p2p,
+      startNode: _ensureNodeForLan,
+      signedInPolling: () => p2pReady,
+      onDiscovery: (browsing) => unawaited(windowService.setLanMulticast(browsing)),
+    ),
+    deviceName: _defaultDeviceName,
+    inbox: _resolveDownloadDir,
+    onMessage: announce,
+  );
+
+  /// The node runs for LAN sharing only (nobody signed in).
+  bool _lanOnlyNode = false;
+
+  Future<bool> _ensureNodeForLan() async {
+    if (p2pReady) return true;
+    if (isLoggedIn) {
+      await _startLocalP2pNode();
+      return p2pReady;
+    }
+    if (_lanOnlyNode) return true;
+    if (!p2p.loadLibrary()) return false;
+    try {
+      final supportDir = await getApplicationSupportDirectory();
+      p2p.start(
+        dataDir: p.join(supportDir.path, 'iroh_node'),
+        customRelayUrl: preferredP2pRelayUrl,
+        logDir: AppLog.instance?.directory,
+      );
+      _lanOnlyNode = true;
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
   late final TransferReporter _transferReports = TransferReporter(send: (batch) async {
     final api = _api;
     if (api != null) await api.reportTransfers(batch);
@@ -654,6 +693,7 @@ class DropDrawerController extends ChangeNotifier {
         await windowService.setEdgeDrawerMode(false);
       }
     }
+    unawaited(lan.restore());
     notifyListeners();
   }
 
@@ -956,6 +996,7 @@ class DropDrawerController extends ChangeNotifier {
     _pendingCloudUploads.clear();
     _syncPlatformTransferState();
     p2p.shutdown();
+    _lanOnlyNode = false;
     unawaited(_transferReports.flush());
     _transferReports.reset();
 
@@ -971,6 +1012,8 @@ class DropDrawerController extends ChangeNotifier {
     clientConfig = null;
     p2pReady = false;
     localNodeInfo = null;
+    // Nearby sharing keeps working signed out, on a node of its own.
+    unawaited(lan.nodeRestarted());
 
     final prefs = await SharedPreferences.getInstance();
     await SessionTokenStore.clear(prefs);
@@ -1175,6 +1218,9 @@ class DropDrawerController extends ChangeNotifier {
         logDir: AppLog.instance?.directory,
       );
       p2pReady = true;
+      // Starting replaced any LAN-only node; LAN settings go on this one.
+      _lanOnlyNode = false;
+      unawaited(lan.nodeRestarted());
       final previousCount = localFilePaths.length;
       // Re-register persisted local files so P2P seeding survives app restarts.
       for (final entry in localFilePaths.entries.toList()) {
@@ -1211,6 +1257,10 @@ class DropDrawerController extends ChangeNotifier {
       final browserSession = ev['browser_session'] as String?;
       if (browserSession != null) {
         _reportBrowserShareDelivered(browserSession);
+        continue;
+      }
+      if (LanController.ownsEvent(ev)) {
+        lan.handleTransferEvent(ev);
         continue;
       }
       final itemId = ev['item_id'] as String;
@@ -1634,6 +1684,7 @@ class DropDrawerController extends ChangeNotifier {
   @override
   void dispose() {
     _clipboardSync?.stop();
+    lan.dispose();
     unawaited(_delivery.stop());
     _transferReports.dispose();
     _api = null;

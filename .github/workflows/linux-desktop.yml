@@ -88,6 +88,9 @@ jobs:
         run: |
           lib=app/build/linux/x64/release/bundle/lib/libdropdrawer_p2p.so
           nm -D --defined-only "$lib" | grep -q ' dropdrawer_p2p_start$'
+          for fn in lan_configure lan_poll lan_send lan_respond; do
+            nm -D --defined-only "$lib" | grep -q " dropdrawer_p2p_${fn}$"
+          done
 
       - name: Install, upgrade, and reopen a signed-in Linux profile
         run: |

@@ -64,6 +64,10 @@
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_dropdrawer._udp</string>
+	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>DropDrawer uses your local network for fast end-to-end P2P transfers between your devices.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>

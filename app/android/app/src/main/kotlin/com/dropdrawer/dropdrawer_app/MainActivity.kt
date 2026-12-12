@@ -59,6 +59,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        setLanMulticast(false)
         pendingMediaResult = null
         super.onDestroy()
     }
@@ -71,8 +72,29 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    /// Held while nearby sharing browses: Wi-Fi drivers drop multicast
+    /// (mDNS) packets without it.
+    private var lanMulticastLock: android.net.wifi.WifiManager.MulticastLock? = null
+
+    private fun setLanMulticast(enabled: Boolean) {
+        if (enabled && lanMulticastLock == null) {
+            val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as? android.net.wifi.WifiManager
+            lanMulticastLock = wifi?.createMulticastLock("dropdrawer-lan")?.apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        } else if (!enabled) {
+            lanMulticastLock?.release()
+            lanMulticastLock = null
+        }
+    }
+
     private fun handleMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
+            "setLanMulticast" -> {
+                setLanMulticast(call.argument<Boolean>("enabled") == true)
+                result.success(true)
+            }
             "consumePairLink" -> {
                 result.success(pendingPairLink)
                 pendingPairLink = null

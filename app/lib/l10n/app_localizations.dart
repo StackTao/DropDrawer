@@ -4449,6 +4449,138 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'已填入服务器 {server}'**
   String serverLinkApplied(String server);
+
+  /// No description provided for @nearby.
+  ///
+  /// In zh, this message translates to:
+  /// **'附近'**
+  String get nearby;
+
+  /// No description provided for @nearbyNoAccount.
+  ///
+  /// In zh, this message translates to:
+  /// **'不登录，传给附近的设备'**
+  String get nearbyNoAccount;
+
+  /// No description provided for @nearbyVisibility.
+  ///
+  /// In zh, this message translates to:
+  /// **'谁能发给我'**
+  String get nearbyVisibility;
+
+  /// No description provided for @lanVisibilityOff.
+  ///
+  /// In zh, this message translates to:
+  /// **'不接收'**
+  String get lanVisibilityOff;
+
+  /// No description provided for @lanVisibilityTenMinutes.
+  ///
+  /// In zh, this message translates to:
+  /// **'所有人（10 分钟）'**
+  String get lanVisibilityTenMinutes;
+
+  /// No description provided for @lanVisibilityEveryone.
+  ///
+  /// In zh, this message translates to:
+  /// **'所有人'**
+  String get lanVisibilityEveryone;
+
+  /// No description provided for @nearbyHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'同一个 Wi-Fi 下打开 DropDrawer 的设备会显示在这里，不需要登录。对方确认后才会开始传，文件不经过服务器。'**
+  String get nearbyHint;
+
+  /// No description provided for @nearbyDevices.
+  ///
+  /// In zh, this message translates to:
+  /// **'附近的设备'**
+  String get nearbyDevices;
+
+  /// No description provided for @nearbySearching.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在找附近的设备…'**
+  String get nearbySearching;
+
+  /// No description provided for @nearbyNotSupported.
+  ///
+  /// In zh, this message translates to:
+  /// **'这个版本的传输组件不支持附近传输。'**
+  String get nearbyNotSupported;
+
+  /// No description provided for @nearbyReceived.
+  ///
+  /// In zh, this message translates to:
+  /// **'收到的文件'**
+  String get nearbyReceived;
+
+  /// No description provided for @nearbySendFiles.
+  ///
+  /// In zh, this message translates to:
+  /// **'发送文件'**
+  String get nearbySendFiles;
+
+  /// No description provided for @accept.
+  ///
+  /// In zh, this message translates to:
+  /// **'接收'**
+  String get accept;
+
+  /// No description provided for @decline.
+  ///
+  /// In zh, this message translates to:
+  /// **'拒绝'**
+  String get decline;
+
+  /// No description provided for @nearbyOffers.
+  ///
+  /// In zh, this message translates to:
+  /// **'等你确认'**
+  String get nearbyOffers;
+
+  /// No description provided for @lanOfferArrived.
+  ///
+  /// In zh, this message translates to:
+  /// **'{name} 想发给你 {count} 个文件'**
+  String lanOfferArrived(String name, int count);
+
+  /// No description provided for @lanAccepted.
+  ///
+  /// In zh, this message translates to:
+  /// **'{name} 已接收，正在传输'**
+  String lanAccepted(String name);
+
+  /// No description provided for @lanDeclined.
+  ///
+  /// In zh, this message translates to:
+  /// **'{name} 没有接收'**
+  String lanDeclined(String name);
+
+  /// No description provided for @lanSendFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'附近传输失败：{error}'**
+  String lanSendFailed(Object error);
+
+  /// No description provided for @lanWaitingFor.
+  ///
+  /// In zh, this message translates to:
+  /// **'等待 {name} 确认…'**
+  String lanWaitingFor(String name);
+
+  /// No description provided for @lanReceived.
+  ///
+  /// In zh, this message translates to:
+  /// **'已收到「{name}」'**
+  String lanReceived(String name);
+
+  /// No description provided for @lanOfferFiles.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 个文件 · {size}'**
+  String lanOfferFiles(int count, String size);
 }
 
 class _AppLocalizationsDelegate

@@ -37,5 +37,11 @@
 	<string>MainMenu</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_dropdrawer._udp</string>
+	</array>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>DropDrawer finds and sends files to nearby devices on your local network.</string>
 </dict>
 </plist>

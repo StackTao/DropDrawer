@@ -251,7 +251,11 @@ public final class DropDrawerStore: ObservableObject {
     private var importingQueueEntries: Set<URL> = []
     private var signInAttempt: UUID?
     let storage: SessionStorage
-    private let p2p: P2PBridge
+    let p2p: P2PBridge
+    /// The node runs for nearby sharing only (nobody signed in).
+    var lanOnlyNode: LocalNodeInfo?
+    /// Sharing with nearby devices, signed in or not.
+    public private(set) lazy var lan = makeLanSession()
     @Published private(set) var api: APIClient?
     /// Devices new items go to; empty means every device. Kept for this
     /// session only, so a forgotten choice can't hide items for long.
@@ -437,6 +441,7 @@ public final class DropDrawerStore: ObservableObject {
     // MARK: - Lifecycle & Auth
 
     public func bootstrap() async {
+        await lan.restore()
         if api == nil {
             guard let token = storage.token, !token.isEmpty, storage.user != nil else {
                 return
@@ -660,6 +665,9 @@ public final class DropDrawerStore: ObservableObject {
         removeSessionFiles()
         p2pReady = false
         localNodeInfo = nil
+        lanOnlyNode = nil
+        // Nearby sharing keeps working signed out, on a node of its own.
+        Task { await lan.nodeRestarted() }
         api = nil
         user = nil
         accountInfo = nil
@@ -890,7 +898,7 @@ public final class DropDrawerStore: ObservableObject {
 
     // MARK: - P2P Lifecycle
 
-    private func p2pDataDirectory() -> URL {
+    func p2pDataDirectory() -> URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
         let dir = base.appendingPathComponent("DropDrawerP2P", isDirectory: true)
@@ -904,7 +912,7 @@ public final class DropDrawerStore: ObservableObject {
         return dir
     }
 
-    private func startP2P() {
+    func startP2P() {
         guard !p2pReady else { return }
         do {
             let info = try p2p.start(
@@ -914,6 +922,9 @@ public final class DropDrawerStore: ObservableObject {
             )
             localNodeInfo = info
             p2pReady = true
+            // Starting replaced any LAN-only node; LAN settings go on this one.
+            lanOnlyNode = nil
+            Task { await lan.nodeRestarted() }
             startP2PPoller()
         } catch {
             p2pReady = false
@@ -1009,6 +1020,10 @@ public final class DropDrawerStore: ObservableObject {
                 if let wsTask {
                     sendWSJSON(task: wsTask, type: "browser_share_delivered", payload: ["session_id": session])
                 }
+                continue
+            }
+            if LanSession.ownsEvent(itemId: ev.itemId) {
+                lan.handleTransferEvent(ev)
                 continue
             }
             let channel: String = switch ev.pathKind {

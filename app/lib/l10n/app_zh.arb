@@ -1756,5 +1756,82 @@
         "type": "String"
       }
     }
+  },
+  "nearby": "附近",
+  "nearbyNoAccount": "不登录，传给附近的设备",
+  "nearbyVisibility": "谁能发给我",
+  "lanVisibilityOff": "不接收",
+  "lanVisibilityTenMinutes": "所有人（10 分钟）",
+  "lanVisibilityEveryone": "所有人",
+  "nearbyHint": "同一个 Wi-Fi 下打开 DropDrawer 的设备会显示在这里，不需要登录。对方确认后才会开始传，文件不经过服务器。",
+  "nearbyDevices": "附近的设备",
+  "nearbySearching": "正在找附近的设备…",
+  "nearbyNotSupported": "这个版本的传输组件不支持附近传输。",
+  "nearbyReceived": "收到的文件",
+  "nearbySendFiles": "发送文件",
+  "accept": "接收",
+  "decline": "拒绝",
+  "nearbyOffers": "等你确认",
+  "lanOfferArrived": "{name} 想发给你 {count} 个文件",
+  "@lanOfferArrived": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "lanAccepted": "{name} 已接收，正在传输",
+  "@lanAccepted": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "lanDeclined": "{name} 没有接收",
+  "@lanDeclined": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "lanSendFailed": "附近传输失败：{error}",
+  "@lanSendFailed": {
+    "placeholders": {
+      "error": {
+        "type": "Object"
+      }
+    }
+  },
+  "lanWaitingFor": "等待 {name} 确认…",
+  "@lanWaitingFor": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "lanReceived": "已收到「{name}」",
+  "@lanReceived": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "lanOfferFiles": "{count} 个文件 · {size}",
+  "@lanOfferFiles": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
   }
 }

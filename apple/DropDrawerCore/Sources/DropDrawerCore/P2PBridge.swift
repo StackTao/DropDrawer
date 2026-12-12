@@ -205,7 +205,7 @@ public final class P2PBridge: Sendable {
         }
     }
 
-    private func callJSON<Req: Encodable, Res: Decodable>(
+    func callJSON<Req: Encodable, Res: Decodable>(
         _ fn: (UnsafePointer<CChar>?) -> UnsafeMutablePointer<CChar>?,
         payload: Req
     ) throws -> Res {
@@ -237,7 +237,7 @@ public final class P2PBridge: Sendable {
         return Data(String(cString: ptr).utf8)
     }
 
-    private func decodeEnvelope<T: Decodable>(_ ptr: UnsafeMutablePointer<CChar>?) throws -> T {
+    func decodeEnvelope<T: Decodable>(_ ptr: UnsafeMutablePointer<CChar>?) throws -> T {
         let raw = try takeString(ptr)
         let env = try JSONDecoder().decode(FFIEnvelope<T>.self, from: raw)
         guard env.ok, let value = env.data else {

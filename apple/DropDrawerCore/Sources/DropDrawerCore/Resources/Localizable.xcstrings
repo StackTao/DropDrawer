@@ -1,6 +1,12 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "%@ 想发给你 %lld 个文件" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "%@ wants to send you %lld file(s)" } } } },
+    "%@ 已接收，正在传输" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "%@ accepted; sending" } } } },
+    "%@ 没有接收" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "%@ didn't accept" } } } },
+    "等待 %@ 确认…" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Waiting for %@ to accept…" } } } },
+    "已收到「%@」" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Received “%@”" } } } },
+    "附近传输失败：%@" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Nearby transfer failed: %@" } } } },
     "已经登录了。要换服务器，请先退出登录再扫码。" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "You're already signed in. Sign out first, then scan again to switch servers." } } } },
     "已收到 %@ 复制的文字" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Got text copied on %@" } } } },
     "「%@」的外链被下载了（第 %lld 次）" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Your share “%1$@” was downloaded (download %2$lld)" } } } },

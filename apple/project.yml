@@ -73,6 +73,8 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         NSPhotoLibraryAddUsageDescription: "用于将收到的图片或视频保存到系统相册。"
         NSLocalNetworkUsageDescription: "用于局域网设备间 P2P 直连传输文件。"
+        NSBonjourServices:
+          - _dropdrawer._udp
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait

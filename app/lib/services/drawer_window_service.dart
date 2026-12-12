@@ -810,6 +810,14 @@ class DrawerWindowService {
     }
   }
 
+  /// Android only: keeps the Wi-Fi multicast lock (mDNS) while browsing.
+  Future<void> setLanMulticast(bool enabled) async {
+    if (!isAndroid) return;
+    try {
+      await _mobileChannel.invokeMethod('setLanMulticast', {'enabled': enabled});
+    } catch (_) {}
+  }
+
   /// Shows a system notification (desktop only). Failures are ignored: the
   /// in-app banner already carries the same message.
   Future<void> showNotification(String title, String body) async {

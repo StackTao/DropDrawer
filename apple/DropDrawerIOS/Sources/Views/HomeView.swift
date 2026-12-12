@@ -7,6 +7,7 @@ enum AppRoute: Hashable {
     case detail(String)
     case shares([DrawerItem])
     case devices
+    case nearby
 }
 
 struct HomeView: View {
@@ -234,6 +235,11 @@ struct HomeView: View {
                                 } label: {
                                     Label(String(localized: "刷新列表"), systemImage: "arrow.clockwise")
                                 }
+                                Button {
+                                    path.append(.nearby)
+                                } label: {
+                                    Label(String(localized: "附近"), systemImage: "dot.radiowaves.left.and.right")
+                                }
                                 if !store.sendableDevices.isEmpty {
                                     Button {
                                         pickingTargets = true
@@ -270,6 +276,8 @@ struct HomeView: View {
                     ShareLinksView(store: store, targetItems: targets)
                 case .devices:
                     DevicesView(store: store)
+                case .nearby:
+                    NearbyView(store: store, lan: store.lan)
                 }
             }
             .sheet(isPresented: $pickingTargets) {
@@ -577,6 +585,8 @@ struct SearchTabView: View {
                     ShareLinksView(store: store, targetItems: targets)
                 case .devices:
                     DevicesView(store: store)
+                case .nearby:
+                    NearbyView(store: store, lan: store.lan)
                 }
             }
             .confirmationDialog(
