@@ -2927,4 +2927,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String lanOfferFiles(int count, String size) {
     return '$count file(s) · $size';
   }
+
+  @override
+  String experimentalKind(String name) {
+    return '$name (experimental)';
+  }
+
+  @override
+  String get experimentalStorageNote =>
+      'Quark and Baidu are reached through unofficial interfaces and may stop uploading or downloading whenever they change. Use S3, WebDAV or Google Drive for files that matter.';
 }

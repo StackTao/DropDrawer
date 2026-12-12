@@ -8,8 +8,8 @@ const html = readFileSync(new URL("../src/routes/public_share.html", import.meta
 const script = html.split("<script>")[1].split("</script>")[0].replace(/load\(\);\s*$/, "");
 const viewer = readFileSync(new URL("../src/routes/preview/share_viewer.js", import.meta.url), "utf8");
 const MB = 1024 ** 2;
-// Mirrors PreviewSettings::default().public_config() on the server.
-export const defaultConfig = {
+// Every built-in category switched on, so each viewer can be exercised.
+export const allFormatsConfig = {
   enabled: true,
   interactive_html: false,
   preview_origin: "",
@@ -32,7 +32,15 @@ export const defaultConfig = {
   ],
 };
 
-function page(items = [], userAgent = "", config = defaultConfig) {
+// Mirrors PreviewSettings::default().public_config() on the server: the
+// advanced categories (html, epub, model, font) start off.
+const OFF_BY_DEFAULT = ["html", "epub", "model", "font"];
+export const defaultConfig = {
+  ...allFormatsConfig,
+  formats: allFormatsConfig.formats.filter(f => !OFF_BY_DEFAULT.includes(f.category)),
+};
+
+function page(items = [], userAgent = "", config = allFormatsConfig) {
   const elements = new Map();
   const saved = [];
   const element = () => ({
@@ -98,6 +106,13 @@ test("only supported files within the preview limits get an action", () => {
     file("x.html", 2 * 1024 ** 2 + 1), { ...file("x.txt"), kind: "text" }]) {
     assert.equal(p.previewType(item), null);
   }
+});
+
+test("a fresh server leaves web pages, e-books, 3D models and fonts unpreviewed", () => {
+  const { context: p } = page([], "", defaultConfig);
+  for (const name of ["page.html", "book.epub", "scene.glb", "type.woff2"]) assert.equal(p.previewType(file(name)), null);
+  assert.equal(p.previewType(file("photo.jpg")), "image");
+  assert.equal(p.previewType(file("clip.mp4")), "video");
 });
 
 test("LAN previews display literal text and save both originals without another claim", async () => {
@@ -224,7 +239,7 @@ test("leaving the share removes the running frame and its controls", () => {
 });
 
 const PREVIEW_ORIGIN = "https://preview.example";
-const scriptsOn = { ...defaultConfig, interactive_html: true, preview_origin: PREVIEW_ORIGIN };
+const scriptsOn = { ...allFormatsConfig, interactive_html: true, preview_origin: PREVIEW_ORIGIN };
 
 test("static HTML previews run no scripts and load nothing", () => {
   const { context: p } = page();
@@ -432,7 +447,7 @@ for (const [count, size] of [[16, 3], [3, 20 * 1024 ** 2]]) {
 }
 
 test("the admin's preview settings decide which files get a preview action", () => {
-  const off = page([], "", { ...defaultConfig, enabled: false }).context;
+  const off = page([], "", { ...allFormatsConfig, enabled: false }).context;
   assert.equal(off.previewType(file("a.png")), null);
   const custom = page([], "", {
     enabled: true, interactive_html: false,
@@ -482,7 +497,7 @@ test("the viewer steps between previewable files and skips the rest", async () =
 });
 
 test("with page scripts disabled HTML stays static and offers no run action", () => {
-  const { context: p, get } = page([], "", { ...defaultConfig, interactive_html: false });
+  const { context: p, get } = page([], "", { ...allFormatsConfig, interactive_html: false });
   p.document.createElement = tag => tag === "template" ? {
     innerHTML: "",
     content: {
@@ -513,8 +528,8 @@ test("a preview stays cached by item id when the list is rendered again", async 
 
 test("media previews need a cloud copy above the LAN limit and a known container", () => {
   const { context: p } = page([], "", {
-    ...defaultConfig,
-    formats: defaultConfig.formats.map(f => f.category === "video" ? { ...f, extensions: [...f.extensions, "mkv"] } : f),
+    ...allFormatsConfig,
+    formats: allFormatsConfig.formats.map(f => f.category === "video" ? { ...f, extensions: [...f.extensions, "mkv"] } : f),
   });
   assert.equal(p.previewType(file("clip.MP4", 1500 * MB)), "video");
   assert.equal(p.previewType({ ...file("clip.mp4", 301 * MB), cloud_ready: false }), null);
@@ -585,7 +600,7 @@ test("kkFileView and URL templates receive the encoded grant URL and nothing els
 
 test("built-in previews remain available alongside optional external services", () => {
   const config = {
-    ...defaultConfig, public_origin: "https://drop.example",
+    ...allFormatsConfig, public_origin: "https://drop.example",
     providers: [
       { id: "kk", kind: "kkfileview", name: "kk", url: "https://kk.example", extensions: ["docx", "dwg"], max_bytes: 100, open_mode: "embed" },
       { id: "ms", kind: "url_template", name: "ms", url: "https://v.example/?u={url}", extensions: ["docx", "pptx"], max_bytes: 1000, open_mode: "new_tab" },
@@ -934,8 +949,8 @@ test("parallel preview and attachment requests share one page secret, never in a
 });
 
 test("preview refusal distinguishes unsupported media from the limited page cache", () => {
-  const formats = [...defaultConfig.formats, { category: "video", extensions: ["avi"], max_bytes: 200 * MB }];
-  const { context: p } = page([], "", { ...defaultConfig, formats });
+  const formats = [...allFormatsConfig.formats, { category: "video", extensions: ["avi"], max_bytes: 200 * MB }];
+  const { context: p } = page([], "", { ...allFormatsConfig, formats });
   vm.runInContext("usage = { max: 1 }", p);
   assert.match(p.previewButton(file("clip.avi"), 0, ""), /can't play/);
   assert.match(p.previewButton({ ...file("clip.mp4", 65 * MB), cloud_ready: false }, 0, ""), /64 MiB/);

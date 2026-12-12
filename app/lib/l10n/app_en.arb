@@ -744,5 +744,7 @@
   "lanSendFailed": "Nearby transfer failed: {error}",
   "lanWaitingFor": "Waiting for {name} to accept…",
   "lanReceived": "Received “{name}”",
-  "lanOfferFiles": "{count} file(s) · {size}"
+  "lanOfferFiles": "{count} file(s) · {size}",
+  "experimentalKind": "{name} (experimental)",
+  "experimentalStorageNote": "Quark and Baidu are reached through unofficial interfaces and may stop uploading or downloading whenever they change. Use S3, WebDAV or Google Drive for files that matter."
 }

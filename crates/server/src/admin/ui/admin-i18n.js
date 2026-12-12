@@ -644,6 +644,7 @@
     "glTF/GLB、STL、OBJ，可以旋转和缩放。只显示单个文件里的内容，不读取它引用的其他文件。": "glTF/GLB, STL and OBJ, with rotate and zoom. Only what is inside the file is shown; files it refers to are not read.",
     "字体": "Fonts",
     "用字体文件显示示例文字，访客可以输入自己的文字。": "Shows sample text in the font. Visitors can type their own.",
+    "新安装默认关闭：会在访客浏览器里运行更多代码。": "Off on new installs: it runs more code in the visitor's browser.",
     "建议使用独立注册域名和 HTTPS，反向代理须保留 Host 和非默认端口。保存并启用后，点击测试，在新页运行内置样例。未配置时仅显示静态内容。": "Use a separate registered domain and HTTPS. Forward Host including non-default ports. Save and enable the site, then run the sample in the test tab. Without a site only static content is shown.",
     "关闭后分享页不再显示「预览」按钮，访客只能下载。内置预览在访客的浏览器里解析文件，不经过第三方。": "When off, share pages show no Preview button and visitors can only download. Built-in previews read files in the visitor's browser without any third party.",
     "外部预览服务": "External preview services",

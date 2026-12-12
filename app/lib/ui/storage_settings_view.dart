@@ -439,8 +439,8 @@ class _StorageSettingsViewState extends State<StorageSettingsView> {
 
   static List<(String, String)> get _kindsInChineseOrder => [
     ('google_drive', 'Google Drive'),
-    ('quark', l10n.quarkDrive),
-    ('baidu_netdisk', l10n.baiduNetdisk),
+    ('quark', l10n.experimentalKind(l10n.quarkDrive)),
+    ('baidu_netdisk', l10n.experimentalKind(l10n.baiduNetdisk)),
     ('s3', 'S3 / R2'),
     ('web_dav', 'WebDAV'),
     ('local', l10n.localDisk),
@@ -492,6 +492,9 @@ class _StorageSettingsViewState extends State<StorageSettingsView> {
       },
     ];
   }
+
+  /// Quark and Baidu use unofficial interfaces that break without notice.
+  static bool _isExperimental(String kind) => kind == 'quark' || kind == 'baidu_netdisk';
 
   static String get _localNote =>
       l10n.filesAreSavedInThisAccount;
@@ -663,6 +666,7 @@ class _StorageSettingsViewState extends State<StorageSettingsView> {
             header: l10n.connection,
             footer: switch (_selectedKind) {
               'local' => _localNote,
+              'quark' || 'baidu_netdisk' => l10n.experimentalStorageNote,
               'google_drive' =>
                 l10n.callbackUrlHint(c.serverUrl),
               _ => null,
@@ -1109,12 +1113,12 @@ class _StorageSettingsViewState extends State<StorageSettingsView> {
                   obscureText: field.obscure,
                 ),
               ],
-              if (_selectedKind == 'local') ...[
+              if (_selectedKind == 'local' || _isExperimental(_selectedKind)) ...[
                 const GroupDivider(),
                 Padding(
                   padding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   child: Text(
-                    _localNote,
+                    _selectedKind == 'local' ? _localNote : l10n.experimentalStorageNote,
                     style: TextStyle(fontSize: DrawerStyle.caption, color: MacPalette.textSecondary),
                   ),
                 ),

@@ -43,6 +43,10 @@ const DEFAULT_FORMATS: &[(&str, &[&str], u64)] = &[
     ("font", &["ttf", "otf", "woff", "woff2"], 20 * MB),
 ];
 
+/// Categories a fresh install leaves off: they run more code in the visitor's
+/// browser for files people rarely share. Saved settings keep their own choice.
+const OFF_BY_DEFAULT: &[&str] = &["html", "epub", "model", "font"];
+
 pub fn known_category(category: &str) -> bool {
     DEFAULT_FORMATS.iter().any(|(name, _, _)| *name == category)
 }
@@ -65,7 +69,7 @@ impl BuiltinFormat {
             .find(|(name, _, _)| *name == category)
             .map(|(name, extensions, max_bytes)| Self {
                 category: (*name).to_owned(),
-                enabled: true,
+                enabled: !OFF_BY_DEFAULT.contains(name),
                 extensions: extensions.iter().map(|ext| (*ext).to_owned()).collect(),
                 max_bytes: *max_bytes,
             })
@@ -347,6 +351,32 @@ mod tests {
     }
 
     #[test]
+    fn advanced_categories_start_off_but_saved_choices_are_kept() {
+        let fresh = PreviewSettings::default();
+        for category in ["html", "epub", "model", "font"] {
+            let format = fresh.builtin.iter().find(|f| f.category == category).unwrap();
+            assert!(!format.enabled, "{category} should be off by default");
+        }
+        assert_eq!(fresh.category_for("page.html", 1), None);
+        assert_eq!(fresh.category_for("book.epub", 1), None);
+        assert_eq!(fresh.category_for("a.png", 1).as_deref(), Some("image"));
+
+        // A blob saved by an older server lists every category as enabled.
+        let saved: PreviewSettings = serde_json::from_str(
+            r#"{"builtin":[{"category":"epub","enabled":true,"extensions":["epub"],"max_bytes":1048576}]}"#,
+        )
+        .unwrap();
+        assert_eq!(saved.category_for("book.epub", 1).as_deref(), Some("epub"));
+        // Categories it never saw fall back to their new defaults.
+        assert_eq!(saved.category_for("font.woff2", 1), None);
+        // An entry without an "enabled" field keeps meaning on.
+        let legacy: PreviewSettings =
+            serde_json::from_str(r#"{"builtin":[{"category":"font","extensions":["ttf"],"max_bytes":1048576}]}"#)
+                .unwrap();
+        assert_eq!(legacy.category_for("a.ttf", 1).as_deref(), Some("font"));
+    }
+
+    #[test]
     fn categories_added_later_are_filled_in_and_unknown_ones_kept() {
         let parsed: PreviewSettings = serde_json::from_str(
             r#"{"builtin":[{"category":"pdf","enabled":false,"extensions":["pdf"],"max_bytes":1},
@@ -397,7 +427,7 @@ mod tests {
     #[test]
     fn public_config_lists_only_enabled_categories() {
         let mut settings = PreviewSettings::default();
-        settings.builtin.retain(|f| f.category != "html");
+        settings.builtin.retain(|f| f.category != "audio");
         settings.builtin[0].enabled = false;
         let config = settings.public_config();
         let categories: Vec<&str> = config["formats"]
@@ -407,7 +437,8 @@ mod tests {
             .map(|f| f["category"].as_str().unwrap())
             .collect();
         assert!(!categories.contains(&"image"));
-        assert!(categories.contains(&"html"), "missing defaults are filled in");
+        assert!(categories.contains(&"audio"), "missing defaults are filled in");
+        assert!(!categories.contains(&"html"), "off by default");
         assert_eq!(config["interactive_html"], false);
     }
 }

@@ -1,6 +1,9 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "夸克网盘（实验性）" : {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Quark Drive (experimental)"}}}},
+    "百度网盘（实验性）" : {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Baidu Netdisk (experimental)"}}}},
+    "夸克网盘和百度网盘用的是非官方接口，网盘改版后可能突然无法上传或下载。重要文件请用 S3、WebDAV 或 Google Drive。" : {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Quark and Baidu are reached through unofficial interfaces and may stop uploading or downloading whenever they change. Use S3, WebDAV or Google Drive for files that matter."}}}},
     "附近" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Nearby" } } } },
     "不登录，传给附近的设备" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Send to a nearby device without signing in" } } } },
     "谁能发给我" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Who can send to me" } } } },

@@ -2583,4 +2583,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String lanOfferFiles(int count, String size) {
     return '$count 个文件 · $size';
   }
+
+  @override
+  String experimentalKind(String name) {
+    return '$name（实验性）';
+  }
+
+  @override
+  String get experimentalStorageNote =>
+      '夸克网盘和百度网盘用的是非官方接口，网盘改版后可能突然无法上传或下载。重要文件请用 S3、WebDAV 或 Google Drive。';
 }

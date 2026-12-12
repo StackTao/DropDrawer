@@ -70,6 +70,9 @@
     });
   }
 
+  // Mirrors OFF_BY_DEFAULT in preview_settings.rs.
+  const OFF_BY_DEFAULT = ["html", "epub", "model", "font"];
+
   function builtinGroup(ctx, master) {
     const { h, t, row, field, draftSwitch } = ctx;
     const info = categoryInfo(t);
@@ -79,7 +82,9 @@
       if (!known) return;
       rows.push(row({
         title: known.title,
-        desc: known.desc,
+        desc: OFF_BY_DEFAULT.includes(format.category)
+          ? known.desc + " " + t("新安装默认关闭：会在访客浏览器里运行更多代码。")
+          : known.desc,
         disabled: !master,
         control: draftSwitch(`preview.builtin.${index}.enabled`, {
           disabled: !master, rerender: true, label: known.title, id: "preview-on-" + format.category,

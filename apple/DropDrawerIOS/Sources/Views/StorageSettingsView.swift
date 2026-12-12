@@ -11,11 +11,14 @@ private enum StorageKindOption: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    /// Quark and Baidu use unofficial interfaces that break without notice.
+    var isExperimental: Bool { self == .quark || self == .baiduNetdisk }
+
     var label: String {
         switch self {
         case .googleDrive: "Google Drive"
-        case .quark: String(localized: "夸克网盘")
-        case .baiduNetdisk: String(localized: "百度网盘")
+        case .quark: String(localized: "夸克网盘（实验性）")
+        case .baiduNetdisk: String(localized: "百度网盘（实验性）")
         case .s3: "S3 / R2"
         case .webDav: "WebDAV"
         case .local: String(localized: "服务器本地盘")
@@ -250,6 +253,8 @@ struct StorageSettingsView: View {
         } footer: {
             if kind == .local {
                 Text(String(localized: "文件保存在服务器数据目录中属于当前账号的独立文件夹。"))
+            } else if kind.isExperimental {
+                Text(String(localized: "夸克网盘和百度网盘用的是非官方接口，网盘改版后可能突然无法上传或下载。重要文件请用 S3、WebDAV 或 Google Drive。"))
             }
         }
 

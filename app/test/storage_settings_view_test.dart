@@ -212,14 +212,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       // The default selection (Google Drive) moves to the first allowed kind.
-      expect(find.text('夸克网盘'), findsWidgets);
+      expect(find.text('夸克网盘（实验性）'), findsWidgets);
+      // Quark and Baidu use unofficial interfaces, so they say so.
+      expect(find.textContaining('非官方接口'), findsOneWidget);
       if (phone) {
         await tester.tap(find.text('类型'));
         await tester.pumpAndSettle();
       }
       expect(find.text('WebDAV'), findsNothing);
       expect(find.text('S3 / R2'), findsNothing);
-      expect(find.text('百度网盘'), findsWidgets);
+      expect(find.text('百度网盘（实验性）'), findsWidgets);
     });
   }
 

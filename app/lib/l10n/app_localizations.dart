@@ -4581,6 +4581,18 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'{count} 个文件 · {size}'**
   String lanOfferFiles(int count, String size);
+
+  /// No description provided for @experimentalKind.
+  ///
+  /// In zh, this message translates to:
+  /// **'{name}（实验性）'**
+  String experimentalKind(String name);
+
+  /// No description provided for @experimentalStorageNote.
+  ///
+  /// In zh, this message translates to:
+  /// **'夸克网盘和百度网盘用的是非官方接口，网盘改版后可能突然无法上传或下载。重要文件请用 S3、WebDAV 或 Google Drive。'**
+  String get experimentalStorageNote;
 }
 
 class _AppLocalizationsDelegate
