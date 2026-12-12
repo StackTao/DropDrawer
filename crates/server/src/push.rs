@@ -409,6 +409,30 @@ fn item_notification(item: &DrawerItem) -> (String, String) {
 /// Notifies the account's other background or disconnected devices.
 /// Runs in the background; failures are logged, never returned to the sender.
 pub fn notify_item_added(state: &Arc<AppState>, user_id: &str, item: &DrawerItem) {
+    let wants = |device: &str| device != item.owner_device_id && item.is_for_device(device);
+    let message = item.clone();
+    notify_devices(state, user_id, wants, item.id.clone(), move || item_notification(&message));
+}
+
+/// Tells the owner's background or disconnected devices that someone
+/// downloaded from a share. Only the share's name, never shared text.
+pub fn notify_share_downloaded(state: &Arc<AppState>, user_id: &str, item_id: &str, name: Option<String>) {
+    notify_devices(state, user_id, |_| true, item_id.to_string(), move || {
+        let title = t!("外链有人下载了", "Someone downloaded your share").to_string();
+        let body = name.clone().unwrap_or_else(|| t!("一段文字", "A text snippet").to_string());
+        (title, body)
+    });
+}
+
+/// Sends `text()` (built in each device's language) to the account's devices
+/// that `wants` and that are in the background or disconnected.
+fn notify_devices(
+    state: &Arc<AppState>,
+    user_id: &str,
+    wants: impl Fn(&str) -> bool,
+    item_id: String,
+    text: impl Fn() -> (String, String) + Send + Sync + 'static,
+) {
     let Some(push) = state.push() else {
         return;
     };
@@ -421,7 +445,7 @@ pub fn notify_item_added(state: &Arc<AppState>, user_id: &str, item: &DrawerItem
     };
     let targets: Vec<_> = targets
         .into_iter()
-        .filter(|t| t.device_id != item.owner_device_id && item.is_for_device(&t.device_id))
+        .filter(|t| wants(&t.device_id))
         .filter(|t| push.supports(t.provider))
         .filter(|t| {
             let key = (user_id.to_string(), t.device_id.clone());
@@ -432,7 +456,6 @@ pub fn notify_item_added(state: &Arc<AppState>, user_id: &str, item: &DrawerItem
         return;
     }
     let state = state.clone();
-    let item = item.clone();
     tokio::spawn(async move {
         for target in targets {
             // A queued delivery must still belong to the registered device
@@ -441,8 +464,8 @@ pub fn notify_item_added(state: &Arc<AppState>, user_id: &str, item: &DrawerItem
                 continue;
             }
             let lang = Lang::from_accept_language(Some(&target.language));
-            let (title, body) = i18n::scope(lang, async { item_notification(&item) }).await;
-            match push.send(&target, &title, &body, &item.id).await {
+            let (title, body) = i18n::scope(lang, async { text() }).await;
+            match push.send(&target, &title, &body, &item_id).await {
                 Ok(Delivery::Sent) => {}
                 Ok(Delivery::InvalidToken) => {
                     tracing::info!(device = %target.device_id, "removing an expired push token");

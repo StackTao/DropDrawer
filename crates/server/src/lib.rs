@@ -14,6 +14,7 @@ pub mod routes;
 pub mod secret_box;
 pub mod settings;
 pub mod state;
+pub mod alerts;
 pub mod pairing;
 pub mod storage;
 pub mod telemetry;

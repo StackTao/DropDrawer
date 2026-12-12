@@ -1,6 +1,11 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "「%@」的外链被下载了（第 %lld 次）" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Your share “%1$@” was downloaded (download %2$lld)" } } } },
+    "你的外链被下载了（第 %lld 次）" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Your share was downloaded (download %lld)" } } } },
+    "一段文字" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "A text snippet" } } } },
+    "另一台设备" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "another device" } } } },
+    "「%@」已送达 %@" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "“%1$@” was delivered to %2$@" } } } },
     "取件码不存在、已过期或已被使用" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "That pickup code doesn't exist, has expired or was already used" } } } },
     "全部设备" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "All devices" } } } },
     "配对码不存在或已过期" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "That code doesn't exist or has expired" } } } },

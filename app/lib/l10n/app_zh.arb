@@ -1673,5 +1673,37 @@
         "type": "String"
       }
     }
+  },
+  "anotherDevice": "另一台设备",
+  "aTextSnippet": "一段文字",
+  "shareDownloadedCount": "你的外链被下载了（第 {count} 次）",
+  "@shareDownloadedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareDownloadedNamed": "「{name}」的外链被下载了（第 {count} 次）",
+  "@shareDownloadedNamed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "itemDeliveredTo": "「{name}」已送达 {device}",
+  "@itemDeliveredTo": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "device": {
+        "type": "String"
+      }
+    }
   }
 }

@@ -144,7 +144,7 @@ async fn a_pickup_code_opens_the_share_once() {
             StatusCode::NOT_FOUND
         );
     }
-    assert_eq!(
+    assert!(
         call(
             &app,
             "DELETE",
@@ -155,8 +155,7 @@ async fn a_pickup_code_opens_the_share_once() {
         )
         .await
         .0
-        .is_success(),
-        true
+        .is_success()
     );
     assert_eq!(
         call(

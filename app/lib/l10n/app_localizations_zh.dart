@@ -2400,4 +2400,25 @@ class AppLocalizationsZh extends AppLocalizations {
   String pickupCodeHint(int minutes, String url) {
     return '$minutes 分钟内有效，只能用一次。对方在 DropDrawer 里选「输入取件码」，或打开 $url 输入。';
   }
+
+  @override
+  String get anotherDevice => '另一台设备';
+
+  @override
+  String get aTextSnippet => '一段文字';
+
+  @override
+  String shareDownloadedCount(int count) {
+    return '你的外链被下载了（第 $count 次）';
+  }
+
+  @override
+  String shareDownloadedNamed(String name, int count) {
+    return '「$name」的外链被下载了（第 $count 次）';
+  }
+
+  @override
+  String itemDeliveredTo(String name, String device) {
+    return '「$name」已送达 $device';
+  }
 }

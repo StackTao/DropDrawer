@@ -176,6 +176,12 @@ pub(super) async fn handle_ws(socket: WebSocket, state: Arc<AppState>, claims: C
                     }
                     state.browser_shares.delivered(&session_id, &key).await;
                 }
+                Ok(WsClientCommand::ItemDelivered { item_id, recipient_node_id }) => {
+                    if !is_current() {
+                        break;
+                    }
+                    crate::alerts::item_delivered(&state, &user_id, &device_id, &item_id, recipient_node_id.as_deref());
+                }
                 Ok(WsClientCommand::UpdateReadyFiles { files }) => {
                     let _presence = state.presence_changes.lock().await;
                     if !is_current() {

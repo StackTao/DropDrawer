@@ -967,6 +967,11 @@ public final class DropDrawerStore: ObservableObject {
             error: ev.error.map { NSError(domain: "p2p", code: 0, userInfo: [NSLocalizedDescriptionKey: $0]) }
         )
         if let err = ev.error { AppLog.shared?.warn("p2p \(ev.pathKind) transfer failed: \(err)") }
+        if let recipient = ev.sendingTo, outcome == .ok, let task = wsTask {
+            // Tell this account's other devices that the recipient saved it.
+            sendWSJSON(task: task, type: "item_delivered",
+                       payload: ["item_id": ev.itemId, "recipient_node_id": recipient])
+        }
     }
 
     private func reportCloud(_ key: String, _ direction: TransferReporter.Direction,
@@ -1215,6 +1220,12 @@ public final class DropDrawerStore: ObservableObject {
         switch type {
         case "config_changed":
             Task { await refreshClientConfig() }
+        case "share_downloaded":
+            guard let dict = payload as? [String: Any] else { return }
+            handleShareDownloaded(dict)
+        case "item_delivered":
+            guard let dict = payload as? [String: Any] else { return }
+            handleItemDelivered(dict)
         case "snapshot":
             guard let dict = payload as? [String: Any] else { return }
             if let devsObj = dict["devices"],

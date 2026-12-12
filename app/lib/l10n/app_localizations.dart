@@ -4281,6 +4281,36 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'{minutes} 分钟内有效，只能用一次。对方在 DropDrawer 里选「输入取件码」，或打开 {url} 输入。'**
   String pickupCodeHint(int minutes, String url);
+
+  /// No description provided for @anotherDevice.
+  ///
+  /// In zh, this message translates to:
+  /// **'另一台设备'**
+  String get anotherDevice;
+
+  /// No description provided for @aTextSnippet.
+  ///
+  /// In zh, this message translates to:
+  /// **'一段文字'**
+  String get aTextSnippet;
+
+  /// No description provided for @shareDownloadedCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'你的外链被下载了（第 {count} 次）'**
+  String shareDownloadedCount(int count);
+
+  /// No description provided for @shareDownloadedNamed.
+  ///
+  /// In zh, this message translates to:
+  /// **'「{name}」的外链被下载了（第 {count} 次）'**
+  String shareDownloadedNamed(String name, int count);
+
+  /// No description provided for @itemDeliveredTo.
+  ///
+  /// In zh, this message translates to:
+  /// **'「{name}」已送达 {device}'**
+  String itemDeliveredTo(String name, String device);
 }
 
 class _AppLocalizationsDelegate

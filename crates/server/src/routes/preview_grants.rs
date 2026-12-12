@@ -264,12 +264,13 @@ pub(super) async fn readable_body(
 }
 
 pub(super) async fn paid_body(
-    state: &AppState, code: &str, item: &DrawerItemRow, token: &str, body: Body,
+    state: &Arc<AppState>, code: &str, item: &DrawerItemRow, token: &str, body: Body,
 ) -> Result<Body, (StatusCode, String)> {
     let body = readable_body(item, body).await?;
     if !state.db.charge_preview(&file_key(state, code, &item.id, token)?, code, &item.id).map_err(internal_err)? {
         return Err(limit_reached());
     }
+    crate::alerts::share_counted(state, code);
     Ok(body)
 }
 

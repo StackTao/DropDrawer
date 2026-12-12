@@ -1288,6 +1288,48 @@ class DropDrawerController extends ChangeNotifier {
       error: err,
     );
     if (err != null) AppLog.instance?.warn('p2p $pathKind transfer failed: $err');
+    final recipient = ev['sending_to'] as String?;
+    if (recipient != null && err == null && ev['cancelled'] != true) {
+      _announceDelivered(ev['item_id'] as String, recipient);
+    }
+  }
+
+  /// Tells this account's other devices that a P2P send was confirmed saved.
+  void _announceDelivered(String itemId, String recipientNodeId) {
+    final channel = _ws;
+    if (!wsConnected || channel == null) return;
+    try {
+      channel.sink.add(jsonEncode({
+        'type': 'item_delivered',
+        'payload': {'item_id': itemId, 'recipient_node_id': recipientNodeId},
+      }));
+    } on StateError {
+      // Only a courtesy note; nothing to retry.
+    }
+  }
+
+  /// Something happened elsewhere on the account that the user should hear
+  /// about even if they are not looking at this device.
+  void announce(String message) {
+    statusBanner = message;
+  }
+
+  String _deviceName(String? id) =>
+      devices.where((d) => d.id == id).firstOrNull?.name.replaceFirst(RegExp(r'\.local$'), '') ??
+      l10n.anotherDevice;
+
+  void _handleShareDownloaded(Map<String, dynamic> payload) {
+    final name = payload['name'] as String?;
+    final count = (payload['download_count'] as num?)?.toInt() ?? 0;
+    announce(name == null ? l10n.shareDownloadedCount(count) : l10n.shareDownloadedNamed(name, count));
+    if (shareLinks.any((s) => s.code == payload['code'])) unawaited(refreshShareLinks());
+  }
+
+  void _handleItemDelivered(Map<String, dynamic> payload) {
+    final item = items.where((i) => i.id == payload['item_id']).firstOrNull;
+    if (item == null) return;
+    final name = item.kind == 'text' ? l10n.aTextSnippet : item.name;
+    announce(l10n.itemDeliveredTo(name, _deviceName(payload['to_device_id'] as String?)));
   }
 
   void _reportCloud(String key, TransferDirection direction, TransferOutcome outcome, int bytes, [Object? error]) {
@@ -1501,6 +1543,9 @@ class DropDrawerController extends ChangeNotifier {
     super.dispose();
   }
 
+  @visibleForTesting
+  void debugHandleWsMessage(String raw) => _onWsMessage(raw);
+
   void _onWsMessage(dynamic raw) {
     final map = jsonDecode(raw as String) as Map<String, dynamic>;
     final type = map['type'] as String;
@@ -1509,6 +1554,12 @@ class DropDrawerController extends ChangeNotifier {
     switch (type) {
       case 'config_changed':
         unawaited(refreshClientConfig());
+        break;
+      case 'share_downloaded':
+        _handleShareDownloaded(payload as Map<String, dynamic>);
+        break;
+      case 'item_delivered':
+        _handleItemDelivered(payload as Map<String, dynamic>);
         break;
       case 'snapshot':
         _deviceRevision++;

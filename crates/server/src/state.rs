@@ -124,6 +124,10 @@ pub struct AppState {
     /// Wrong pickup codes per client IP, and across all clients.
     pub pickup_misses: AttemptLimiter,
     pub pickup_misses_total: AttemptLimiter,
+    /// Highest download count already announced per share, and when its
+    /// owner was last pushed about it.
+    pub share_counts_seen: DashMap<String, u64>,
+    pub share_pushes: DashMap<String, Instant>,
     /// Pending QR-code sign-ins.
     pub pairing: crate::pairing::PairingStore,
     /// Pairing requests started per client IP.
@@ -370,6 +374,8 @@ impl AppState {
             share_reports: AttemptLimiter::new(5, Duration::from_secs(60 * 60)),
             telemetry_reports: AttemptLimiter::new(60, Duration::from_secs(60)),
             pairing: Default::default(),
+            share_counts_seen: DashMap::new(),
+            share_pushes: DashMap::new(),
             pickup_misses: AttemptLimiter::new(10, Duration::from_secs(10 * 60)),
             pickup_misses_total: AttemptLimiter::new(2000, Duration::from_secs(10 * 60)),
             pair_starts: AttemptLimiter::new(20, Duration::from_secs(10 * 60)),
@@ -730,6 +736,11 @@ impl AppState {
 
     pub fn broadcast_user(&self, user_id: &str, event: WsEvent) {
         self.deliver(|key| key.0 == user_id, &event);
+    }
+
+    /// Sends `event` to every connection of `user_id` except `device_id`.
+    pub fn broadcast_user_except(&self, user_id: &str, device_id: &str, event: WsEvent) {
+        self.deliver(|key| key.0 == user_id && key.1 != device_id, &event);
     }
 
     /// Sends an item event only to the devices the item is meant for.

@@ -374,6 +374,7 @@ pub(super) async fn public_share_meta(
             state.db.increment_share_download(&code)
         }.map_err(internal_err)?;
         if !charged { return Err(super::preview_grants::limit_reached()); }
+        crate::alerts::share_counted(&state, &code);
         download_count += 1;
     }
 
@@ -461,6 +462,7 @@ pub(super) async fn public_share_download(
         {
             return Err((StatusCode::GONE, t!("该分享链接已达到下载次数上限", "This share link has reached its download limit").to_string()));
         }
+        crate::alerts::share_counted(&state, &code);
         let text = item.text_content.unwrap_or_default();
         // Shared text never runs as a page of this origin, like uploaded files.
         return Response::builder()
@@ -506,6 +508,8 @@ pub(super) async fn public_share_download(
         }
     } else if !state.db.increment_share_download(&code).map_err(internal_err)? {
         return Err((StatusCode::GONE, t!("该分享链接已达到下载次数上限", "This share link has reached its download limit").to_string()));
+    } else {
+        crate::alerts::share_counted(&state, &code);
     }
 
     let mut builder = Response::builder().status(StatusCode::OK);

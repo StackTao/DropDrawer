@@ -359,6 +359,7 @@ pub(super) async fn claim(
             .to_owned(),
         ));
     }
+    crate::alerts::share_counted(&state, &code);
     session.claimed = true;
     session.expires = Instant::now() + FALLBACK_WINDOW;
     let start_token = session.start_token.take().ok_or_else(unavailable)?;

@@ -576,6 +576,24 @@ pub enum WsEvent {
         start_token: String,
     },
     Pong,
+    /// Someone downloaded from one of this account's shares. `name` is the
+    /// share's title or first file name; never shared text.
+    ShareDownloaded {
+        code: String,
+        #[serde(default)]
+        name: Option<String>,
+        download_count: u64,
+        #[serde(default)]
+        max_downloads: Option<u64>,
+    },
+    /// Another device of this account finished sending an item over P2P and
+    /// the recipient confirmed it was saved.
+    ItemDelivered {
+        item_id: String,
+        from_device_id: String,
+        #[serde(default)]
+        to_device_id: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -600,6 +618,13 @@ pub enum WsClientCommand {
         iroh_node_id: String,
         iroh_relay_url: Option<String>,
         direct_addrs: Vec<String>,
+    },
+    /// This device finished sending `item_id` and the recipient (by its iroh
+    /// node id, when known) confirmed it was saved.
+    ItemDelivered {
+        item_id: String,
+        #[serde(default)]
+        recipient_node_id: Option<String>,
     },
 }
 

@@ -65,3 +65,21 @@ struct PickupCodeTests {
         #expect(decoded.spacedCode == "042 917" && decoded.expiresIn == 600)
     }
 }
+
+@Suite("Account alerts")
+struct AlertTests {
+    @Test("Share downloads and deliveries become toasts without shared text") @MainActor
+    func alerts() {
+        let suite = "test.\(UUID().uuidString)"
+        let store = DropDrawerStore(storage: SessionStorage(suiteName: suite, keychainService: suite))
+        store.handleWSMessage(#"{"type":"share_downloaded","payload":{"code":"c","name":"a.pdf","download_count":2}}"#)
+        #expect(store.toastMessage?.contains("a.pdf") == true)
+
+        store.items = [DrawerItem(id: "t", userId: "u", ownerDeviceId: "mac", kind: "text", name: "secret plan")]
+        store.handleWSMessage(#"{"type":"item_delivered","payload":{"item_id":"t","from_device_id":"mac"}}"#)
+        #expect(store.toastMessage?.contains("secret") == false)
+        store.toastMessage = nil
+        store.handleWSMessage(#"{"type":"item_delivered","payload":{"item_id":"gone","from_device_id":"mac"}}"#)
+        #expect(store.toastMessage == nil)
+    }
+}

@@ -2739,4 +2739,25 @@ class AppLocalizationsEn extends AppLocalizations {
   String pickupCodeHint(int minutes, String url) {
     return 'Works once, within $minutes minutes. The other person chooses “Enter pickup code” in DropDrawer, or opens $url and types it.';
   }
+
+  @override
+  String get anotherDevice => 'another device';
+
+  @override
+  String get aTextSnippet => 'A text snippet';
+
+  @override
+  String shareDownloadedCount(int count) {
+    return 'Your share was downloaded (download $count)';
+  }
+
+  @override
+  String shareDownloadedNamed(String name, int count) {
+    return 'Your share “$name” was downloaded (download $count)';
+  }
+
+  @override
+  String itemDeliveredTo(String name, String device) {
+    return '“$name” was delivered to $device';
+  }
 }
