@@ -265,6 +265,11 @@
     "invite.create": t("生成邀请码"),
     "invite.delete": t("删除邀请码"),
     "share.revoke": t("吊销外链"),
+    "share.takedown": t("下架分享"),
+    "share.auto_takedown": t("举报达到人数后自动下架"),
+    "share.restore": t("恢复分享"),
+    "report.dismiss": t("驳回举报"),
+    "content.unblock": t("解除内容封禁"),
     "maintenance.cleanup": t("清理过期条目"),
     "maintenance.backup": t("下载数据库备份"),
     "admin.change_password": t("修改自己的密码"),
@@ -501,6 +506,9 @@
     userFilter: "all",
     shareQuery: "",
     shareFilter: "all",
+    reports: [],
+    blockedContent: [],
+    reportFilter: "open",
     auditQuery: "",
     testEmailTo: "",
     inviteForm: { note: "", max_uses: 1, expires_hours: 168 },
@@ -579,6 +587,7 @@
       announcement: d.announcement,
       client_policy: d.client_policy,
       preview: d.preview,
+      terms: d.terms,
     };
   }
 
@@ -667,6 +676,7 @@
     preview: { group: t("配置"), label: t("文件预览"), icon: "eye", title: t("文件预览"), desc: t("设置分享页能预览哪些文件，修改保存后立即生效"), render: renderPreview, settings: true },
     mail: { group: t("配置"), label: t("邮件服务"), icon: "mail", title: t("邮件服务"), desc: t("SMTP 发信用于注册验证码与找回密码"), render: renderMail, settings: true },
     users: { group: t("管理"), label: t("用户"), icon: "users", title: t("用户"), desc: t("账号状态、会话、设备、存储与个人策略"), render: renderUsers, count: () => S.users.length },
+    reports: { group: t("管理"), label: t("举报"), icon: "shield", title: t("举报与下架"), desc: t("处理访客对外链的举报，下架违规分享并封禁相同内容"), render: renderReports, count: () => S.reports.filter((r) => r.status === "open").length },
     shares: { group: t("管理"), label: t("公网外链"), icon: "link", title: t("公网外链"), desc: t("审查全站外链并一键吊销"), render: renderShares, count: () => S.shares.length },
     clients: { group: t("配置"), label: t("客户端与公告"), icon: "megaphone", title: t("客户端与公告"), desc: t("向所有客户端发布公告，查看版本分布并设置最低版本"), render: renderClients, settings: true },
     audit: { group: t("管理"), label: t("审计日志"), icon: "log", title: t("审计日志"), desc: t("管理员的每一次操作都会记录在这里（保留最近 5000 条）"), render: renderAudit },
@@ -674,7 +684,7 @@
     me: { group: null, hidden: true, label: t("我的账号"), icon: "badge", title: t("我的账号"), desc: t("管理通行密钥、两步验证和密码"), render: renderMe },
   };
   // Keep the sidebar grouped: configuration pages first, then management.
-  const NAV_ORDER = ["overview", "access", "features", "preview", "mail", "clients", "users", "shares", "admins", "audit"];
+  const NAV_ORDER = ["overview", "access", "features", "preview", "mail", "clients", "users", "shares", "reports", "admins", "audit"];
 
   const isSuper = () => S.session && S.session.role === "super";
   const isReadonly = () => S.session && S.session.role === "viewer";
@@ -739,6 +749,7 @@
     overview: () => loadOverview(),
     users: () => refreshUsers(),
     shares: () => loadShares(),
+    reports: () => loadReports(),
     audit: () => loadAudit(),
     clients: () => loadClients(),
     admins: () => loadAdmins(),
@@ -941,8 +952,15 @@
           field(t("服务端密钥"), secretInput("turnstile", turnstile.has_secret_key, t("留空保留已保存密钥")))),
         field(t("主机名"), draftText("admin_turnstile.hostname", { placeholder: location.hostname }))) : null) : null;
 
+    const terms = h("div", { class: "group" },
+      row({ title: t("条款版本"), desc: t("填写版本后，新用户注册时必须同意条款；修改版本会让所有用户重新同意。"),
+        control: draftText("terms.version", { placeholder: t("留空表示不要求同意条款") }) }),
+      row({ title: t("条款链接"), desc: t("留空时使用内置的通用条款页 /terms，正式运营前请换成经过法务审阅的条款。"),
+        control: draftText("terms.url", { placeholder: "/terms" }) }));
+
     return h("div", { class: "page" },
       sectionTitle(t("新用户注册")), registration,
+      sectionTitle(t("服务条款")), terms,
       sectionTitle(t("登录方式")), login,
       adminSecurity ? sectionTitle(t("管理端人机验证")) : null, adminSecurity,
       sectionTitle(t("邀请码"), t("注册需要邀请码时使用；可设置使用次数与有效期")), renderInvites());
@@ -1044,7 +1062,10 @@
       row({ title: t("公网外链访问"), desc: t("关闭后所有已有外链暂时无法打开，重新开启即可恢复。"), badges: !f.share_access_enabled ? pill(t("已暂停"), "danger") : null, control: draftSwitch("features.share_access_enabled", { rerender: true, label: t("公网外链访问") }) }),
       row({ title: t("外链必须设置提取码"), disabled: !f.share_create_enabled, control: draftSwitch("share_policy.require_passcode", { disabled: !f.share_create_enabled, label: t("外链必须设置提取码") }) }),
       row({ title: t("外链最长有效期"), desc: t("用户设置更长或选择永久时会按此上限创建。"), disabled: !f.share_create_enabled, control: draftNumber("share_policy.max_expires_hours", { unit: t("小时"), step: 1 }) }),
-      row({ title: t("单个外链最多下载次数"), disabled: !f.share_create_enabled, control: draftNumber("share_policy.max_downloads_cap", { unit: t("次"), step: 1 }) }));
+      row({ title: t("单个外链最多下载次数"), disabled: !f.share_create_enabled, control: draftNumber("share_policy.max_downloads_cap", { unit: t("次"), step: 1 }) }),
+      row({ title: t("每人每天最多创建外链"), desc: t("按最近 24 小时计算，留空表示不限。"), disabled: !f.share_create_enabled, control: draftNumber("share_policy.max_shares_per_day", { unit: t("个"), step: 1 }) }),
+      row({ title: t("新账号等待时间"), desc: t("注册未满这么久的账号不能创建外链，用来挡住批量注册后立即分发。"), disabled: !f.share_create_enabled, control: draftNumber("share_policy.new_account_share_hours", { unit: t("小时"), step: 1 }) }),
+      row({ title: t("自动下架举报人数"), desc: t("这么多不同的访客举报同一个外链时先自动下架，等管理员在「举报」里确认或驳回。留空表示只人工处理。"), control: draftNumber("share_policy.auto_takedown_reports", { unit: t("人"), step: 1 }) }));
 
     const disabledKinds = new Set(d.storage_policy.disabled_backend_kinds);
     const kinds = h("div", { class: "group" },
@@ -1542,6 +1563,25 @@
     if (shares) { S.shares = shares; renderNav(); if (S.page === "shares") renderPage({ keepScroll: true }); }
   }
 
+  // Reports -----------------------------------------------------------------------
+  // The page lives in admin-reports.js; it only needs the shared helpers.
+  function renderReports() {
+    setActions(btn(t("刷新"), { iconName: "refresh", onclick: (e) => loadReports(e.currentTarget) }));
+    if (!window.DDReportsAdmin) return h("div", { class: "page" });
+    return window.DDReportsAdmin.render({
+      h, t, S, btn, pill, table, segmented, sectionTitle, fmtDate, api, run, confirmDialog, renderPage,
+      readonly: isReadonly(), reload: () => { loadReports(); loadShares(); },
+    });
+  }
+
+  async function loadReports(button) {
+    const result = await run(button, () => Promise.all([api("/api/admin/reports"), api("/api/admin/blocked-content")]));
+    if (!result) return;
+    [S.reports, S.blockedContent] = result;
+    renderNav();
+    if (S.page === "reports") renderPage({ keepScroll: true });
+  }
+
   // Audit -------------------------------------------------------------------------
   function renderAudit() {
     setActions(btn(t("刷新"), { iconName: "refresh", onclick: (e) => loadAudit(e.currentTarget) }));
@@ -1916,6 +1956,7 @@
     const [overview, system, settings, users, invites, shares, audit, clients, admins] = results;
     Object.assign(S, { overview, system, users, invites, shares, audit, clients, admins });
     loadGithubDownloads();
+    loadReports();
     if (!isDirty()) acceptSettings(settings); else S.settings = settings;
     renderNav();
     renderPage({ keepScroll: true });

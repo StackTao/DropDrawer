@@ -36,6 +36,7 @@ mod dashboard;
 mod invites;
 pub(crate) mod passkeys;
 mod preview;
+mod reports;
 mod settings;
 mod shares;
 pub mod totp;
@@ -117,6 +118,11 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/api/admin/invites/{code}", delete(invites::delete))
         .route("/api/admin/shares", get(shares::list))
         .route("/api/admin/shares/{code}", delete(shares::delete))
+        .route("/api/admin/shares/{code}/restore", post(reports::restore_share))
+        .route("/api/admin/reports", get(reports::list))
+        .route("/api/admin/reports/{id}/resolve", post(reports::resolve))
+        .route("/api/admin/blocked-content", get(reports::blocked))
+        .route("/api/admin/blocked-content/{hash}", delete(reports::unblock))
 }
 
 pub(crate) fn internal_err(err: impl std::fmt::Display) -> ApiError {

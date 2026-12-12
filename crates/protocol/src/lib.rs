@@ -74,6 +74,17 @@ pub struct RegisterRequest {
     pub email_code: Option<String>,
     #[serde(default)]
     pub invite_code: Option<String>,
+    /// Version of the server's terms the user agreed to, when it has terms.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accepted_terms_version: Option<String>,
+}
+
+/// The server's terms of service. Absent when the server has none.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TermsInfo {
+    pub version: String,
+    /// Absolute URL, or a path on this server such as `/terms`.
+    pub url: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -113,6 +124,9 @@ pub struct AuthPublicConfig {
     pub email_password_reset_enabled: bool,
     #[serde(default)]
     pub providers: Vec<AuthProviderInfo>,
+    /// Sign-up needs `RegisterRequest::accepted_terms_version` to match.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terms: Option<TermsInfo>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -675,6 +689,12 @@ pub struct ClientConfig {
     /// Effective relay, also understood by clients predating account preferences.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub p2p_relay_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terms: Option<TermsInfo>,
+    /// The account has not agreed to the current `terms` yet; clients ask
+    /// and send `POST /api/auth/me/terms`.
+    #[serde(default)]
+    pub terms_outdated: bool,
 }
 
 /// Which push services the server is configured for.

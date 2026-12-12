@@ -436,6 +436,7 @@ async fn test_auth_device_local_storage_and_ttl_cleanup() {
         "/api/auth/register",
         None,
         Some(serde_json::to_value(RegisterRequest {
+            accepted_terms_version: None,
             username: "alice".to_string(),
             password: "password123".to_string(),
             email: None,

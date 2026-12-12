@@ -108,6 +108,13 @@ fn merge_settings(
     if let Some(announcement) = req.announcement {
         next.announcement = announcement;
     }
+    if let Some(terms) = req.terms {
+        terms.validate().map_err(|error| bad_request(&error))?;
+        next.terms = crate::settings::TermsSettings {
+            version: terms.version.trim().to_string(),
+            url: terms.url.trim().to_string(),
+        };
+    }
     if let Some(preview) = req.preview {
         next.preview = preview
             .normalized(&current.preview)

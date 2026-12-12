@@ -4011,6 +4011,24 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'已通过 {transport} 下载'**
   String downloadedVia(String transport);
+
+  /// No description provided for @termsAgreePrefix.
+  ///
+  /// In zh, this message translates to:
+  /// **'我已阅读并同意'**
+  String get termsAgreePrefix;
+
+  /// No description provided for @termsOfService.
+  ///
+  /// In zh, this message translates to:
+  /// **'服务条款'**
+  String get termsOfService;
+
+  /// No description provided for @acceptTermsFirst.
+  ///
+  /// In zh, this message translates to:
+  /// **'请先阅读并同意服务条款'**
+  String get acceptTermsFirst;
 }
 
 class _AppLocalizationsDelegate

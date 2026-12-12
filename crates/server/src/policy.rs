@@ -80,6 +80,15 @@ pub fn ensure_client_version(state: &AppState, app_version: Option<&str>) -> Res
     Ok(())
 }
 
+/// Whether the server has terms the user hasn't agreed to in their current version.
+fn terms_outdated(state: &AppState, settings: &RuntimeSettings, user_id: &str) -> Result<bool, PolicyError> {
+    let Some(terms) = settings.terms.info() else {
+        return Ok(false);
+    };
+    let accepted = state.db.accepted_terms_version(user_id).map_err(internal)?;
+    Ok(accepted.as_deref() != Some(terms.version.as_str()))
+}
+
 /// Effective switches and announcement for `user_id`'s clients.
 pub fn client_config(state: &AppState, user_id: &str) -> Result<protocol::ClientConfig, PolicyError> {
     let settings = state.runtime_settings();
@@ -103,6 +112,8 @@ pub fn client_config(state: &AppState, user_id: &str) -> Result<protocol::Client
         push: state.push().map(|push| push.client_config()),
         p2p_relay_url: relay.as_deref().filter(|s| !s.is_empty()).or(state.p2p_relay_url()).map(str::to_owned),
         account_p2p_relay_url: relay,
+        terms_outdated: terms_outdated(state, &settings, user_id)?,
+        terms: settings.terms.info(),
     })
 }
 
@@ -352,6 +363,7 @@ pub fn share_terms(
         return Err(forbidden(t!("你的账号已被管理员限制创建外链", "An administrator has blocked share links for your account")));
     }
     let policy = &settings.share_policy;
+    ensure_share_quota(state, user_id, policy)?;
     if policy.require_passcode && passcode.map(str::trim).is_none_or(str::is_empty) {
         return Err((
             StatusCode::BAD_REQUEST,
@@ -367,6 +379,41 @@ pub fn share_terms(
         expires_hours: clamp(expires_hours, policy.max_expires_hours),
         max_downloads: clamp(max_downloads, policy.max_downloads_cap),
     })
+}
+
+/// Abuse limits on creating share links: a waiting period for new accounts
+/// and a daily cap per user.
+fn ensure_share_quota(
+    state: &AppState,
+    user_id: &str,
+    policy: &crate::settings::SharePolicy,
+) -> Result<(), PolicyError> {
+    let now = chrono::Utc::now();
+    if let Some(hours) = policy.new_account_share_hours {
+        let created = state.db.user_created_at(user_id).map_err(internal)?;
+        if created.is_some_and(|at| now - at < chrono::Duration::hours(hours.min(i64::MAX as u64) as i64)) {
+            return Err(forbidden(tf!(
+                "新注册的账号需要等待 {hours} 小时后才能创建外链",
+                "New accounts can create share links after {hours} hours"
+            )));
+        }
+    }
+    if let Some(max) = policy.max_shares_per_day {
+        let recent = state
+            .db
+            .count_shares_since(user_id, now - chrono::Duration::hours(24))
+            .map_err(internal)?;
+        if recent >= max {
+            return Err((
+                StatusCode::TOO_MANY_REQUESTS,
+                tf!(
+                    "每天最多创建 {max} 个外链，请明天再试",
+                    "You can create up to {max} share links a day. Try again tomorrow"
+                ),
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Public access to a share owned by `owner_id`.

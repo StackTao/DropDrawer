@@ -498,9 +498,13 @@ public final class APIClient: @unchecked Sendable {
         password: String,
         email: String? = nil,
         emailCode: String? = nil,
-        inviteCode: String? = nil
+        inviteCode: String? = nil,
+        acceptedTermsVersion: String? = nil
     ) async throws -> AuthResult {
         var body: [String: Any] = ["username": username, "password": password]
+        if let acceptedTermsVersion {
+            body["accepted_terms_version"] = acceptedTermsVersion
+        }
         if let email, !email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             body["email"] = email.trimmingCharacters(in: .whitespacesAndNewlines)
         }
@@ -603,7 +607,7 @@ public final class APIClient: @unchecked Sendable {
         _ = try await perform(req)
     }
 
-    public func startGoogleSignIn(inviteCode: String? = nil) async throws -> GoogleSignInStart {
+    public func startGoogleSignIn(inviteCode: String? = nil, acceptedTermsVersion: String? = nil) async throws -> GoogleSignInStart {
         guard let server = URL(string: cleanBase), let scheme = server.scheme?.lowercased() else {
             throw APIError.invalidURL(cleanBase)
         }
@@ -613,10 +617,13 @@ public final class APIClient: @unchecked Sendable {
             throw APIError.message(String(localized: "Google 登录需要 HTTPS 服务器地址。", bundle: Bundle.module))
         }
         let trimmedInvite = inviteCode?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        var start: [String: Any] = [:]
+        if !trimmedInvite.isEmpty { start["invite_code"] = trimmedInvite }
+        if let acceptedTermsVersion { start["accepted_terms_version"] = acceptedTermsVersion }
         var req = try makeRequest(
             "/api/auth/google/start",
             method: "POST",
-            jsonBody: trimmedInvite.isEmpty ? nil : ["invite_code": trimmedInvite],
+            jsonBody: start.isEmpty ? nil : start,
             authenticated: false
         )
         req.timeoutInterval = 10

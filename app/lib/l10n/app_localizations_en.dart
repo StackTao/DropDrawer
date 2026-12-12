@@ -2577,4 +2577,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String downloadedVia(String transport) {
     return 'Downloaded via $transport';
   }
+
+  @override
+  String get termsAgreePrefix => 'I have read and agree to the';
+
+  @override
+  String get termsOfService => 'Terms of Service';
+
+  @override
+  String get acceptTermsFirst => 'Read and accept the terms of service first';
 }

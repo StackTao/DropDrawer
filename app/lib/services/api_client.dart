@@ -224,6 +224,7 @@ class ApiClient {
     String? email,
     String? emailCode,
     String? inviteCode,
+    String? acceptedTermsVersion,
   }) async {
     final resp = await http.post(
       Uri.parse('$_cleanBase/api/auth/register'),
@@ -236,6 +237,7 @@ class ApiClient {
           'email_code': emailCode.trim(),
         if (inviteCode != null && inviteCode.trim().isNotEmpty)
           'invite_code': inviteCode.trim(),
+        'accepted_terms_version': ?acceptedTermsVersion,
       }),
     );
     _check(resp);
@@ -257,7 +259,7 @@ class ApiClient {
   }
 
   Future<({String url, String state, String pollKey, int expiresIn, String? confirmationCode})>
-      startGoogleSignIn({String? inviteCode}) async {
+      startGoogleSignIn({String? inviteCode, String? acceptedTermsVersion}) async {
     final server = Uri.parse(_cleanBase);
     final loopback = const ['localhost', '127.0.0.1', '::1'].contains(
       server.host,
@@ -266,13 +268,15 @@ class ApiClient {
       throw HttpException(l10n.googleSignInRequiresAnHttps);
     }
     final trimmedInvite = inviteCode?.trim() ?? '';
+    final start = {
+      if (trimmedInvite.isNotEmpty) 'invite_code': trimmedInvite,
+      'accepted_terms_version': ?acceptedTermsVersion,
+    };
     final response = await http
         .post(
           Uri.parse('$_cleanBase/api/auth/google/start'),
-          headers: _headers(json: trimmedInvite.isNotEmpty),
-          body: trimmedInvite.isNotEmpty
-              ? jsonEncode({'invite_code': trimmedInvite})
-              : null,
+          headers: _headers(json: start.isNotEmpty),
+          body: start.isNotEmpty ? jsonEncode(start) : null,
         )
         .timeout(const Duration(seconds: 10));
     if (response.statusCode == 404 || response.statusCode == 503) {

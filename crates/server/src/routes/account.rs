@@ -228,6 +228,15 @@ pub(super) async fn register(
         ));
     }
     policy::validate_username(username)?;
+    let terms = settings.terms.info();
+    if let Some(terms) = &terms
+        && req.accepted_terms_version.as_deref().map(str::trim) != Some(terms.version.as_str())
+    {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            t!("请先阅读并同意服务条款", "Read and accept the terms of service first").to_string(),
+        ));
+    }
 
     if state
         .db
@@ -309,10 +318,37 @@ pub(super) async fn register(
             email_verified,
         )
         .map_err(internal_err)?;
+    if let Some(terms) = &terms {
+        state.db.accept_terms(&user.id, &terms.version).map_err(internal_err)?;
+    }
     let token = issue_user_token(&state, &user.id, &user.username).map_err(internal_err)?;
     let _ = state.db.touch_last_login(&user.id);
 
     Ok(Json(AuthResponse { token, user }))
+}
+
+#[derive(Deserialize)]
+pub(super) struct AcceptTermsRequest {
+    version: String,
+}
+
+/// Records that the signed-in user agreed to the current terms.
+pub(super) async fn accept_terms(
+    auth: AuthUser,
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<AcceptTermsRequest>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    let current = state.runtime_settings().terms.info();
+    match current {
+        Some(terms) if terms.version == req.version.trim() => {
+            state.db.accept_terms(&auth.user_id, &terms.version).map_err(internal_err)?;
+            Ok(StatusCode::NO_CONTENT)
+        }
+        _ => Err((
+            StatusCode::BAD_REQUEST,
+            t!("服务条款已更新，请重新打开后再同意", "The terms changed. Open them again before accepting").to_string(),
+        )),
+    }
 }
 
 pub(super) fn login_limit_key(ip: &str, username: &str) -> String {

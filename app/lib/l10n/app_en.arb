@@ -649,5 +649,8 @@
   "p2pRelay": "P2P relay",
   "p2pNativeLibNotLoaded": "P2P library unavailable. Files can still transfer through cloud storage.",
   "p2pInitWarning": "P2P init warning: {e}",
-  "downloadedVia": "Downloaded via {transport}"
+  "downloadedVia": "Downloaded via {transport}",
+  "termsAgreePrefix": "I have read and agree to the",
+  "termsOfService": "Terms of Service",
+  "acceptTermsFirst": "Read and accept the terms of service first"
 }

@@ -484,7 +484,8 @@ public final class DropDrawerStore: ObservableObject {
         register: Bool,
         email: String? = nil,
         emailCode: String? = nil,
-        inviteCode: String? = nil
+        inviteCode: String? = nil,
+        acceptedTermsVersion: String? = nil
     ) async {
         let attempt = UUID()
         signInAttempt = attempt
@@ -507,7 +508,8 @@ public final class DropDrawerStore: ObservableObject {
                     password: password,
                     email: email,
                     emailCode: emailCode,
-                    inviteCode: inviteCode
+                    inviteCode: inviteCode,
+                    acceptedTermsVersion: acceptedTermsVersion
                 )
                 : try await client.login(username: username.trimmingCharacters(in: .whitespacesAndNewlines), password: password)
             guard signInAttempt == attempt else { return }
@@ -519,12 +521,16 @@ public final class DropDrawerStore: ObservableObject {
         }
     }
 
-    public func startGoogleSignIn(server: String, inviteCode: String? = nil) async throws -> GoogleSignInStart {
+    public func startGoogleSignIn(
+        server: String,
+        inviteCode: String? = nil,
+        acceptedTermsVersion: String? = nil
+    ) async throws -> GoogleSignInStart {
         let cleaned = server.trimmingCharacters(in: .whitespacesAndNewlines)
         serverUrl = cleaned
         storage.serverUrl = cleaned
         let client = APIClient(baseUrl: cleaned)
-        return try await client.startGoogleSignIn(inviteCode: inviteCode)
+        return try await client.startGoogleSignIn(inviteCode: inviteCode, acceptedTermsVersion: acceptedTermsVersion)
     }
 
     public func completeGoogleSignIn(start: GoogleSignInStart) async {

@@ -1562,5 +1562,8 @@
         "type": "String"
       }
     }
-  }
+  },
+  "termsAgreePrefix": "我已阅读并同意",
+  "termsOfService": "服务条款",
+  "acceptTermsFirst": "请先阅读并同意服务条款"
 }

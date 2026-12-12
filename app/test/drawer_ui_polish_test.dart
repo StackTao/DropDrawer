@@ -111,6 +111,7 @@ class _LoginController extends _TestController {
     required void Function() onBrowserOpened,
     Future<bool> Function(String code)? confirmDevice,
     String? inviteCode,
+    String? acceptedTermsVersion,
   }) async {
     if (!await confirmDevice!('00123456')) return;
     onBrowserOpened();

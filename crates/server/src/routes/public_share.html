@@ -94,6 +94,18 @@
   #preview { top: 0; left: 0; inset: 0; width: 100%; height: 100%; height: 100dvh; max-width: none; max-height: none;
     margin: 0; padding: 0; border: 0; background: var(--base); color: var(--ink); }
   #preview:focus { outline: none; }
+  button.report-link { background: none; color: var(--muted); height: auto; width: auto; padding: 0;
+    margin: 18px auto 0; display: block; font-size: 12px; font-weight: 500; text-decoration: underline; }
+  #report { width: min(440px, calc(100% - 32px)); border: 1px solid var(--line); border-radius: 16px;
+    background: var(--card); color: var(--ink); padding: 22px; box-shadow: 0 24px 60px var(--shadow); }
+  #report::backdrop { background: #0008; }
+  #report h2 { font-size: 16px; margin: 0 0 6px; }
+  #report label { display: block; font-size: 12.5px; color: var(--muted); margin: 12px 0 6px; }
+  #report :is(select, textarea) { width: 100%; background: var(--field); border: 1px solid var(--line);
+    border-radius: 10px; padding: 10px 12px; color: var(--ink); font: inherit; font-size: 15px; }
+  #report textarea { min-height: 88px; resize: vertical; }
+  #report input { width: 100%; }
+  #report .actions { display: flex; gap: 8px; margin-top: 16px; }
   #preview:not([open]) { display: none; }
   #preview[open] { position: fixed; z-index: 10; display: flex; flex-direction: column; }
   #preview [hidden] { display: none; }
@@ -218,7 +230,25 @@
 <div class="card">
   <div class="brand"><img class="logo" src="/admin/assets/logo.svg" alt="" /><span>__BRAND__</span></div>
   <div id="app">__LOADING__<p class="preview-note">__BROWSER_HINT__</p></div>
+  <button id="report-open" class="report-link" type="button"></button>
 </div>
+<dialog id="report" aria-labelledby="report-title">
+  <form id="report-form" novalidate>
+    <h2 id="report-title"></h2>
+    <p id="report-note" class="preview-note"></p>
+    <label for="report-reason" id="report-reason-label"></label>
+    <select id="report-reason" required></select>
+    <label for="report-detail" id="report-detail-label"></label>
+    <textarea id="report-detail" maxlength="2000"></textarea>
+    <label for="report-contact" id="report-contact-label"></label>
+    <input id="report-contact" type="email" maxlength="254" autocomplete="email" />
+    <p id="report-status" class="err" role="status"></p>
+    <div class="actions">
+      <button id="report-cancel" type="button" class="secondary"></button>
+      <button id="report-submit" type="submit"></button>
+    </div>
+  </form>
+</dialog>
 <dialog id="preview" aria-labelledby="preview-name" autofocus>
   <div class="preview-bar">
     <button id="preview-close"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m14 5-7 7 7 7"/></svg></button>
@@ -320,6 +350,14 @@ const T = EN ? {
   saved: "Sent to your browser’s downloads",
   cloud: "Downloading from the cloud copy",
   waiting: "Waiting for the sender. Ask them to keep DropDrawer open and join the same local network, then retry.",
+  report: "Report this share", reportTitle: "Report abuse",
+  reportNote: "Tell the server administrator what is wrong with this share. Reports are reviewed by people; your network address is not shown to them.",
+  reportReason: "Reason", reportDetail: "Details (optional)", reportContact: "Your email (optional, for follow-up)",
+  reasons: { copyright: "Copyright infringement", malware: "Malware or virus", phishing: "Phishing or fraud",
+    illegal: "Illegal content", privacy: "Someone's private information", other: "Something else" },
+  reportSubmit: "Send report", reportCancel: "Cancel", reportClose: "Close",
+  riskyFile: "This share contains a program or installer. Only run it if you trust the sender; programs can take over your device.",
+  reportSent: "Thanks. The administrator will review this share.",
 } : {
   cantOpen: "无法访问该分享",
   count: n => `共 ${n} 项 · `,
@@ -397,6 +435,14 @@ const T = EN ? {
   saved: "已交给浏览器保存",
   cloud: "正在从云端副本下载",
   waiting: "等待发送端。请让发送方保持 DropDrawer 在线，双方连接到同一局域网后重试。",
+  report: "举报此分享", reportTitle: "举报违规内容",
+  reportNote: "告诉服务器管理员这个分享有什么问题。举报由人工处理，管理员看不到你的网络地址。",
+  reportReason: "举报原因", reportDetail: "补充说明（选填）", reportContact: "联系邮箱（选填，便于回复）",
+  reasons: { copyright: "侵犯版权", malware: "病毒或恶意软件", phishing: "钓鱼或诈骗",
+    illegal: "违法内容", privacy: "泄露他人隐私", other: "其他" },
+  reportSubmit: "提交举报", reportCancel: "取消", reportClose: "关闭",
+  riskyFile: "此分享包含程序或安装包。只在信任发送方时运行，程序可以控制你的设备。",
+  reportSent: "已收到举报，管理员会尽快处理。",
 };
 let currentPasscode = new URLSearchParams(location.search).get("p") || "";
 
@@ -527,6 +573,17 @@ function cloudLink(item, url) {
   link.onclick = () => setTimeout(() => refreshUsage(url), 1500);
   return link;
 }
+// Files that run code when opened. Shown with a warning before download.
+const RISKY_EXTENSIONS = new Set(["exe", "msi", "msix", "appx", "bat", "cmd", "com", "scr", "pif", "cpl", "ps1",
+  "vbs", "vbe", "js", "jse", "wsf", "wsh", "hta", "lnk", "reg", "jar", "apk", "xapk", "aab", "ipa", "dmg", "pkg",
+  "mpkg", "app", "command", "sh", "run", "deb", "rpm", "appimage"]);
+function riskyName(name) {
+  const match = /\.([A-Za-z0-9]+)$/.exec(String(name || ""));
+  return !!match && RISKY_EXTENSIONS.has(match[1].toLowerCase());
+}
+function riskNotice(items) {
+  return items.some(item => item.kind === "file" && riskyName(item.name)) ? `<p class="err">${T.riskyFile}</p>` : "";
+}
 async function load(errMsg, preloaded) {
   const el = document.getElementById("app");
   if (code === "preview-check") return viewerAvailable ? checkPreviewSite(el) : (el.textContent = viewerNotice);
@@ -568,8 +625,8 @@ async function load(errMsg, preloaded) {
   const hint = [viewerAvailable ? "" : viewerNotice,
     d.max_downloads && (visitsEnabled || (viewerAvailable && items.some(previewType))) ? T.counted : ""
   ].filter(Boolean).join(" ");
-  const notice = items.some(item => item.kind === "file")
-    ? `<p id="viewer-notice" class="preview-note" ${hint ? "" : "hidden"}>${hint}</p>` : "";
+  const notice = riskNotice(items) + (items.some(item => item.kind === "file")
+    ? `<p id="viewer-notice" class="preview-note" ${hint ? "" : "hidden"}>${hint}</p>` : "");
   if (items.length > 1) {
     const fileItems = items.filter(it => it.kind === "file");
     const rowsHtml = items.map((it, idx) => {
@@ -1270,6 +1327,57 @@ async function downloadAllFiles(button) {
   }
 }
 
+// Abuse reports. Everything is rendered with textContent.
+function setupReport() {
+  const box = document.getElementById("report");
+  const open = document.getElementById("report-open");
+  const form = document.getElementById("report-form");
+  const status = document.getElementById("report-status");
+  const reason = document.getElementById("report-reason");
+  const submit = document.getElementById("report-submit");
+  if (code === "preview-check") { open.hidden = true; return; }
+  const text = {
+    "report-open": T.report, "report-title": T.reportTitle, "report-note": T.reportNote,
+    "report-reason-label": T.reportReason, "report-detail-label": T.reportDetail,
+    "report-contact-label": T.reportContact, "report-submit": T.reportSubmit, "report-cancel": T.reportCancel,
+  };
+  for (const [id, value] of Object.entries(text)) document.getElementById(id).textContent = value;
+  for (const [value, label] of Object.entries(T.reasons)) reason.add(new Option(label, value));
+  const close = () => typeof box.close === "function" ? box.close() : box.removeAttribute("open");
+  open.onclick = () => {
+    form.reset();
+    status.textContent = "";
+    submit.hidden = false;
+    if (typeof box.showModal === "function") box.showModal(); else box.setAttribute("open", "");
+  };
+  document.getElementById("report-cancel").onclick = close;
+  form.onsubmit = async event => {
+    event.preventDefault();
+    submit.disabled = true;
+    status.textContent = "";
+    try {
+      const resp = await fetch(shareApi + "/report", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          reason: reason.value,
+          detail: document.getElementById("report-detail").value,
+          contact: document.getElementById("report-contact").value,
+        }),
+      });
+      if (!resp.ok) throw new Error((await resp.text()) || resp.statusText);
+      status.textContent = T.reportSent;
+      submit.hidden = true;
+      document.getElementById("report-cancel").textContent = T.reportClose;
+    } catch (error) {
+      status.textContent = error.message || T.cantOpen;
+    } finally {
+      submit.disabled = false;
+    }
+  };
+}
+
+setupReport();
 load();
 </script>
 </body>

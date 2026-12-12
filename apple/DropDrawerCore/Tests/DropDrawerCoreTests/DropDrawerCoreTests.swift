@@ -517,6 +517,25 @@ struct DropDrawerCoreTests {
         #expect(cfg.googleEnabled == true)
     }
 
+    @Test("AuthPublicConfig decodes optional terms and resolves their link")
+    func decodeAuthTerms() throws {
+        let json = """
+        {"registration_mode": "open", "password_login_enabled": true, "email_verification_required": false,
+         "email_password_reset_enabled": false, "providers": [], "terms": {"version": "2026-12", "url": "/terms"}}
+        """
+        let cfg = try JSONDecoder().decode(AuthPublicConfig.self, from: Data(json.utf8))
+        #expect(cfg.terms?.version == "2026-12")
+        #expect(cfg.terms?.resolved(server: "https://drawer.example/")?.absoluteString == "https://drawer.example/terms")
+        let external = TermsInfo(version: "1", url: "https://legal.example/t")
+        #expect(external.resolved(server: "https://drawer.example")?.absoluteString == "https://legal.example/t")
+        #expect(TermsInfo(version: "1", url: "javascript:alert(1)").resolved(server: "https://drawer.example") == nil)
+        let plain = try JSONDecoder().decode(AuthPublicConfig.self, from: Data("""
+        {"registration_mode": "open", "password_login_enabled": true, "email_verification_required": false,
+         "email_password_reset_enabled": false, "providers": []}
+        """.utf8))
+        #expect(plain.terms == nil)
+    }
+
     @Test("ClientConfig decodes server switches and defaults missing fields to permissive values")
     func decodeClientConfig() throws {
         let json = """

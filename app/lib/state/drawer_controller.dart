@@ -692,6 +692,7 @@ class DropDrawerController extends ChangeNotifier {
     String? email,
     String? emailCode,
     String? inviteCode,
+    String? acceptedTermsVersion,
   }) async {
     final api = ApiClient(baseUrl: url.trim().replaceAll(RegExp(r'/+$'), ''));
     final (tok, profile) = isRegister
@@ -701,6 +702,7 @@ class DropDrawerController extends ChangeNotifier {
             email: email,
             emailCode: emailCode,
             inviteCode: inviteCode,
+            acceptedTermsVersion: acceptedTermsVersion,
           )
         : await api.login(username, password);
     await _finishAuthentication(api, tok, profile);
@@ -713,10 +715,14 @@ class DropDrawerController extends ChangeNotifier {
     required void Function() onBrowserOpened,
     Future<bool> Function(String code)? confirmDevice,
     String? inviteCode,
+    String? acceptedTermsVersion,
   }) async {
     final api = ApiClient(baseUrl: url.trim().replaceAll(RegExp(r'/+$'), ''));
     final clock = Stopwatch()..start();
-    final attempt = await api.startGoogleSignIn(inviteCode: inviteCode);
+    final attempt = await api.startGoogleSignIn(
+      inviteCode: inviteCode,
+      acceptedTermsVersion: acceptedTermsVersion,
+    );
     if (isCancelled()) return;
     if (attempt.confirmationCode case final code?) {
       if (confirmDevice == null || !await confirmDevice(code) || isCancelled()) return;

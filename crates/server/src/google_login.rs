@@ -154,6 +154,8 @@ struct Attempt {
     started: Instant,
     proof: Option<Proof>,
     invite_code: Option<String>,
+    /// Terms version the user agreed to in the app before starting.
+    accepted_terms: Option<String>,
     result: Option<Result<AuthResponse, LoginError>>,
 }
 
@@ -237,6 +239,8 @@ pub(crate) async fn privacy_notice() -> impl axum::response::IntoResponse {
 pub(crate) struct StartRequest {
     #[serde(default)]
     invite_code: Option<String>,
+    #[serde(default)]
+    accepted_terms_version: Option<String>,
 }
 
 pub(crate) async fn start(
@@ -289,6 +293,7 @@ pub(crate) async fn start(
             started: Instant::now(),
             proof: Some(proof),
             invite_code,
+            accepted_terms: req.accepted_terms_version.map(|v| v.trim().to_string()),
             result: None,
         },
     );
@@ -407,14 +412,14 @@ async fn finish_app_callback(state: &AppState, google: &GoogleLogin, flow_id: Uu
         .filter(|attempt| attempt.started.elapsed() < LIFETIME)
         .and_then(|attempt| {
             let proof = attempt.proof.take()?;
-            Some((proof, attempt.invite_code.clone(), attempt.confirmation.clone()))
+            Some((proof, attempt.invite_code.clone(), attempt.accepted_terms.clone(), attempt.confirmation.clone()))
         });
-    let Some((proof, invite_code, confirmation)) = taken else {
+    let Some((proof, invite_code, accepted_terms, confirmation)) = taken else {
         return browser_page(Err(EXPIRED));
     };
     let result = match form {
         Some(form) if form.confirmation == confirmation => {
-            complete(state, &google.config, &form.code, &proof, invite_code.as_deref()).await
+            complete(state, &google.config, &form.code, &proof, invite_code.as_deref(), accepted_terms.as_deref()).await
         }
         _ => Err(DENIED),
     };
@@ -451,6 +456,7 @@ async fn complete(
     code: &str,
     proof: &Proof,
     invite_code: Option<&str>,
+    accepted_terms: Option<&str>,
 ) -> Result<AuthResponse, LoginError> {
     use crate::db::{GoogleResolveError, GoogleSignupPolicy};
     use crate::settings::RegistrationMode;
@@ -497,6 +503,12 @@ async fn complete(
             StatusCode::FORBIDDEN,
             "Your DropDrawer account has been disabled by an administrator",
         ));
+    }
+    // Accounts that skipped this are asked in the app through `terms_outdated`.
+    if let Some(terms) = settings.terms.info()
+        && accepted_terms == Some(terms.version.as_str())
+    {
+        state.db.accept_terms(&user.id, &terms.version).map_err(|_| INTERNAL)?;
     }
     let token = issue_user_token(state, &user.id, &user.username).map_err(|_| INTERNAL)?;
     let _ = state.db.touch_last_login(&user.id);

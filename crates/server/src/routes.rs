@@ -6,6 +6,7 @@ mod items;
 pub(crate) mod preview_external;
 pub(crate) mod preview_grants;
 mod preview_origin;
+mod reports;
 pub use preview_origin::preview_router;
 mod share_ticket;
 mod shares;
@@ -90,6 +91,7 @@ pub fn build_router_with_cors(state: Arc<AppState>, allowed_origins: Option<&[St
     Router::new()
         .route("/health", get(health))
         .route("/privacy", get(crate::google_login::privacy_notice))
+        .route("/terms", get(crate::terms_page::terms_page))
         // Auth
         .route("/api/auth/config", get(auth_public_config))
         .route("/api/auth/register", post(register))
@@ -105,6 +107,7 @@ pub fn build_router_with_cors(state: Arc<AppState>, allowed_origins: Option<&[St
         .route("/api/auth/me/email/send-code", post(send_bind_email_code))
         .route("/api/auth/me/email/confirm", post(confirm_bind_email))
         .route("/api/auth/me/delete", post(delete_own_account))
+        .route("/api/auth/me/terms", post(accept_terms))
         // Admin Console (Vaultwarden-style, enabled only when DROPDRAWER_ADMIN_TOKEN is set)
         // Devices
         .route("/api/devices", get(list_devices).post(register_device))
@@ -167,6 +170,7 @@ pub fn build_router_with_cors(state: Arc<AppState>, allowed_origins: Option<&[St
         .route("/api/s/{code}/meta", get(public_share_meta))
         .route("/api/s/{code}/download", get(public_share_download))
         .route("/api/s/{code}/ticket", post(create_share_ticket))
+        .route("/api/s/{code}/report", post(reports::report_share))
         .route("/api/s/{code}/visit", post(preview_grants::create_visit))
         .route("/api/s/{code}/preview-grant", post(preview_grants::create_preview_grant))
         .route("/api/s/{code}/preview/{item_id}", get(preview_grants::read_preview))

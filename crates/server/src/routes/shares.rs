@@ -90,6 +90,9 @@ pub(super) async fn create_share_for_items(
 
         items.push(item);
     }
+    if state.db.items_blocked(user_id, &unique_ids).map_err(internal_err)? {
+        return Err(removed_for_abuse());
+    }
 
     let terms = policy::share_terms(
         state,
@@ -524,7 +527,30 @@ pub(super) async fn public_share_download(
     builder.body(body).map_err(internal_err)
 }
 
+/// The share behind a public code, refusing shares taken down by an admin or
+/// holding blocked content.
 pub(super) fn lookup_public_share(
+    state: &AppState,
+    ip: &str,
+    code: &str,
+) -> Result<crate::db::ShareLinkRow, (StatusCode, String)> {
+    let share = find_public_share(state, ip, code)?;
+    if state.db.share_removed(&share.code).map_err(internal_err)? {
+        return Err(removed_for_abuse());
+    }
+    Ok(share)
+}
+
+pub(super) fn removed_for_abuse() -> (StatusCode, String) {
+    (
+        StatusCode::UNAVAILABLE_FOR_LEGAL_REASONS,
+        t!("该分享因违反使用条款已被下架", "This share was removed for violating the terms of use").to_string(),
+    )
+}
+
+/// The share behind a public code, whether or not it was taken down. Misses
+/// count towards the per-address lookup limit.
+pub(super) fn find_public_share(
     state: &AppState,
     ip: &str,
     code: &str,

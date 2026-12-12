@@ -47,6 +47,8 @@ function page(items = [], userAgent = "", config = defaultConfig) {
     append(...nodes) { this.children = [...(this.children || []), ...nodes]; },
     replaceChildren(...nodes) { this.children = nodes; this.child = nodes[0]; },
     click() { saved.push(this.download); },
+    add(option) { (this.options ??= []).push(option); },
+    reset() { this.value = undefined; },
   });
   const document = {
     addEventListener(name, fn) { (this.listeners ??= {})[name] = fn; },
@@ -74,6 +76,7 @@ function page(items = [], userAgent = "", config = defaultConfig) {
       removeEventListener(name, fn) { if (this[name] === fn) delete this[name]; },
     },
     location: { search: "", origin: "https://drawer.example" },
+    Option: class { constructor(text, value) { this.text = text; this.value = value; } },
     crypto, URLSearchParams, Blob, AbortController, TextDecoder, clearTimeout, setTimeout: () => 1,
     URL: { createObjectURL: () => "blob:test", revokeObjectURL() {} },
   });
@@ -146,6 +149,43 @@ test("cloud fallback reuses the LAN grant and ticket, keeps the passcode out of 
   assert.equal(await (await read(p, file("x.txt"))).text(), "abc");
   await assert.rejects(read(p, file("x.txt", 2)), /Cannot display/);
   await assert.rejects(read(p, file("x.txt", 4)), /Cannot display/);
+});
+
+test("the report dialog posts the chosen reason and shows the server's answer as text", async () => {
+  const { context: p, get } = page();
+  assert.equal(get("report-open").textContent, "Report this share");
+  assert.deepEqual(get("report-reason").options.map(o => o.value),
+    ["copyright", "malware", "phishing", "illegal", "privacy", "other"]);
+  const sent = [];
+  let reply = new Response(null, { status: 202 });
+  p.fetch = async (url, options) => { sent.push([url, JSON.parse(options.body)]); return reply; };
+  get("report-open").onclick();
+  assert.equal(get("report").open, true);
+  get("report-reason").value = "malware";
+  get("report-detail").value = "<img src=x onerror=alert(1)>";
+  await get("report-form").onsubmit({ preventDefault() {} });
+  assert.deepEqual(sent, [["/api/s/__SHARE_CODE__/report", { reason: "malware", detail: "<img src=x onerror=alert(1)>" }]]);
+  assert.equal(get("report-status").textContent, "Thanks. The administrator will review this share.");
+  assert.equal(get("report-submit").hidden, true);
+
+  reply = new Response("Too many reports. Try again later", { status: 429 });
+  get("report-open").onclick();
+  assert.equal(get("report-submit").hidden, false);
+  await get("report-form").onsubmit({ preventDefault() {} });
+  assert.equal(get("report-status").textContent, "Too many reports. Try again later");
+  assert.equal(get("report-submit").disabled, false);
+});
+
+test("programs and installers are flagged before download", () => {
+  const { context: p } = page();
+  for (const name of ["setup.EXE", "app.apk", "Tool.dmg", "run.ps1", "x.tar.sh", "doc.pdf.scr", "a.lnk"]) {
+    assert.equal(p.riskyName(name), true, name);
+  }
+  for (const name of ["photo.jpg", "notes.txt", "exe", "archive.zip", "", undefined]) {
+    assert.equal(p.riskyName(name), false, String(name));
+  }
+  assert.match(p.riskNotice([{ kind: "file", name: "setup.exe" }]), /program/);
+  assert.equal(p.riskNotice([{ kind: "text", name: "setup.exe" }, { kind: "file", name: "a.png" }]), "");
 });
 
 test("denied access never triggers a second transfer", async () => {

@@ -66,6 +66,30 @@ class AuthProviderInfo {
       );
 }
 
+/// The server's terms of service (`terms` in `/api/auth/config`).
+class TermsInfo {
+  final String version;
+
+  /// Absolute URL, or a path on the server such as `/terms`.
+  final String url;
+
+  const TermsInfo({required this.version, required this.url});
+
+  static TermsInfo? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final version = (json['version'] as String? ?? '').trim();
+    if (version.isEmpty) return null;
+    final url = (json['url'] as String? ?? '').trim();
+    return TermsInfo(version: version, url: url.isEmpty ? '/terms' : url);
+  }
+
+  /// The page to open, resolving server paths against [serverUrl].
+  String resolve(String serverUrl) {
+    if (url.startsWith('https://') || url.startsWith('http://')) return url;
+    return serverUrl.trim().replaceFirst(RegExp(r'/+$'), '') + url;
+  }
+}
+
 class AuthPublicConfig {
   /// `'open'` | `'invite_only'` | `'closed'`
   final String registrationMode;
@@ -74,12 +98,16 @@ class AuthPublicConfig {
   final bool emailPasswordResetEnabled;
   final List<AuthProviderInfo> providers;
 
+  /// Terms new accounts must accept; `null` when the server has none.
+  final TermsInfo? terms;
+
   const AuthPublicConfig({
     this.registrationMode = 'open',
     this.passwordLoginEnabled = true,
     this.emailVerificationRequired = false,
     this.emailPasswordResetEnabled = false,
     this.providers = const [],
+    this.terms,
   });
 
   bool get registrationAllowed => registrationMode != 'closed';
@@ -98,6 +126,7 @@ class AuthPublicConfig {
         providers: (json['providers'] as List<dynamic>? ?? const [])
             .map((e) => AuthProviderInfo.fromJson(e as Map<String, dynamic>))
             .toList(),
+        terms: TermsInfo.fromJson(json['terms']),
       );
 }
 

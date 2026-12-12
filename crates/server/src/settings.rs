@@ -252,6 +252,59 @@ pub struct SharePolicy {
     /// Upper bound (and default) for a share link's download count.
     #[serde(default)]
     pub max_downloads_cap: Option<u64>,
+    /// Most share links one user may create in any 24 hours.
+    #[serde(default)]
+    pub max_shares_per_day: Option<u64>,
+    /// Accounts younger than this many hours can't create share links yet.
+    #[serde(default)]
+    pub new_account_share_hours: Option<u64>,
+    /// Open reports from this many different reporters take a share offline
+    /// until an admin reviews it.
+    #[serde(default)]
+    pub auto_takedown_reports: Option<u64>,
+}
+
+/// The server's terms of service, which users accept at sign-up.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct TermsSettings {
+    /// Empty means the server has no terms to accept. Changing it asks every
+    /// user to accept again.
+    #[serde(default)]
+    pub version: String,
+    /// Where the terms are published; empty uses the built-in `/terms` page.
+    #[serde(default)]
+    pub url: String,
+}
+
+impl TermsSettings {
+    pub const BUILT_IN_URL: &'static str = "/terms";
+    const MAX_VERSION_CHARS: usize = 64;
+
+    pub fn info(&self) -> Option<protocol::TermsInfo> {
+        let version = self.version.trim();
+        if version.is_empty() {
+            return None;
+        }
+        let url = self.url.trim();
+        Some(protocol::TermsInfo {
+            version: version.to_string(),
+            url: if url.is_empty() { Self::BUILT_IN_URL } else { url }.to_string(),
+        })
+    }
+
+    /// Rejects versions that are too long and links that are not HTTPS or a
+    /// path on this server.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.version.trim().chars().count() > Self::MAX_VERSION_CHARS {
+            return Err(t!("条款版本最多 64 个字符", "The terms version can be at most 64 characters").to_string());
+        }
+        let url = self.url.trim();
+        let local = url.starts_with('/') && !url.starts_with("//");
+        if !url.is_empty() && !local && !url.starts_with("https://") {
+            return Err(t!("条款链接必须是 https:// 地址或以 / 开头的站内路径", "The terms link must be an https:// URL or a path starting with /").to_string());
+        }
+        Ok(())
+    }
 }
 
 /// Which storage backends users may add and where they may point.
@@ -418,6 +471,8 @@ pub struct RuntimeSettings {
     pub client_policy: ClientPolicy,
     #[serde(default)]
     pub preview: PreviewSettings,
+    #[serde(default)]
+    pub terms: TermsSettings,
 }
 
 fn default_true() -> bool {
@@ -445,6 +500,7 @@ impl Default for RuntimeSettings {
             announcement: Announcement::default(),
             client_policy: ClientPolicy::default(),
             preview: PreviewSettings::default(),
+            terms: TermsSettings::default(),
         }
     }
 }
@@ -456,6 +512,9 @@ impl RuntimeSettings {
         self.default_user_local_quota_bytes = positive(self.default_user_local_quota_bytes);
         self.share_policy.max_expires_hours = positive(self.share_policy.max_expires_hours);
         self.share_policy.max_downloads_cap = positive(self.share_policy.max_downloads_cap);
+        self.share_policy.max_shares_per_day = positive(self.share_policy.max_shares_per_day);
+        self.share_policy.new_account_share_hours = positive(self.share_policy.new_account_share_hours);
+        self.share_policy.auto_takedown_reports = positive(self.share_policy.auto_takedown_reports);
         self.limits.max_devices_per_user = positive(self.limits.max_devices_per_user);
         self.limits.max_items_per_user = positive(self.limits.max_items_per_user);
         self.limits.default_item_ttl_hours = positive(self.limits.default_item_ttl_hours);
@@ -528,6 +587,7 @@ impl RuntimeSettings {
             email_verification_required: self.email_verification_required && email_ready,
             email_password_reset_enabled: email_ready && self.features.password_reset_enabled,
             providers,
+            terms: self.terms.info(),
         }
     }
 
@@ -570,6 +630,7 @@ impl RuntimeSettings {
             announcement: self.announcement.clone(),
             client_policy: self.client_policy.clone(),
             preview: self.preview.with_defaults_filled(),
+            terms: self.terms.clone(),
             preview_defaults: crate::preview_settings::default_formats(),
         }
     }
@@ -638,6 +699,7 @@ pub struct SanitizedRuntimeSettings {
     pub announcement: Announcement,
     pub client_policy: ClientPolicy,
     pub preview: PreviewSettings,
+    pub terms: TermsSettings,
     /// Lets the console restore a category without a round trip.
     pub preview_defaults: Vec<crate::preview_settings::BuiltinFormat>,
 }
@@ -706,6 +768,8 @@ pub struct UpdateSettingsRequest {
     pub client_policy: Option<ClientPolicy>,
     #[serde(default)]
     pub preview: Option<PreviewSettings>,
+    #[serde(default)]
+    pub terms: Option<TermsSettings>,
 }
 
 pub fn normalize_domain_list(raw: &[String]) -> Vec<String> {

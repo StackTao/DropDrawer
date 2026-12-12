@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="__LANG__">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>__TITLE__</title>
+<link rel="icon" href="/admin/assets/logo.svg" type="image/svg+xml">
+<style>
+:root{color-scheme:light dark;--bg:#f4f6fa;--card:#fff;--line:rgba(15,23,42,.09);--text:#0f172a;--muted:#475569;--faint:#64748b;--accent:#0284c7;--glow:rgba(14,165,233,.1)}
+@media(prefers-color-scheme:dark){:root{--bg:#07090e;--card:#10141e;--line:rgba(255,255,255,.11);--text:#f4f6fa;--muted:#a2a9b8;--faint:#6e7588;--accent:#38bdf8;--glow:rgba(56,189,248,.12)}}
+*{box-sizing:border-box}
+body{margin:0;padding:48px 16px 64px;background:radial-gradient(880px 420px at 50% -8%,var(--glow),transparent 65%),var(--bg);color:var(--text);font:400 15px/1.75 -apple-system,BlinkMacSystemFont,"PingFang SC","SF Pro Text","Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:720px;margin:0 auto;display:flex;flex-direction:column;gap:20px}
+main.en-first #en{order:-1}
+header{display:flex;align-items:center;gap:10px;margin-bottom:4px;font-weight:650;font-size:15px}
+header img{width:28px;height:28px}
+header nav{margin-left:auto;display:flex;gap:14px;font-size:13px;font-weight:500}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+article{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:30px 32px}
+h1{margin:0 0 6px;font-size:24px;letter-spacing:-.02em}
+.updated{margin:0 0 20px;color:var(--faint);font-size:13px}
+h2{margin:24px 0 6px;font-size:16px}
+p{margin:0 0 10px;color:var(--muted)}
+footer{text-align:center;color:var(--faint);font-size:13px}
+@media(max-width:560px){article{padding:24px 20px}h1{font-size:21px}}
+</style>
+</head>
+<body>
+<main class="__ORDER__">
+  <header><img src="/admin/assets/logo.svg" alt="">DropDrawer<nav><a href="#zh" lang="zh-CN">中文</a><a href="#en" lang="en">English</a><a href="/privacy">隐私 / Privacy</a></nav></header>
+
+  <article id="zh" lang="zh-CN">
+    <h1>服务条款</h1>
+    <p class="updated">版本 __VERSION__ · 适用于本服务器上的 DropDrawer 账号</p>
+    <h2>服务内容</h2>
+    <p>本服务器为你提供在自己的设备之间传输文件、暂存抽屉内容和创建分享外链的功能。服务由本服务器的运营者提供，可能随时调整、暂停或终止。</p>
+    <h2>你的责任</h2>
+    <p>你对通过本服务存放、传输和分享的内容负责，并保证你有权这样做。请妥善保管账号密码和设备，账号下的操作视为你本人所为。</p>
+    <h2>禁止的用途</h2>
+    <p>不得利用本服务传播侵犯他人著作权或其他权利的内容、病毒和恶意程序、钓鱼和诈骗内容、违法内容或他人的隐私信息，不得用于骚扰他人、批量分发垃圾内容或干扰服务的正常运行。</p>
+    <h2>举报与下架</h2>
+    <p>任何人都可以在分享页举报违规外链。运营者可以在不事先通知的情况下下架违规分享、封禁相同内容、限制或停用相关账号，并按法律要求保存必要记录或配合有权机关。</p>
+    <h2>免责声明</h2>
+    <p>服务按现状提供，运营者不保证服务不中断或数据不丢失。请自行保留重要文件的副本。在法律允许的范围内，运营者不对使用本服务造成的间接损失负责。</p>
+    <h2>条款变更</h2>
+    <p>条款更新后，客户端会请你重新阅读并同意。继续使用需要同意新的条款；你也可以随时在应用内注销账号。</p>
+  </article>
+
+  <article id="en" lang="en">
+    <h1>Terms of Service</h1>
+    <p class="updated">Version __VERSION__ · Applies to DropDrawer accounts on this server</p>
+    <h2>The service</h2>
+    <p>This server lets you move files between your own devices, keep items in your drawer and create share links. It is provided by the operator of this server, who may change, suspend or end it at any time.</p>
+    <h2>Your responsibilities</h2>
+    <p>You are responsible for what you store, transfer and share through the service, and you confirm you have the right to do so. Keep your password and devices safe; actions taken with your account are treated as yours.</p>
+    <h2>Prohibited use</h2>
+    <p>Do not use the service to distribute content that infringes copyright or other rights, viruses or malware, phishing or fraud, illegal content or other people's private information, and do not use it to harass people, send bulk spam or disrupt the service.</p>
+    <h2>Reports and takedowns</h2>
+    <p>Anyone can report a share link from its page. The operator may take down shares, block the same content, restrict or disable accounts without notice, and keep records or cooperate with authorities as the law requires.</p>
+    <h2>Disclaimer</h2>
+    <p>The service is provided as is, without a promise that it will be uninterrupted or that data will not be lost. Keep your own copies of important files. To the extent the law allows, the operator is not liable for indirect losses from using the service.</p>
+    <h2>Changes</h2>
+    <p>When these terms change, your apps ask you to read and accept them again. Continuing to use the service requires accepting the new terms; you can delete your account in the app at any time.</p>
+  </article>
+
+  <footer><a href="https://github.com/StackTao/DropDrawer">github.com/StackTao/DropDrawer</a></footer>
+</main>
+</body>
+</html>

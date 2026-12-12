@@ -21,6 +21,7 @@ struct LoginView: View {
     @State private var password: String = ""
     @State private var mode: AuthScreenMode = .login
     @State private var serverConfig: AuthPublicConfig?
+    @State private var termsAccepted = false
     @State private var infoMessage: String?
     @State private var sendingCode: Bool = false
     @State private var cooldownSeconds: Int = 0
@@ -48,6 +49,16 @@ struct LoginView: View {
         mode == .register && (serverConfig?.inviteCodeRequired ?? false)
     }
 
+    /// Terms new accounts must accept on this server, in sign-up mode only.
+    private var requiredTerms: TermsInfo? {
+        mode == .register ? serverConfig?.terms : nil
+    }
+
+    /// The version to send, or `nil` when none is needed.
+    private var acceptedTermsVersion: String? {
+        termsAccepted ? requiredTerms?.version : nil
+    }
+
     private var showResetEntry: Bool {
         mode == .login && (serverConfig?.emailPasswordResetEnabled ?? false)
     }
@@ -71,7 +82,7 @@ struct LoginView: View {
             if requireInvite && inviteCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 return false
             }
-            return true
+            return requiredTerms == nil || termsAccepted
         case .resetPassword:
             return !email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 && !emailCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -164,6 +175,17 @@ struct LoginView: View {
                         LabeledContent(mode == .resetPassword ? String(localized: "新密码") : String(localized: "密码")) {
                             SecureField(String(localized: "至少 6 位"), text: $password)
                                 .multilineTextAlignment(.trailing)
+                        }
+                    }
+                }
+
+                if let terms = requiredTerms {
+                    Section {
+                        Toggle(String(localized: "我已阅读并同意服务条款"), isOn: $termsAccepted)
+                            .font(.subheadline)
+                        if let link = terms.resolved(server: serverUrl) {
+                            Button(String(localized: "查看服务条款")) { openURL(link) }
+                                .font(.footnote)
                         }
                     }
                 }
@@ -420,7 +442,8 @@ struct LoginView: View {
             register: mode == .register,
             email: mode == .register ? email : nil,
             emailCode: mode == .register ? emailCode : nil,
-            inviteCode: mode == .register ? inviteCode : nil
+            inviteCode: mode == .register ? inviteCode : nil,
+            acceptedTermsVersion: mode == .register ? acceptedTermsVersion : nil
         )
     }
 
@@ -428,6 +451,11 @@ struct LoginView: View {
         let trimmedInvite = mode == .register ? inviteCode.trimmingCharacters(in: .whitespacesAndNewlines) : ""
         if mode == .register && requireInvite && trimmedInvite.isEmpty {
             store.authError = String(localized: "当前服务器需要邀请码，请先填写邀请码再使用 Google 注册")
+            infoMessage = nil
+            return
+        }
+        if requiredTerms != nil && !termsAccepted {
+            store.authError = String(localized: "请先阅读并同意服务条款")
             infoMessage = nil
             return
         }
@@ -440,7 +468,8 @@ struct LoginView: View {
             do {
                 let start = try await store.startGoogleSignIn(
                     server: serverUrl,
-                    inviteCode: trimmedInvite.isEmpty ? nil : trimmedInvite
+                    inviteCode: trimmedInvite.isEmpty ? nil : trimmedInvite,
+                    acceptedTermsVersion: acceptedTermsVersion
                 )
                 guard !Task.isCancelled else { return }
                 if start.confirmationCode != nil {

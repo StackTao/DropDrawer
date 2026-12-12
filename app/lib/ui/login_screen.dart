@@ -65,6 +65,8 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
+  bool _termsAccepted = false;
+
   void _onServerUrlChanged() {
     setState(() {});
     _configDebounce?.cancel();
@@ -144,8 +146,32 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  /// Terms the user must accept in the current mode, if any.
+  TermsInfo? get _requiredTerms =>
+      _mode == _AuthMode.register ? _serverConfig?.terms : null;
+
+  /// The accepted version to send, or `false` after showing why it can't go on.
+  (bool, String?) _termsConsent() {
+    final terms = _requiredTerms;
+    if (terms == null) return (true, null);
+    if (_termsAccepted) return (true, terms.version);
+    setState(() {
+      _error = l10n.acceptTermsFirst;
+      _info = null;
+    });
+    return (false, null);
+  }
+
+  Future<void> _openTerms(TermsInfo terms) async {
+    if (!await widget.controller.windowService.openExternalUrl(terms.resolve(_serverCtrl.text)) && mounted) {
+      setState(() => _error = l10n.enterAValidServerAddressFirst);
+    }
+  }
+
   Future<void> _submit() async {
     if (_loading) return;
+    final (consented, acceptedTerms) = _termsConsent();
+    if (!consented) return;
     setState(() {
       _loading = true;
       _error = null;
@@ -179,6 +205,7 @@ class _LoginScreenState extends State<LoginScreen> {
         email: _mode == _AuthMode.register ? _emailCtrl.text.trim() : null,
         emailCode: _mode == _AuthMode.register ? _codeCtrl.text.trim() : null,
         inviteCode: _mode == _AuthMode.register ? _inviteCtrl.text.trim() : null,
+        acceptedTermsVersion: acceptedTerms,
       );
     } catch (e) {
       if (mounted) {
@@ -204,6 +231,8 @@ class _LoginScreenState extends State<LoginScreen> {
       });
       return;
     }
+    final (consented, acceptedTerms) = _termsConsent();
+    if (!consented) return;
     setState(() {
       _loading = true;
       _cancelGoogle = false;
@@ -214,6 +243,7 @@ class _LoginScreenState extends State<LoginScreen> {
       await widget.controller.authenticateWithGoogle(
         url: _serverCtrl.text,
         inviteCode: inviteCode,
+        acceptedTermsVersion: acceptedTerms,
         isCancelled: () => !mounted || _cancelGoogle,
         canPoll: () {
           final window = widget.controller.windowService;
@@ -442,6 +472,15 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                       ),
                     ],
+                    if (_requiredTerms case final terms?) ...[
+                      const SizedBox(height: 10),
+                      _TermsConsent(
+                        accepted: _termsAccepted,
+                        fontSize: hintSize,
+                        onChanged: _loading ? null : (v) => setState(() => _termsAccepted = v),
+                        onOpen: () => _openTerms(terms),
+                      ),
+                    ],
                     if (_error != null) ...[
                       const SizedBox(height: 10),
                       Text(
@@ -604,5 +643,52 @@ class _LoginScreenState extends State<LoginScreen> {
     );
     if (!isMobile) return screen;
     return UiDensity(touch: true, child: PhoneTypeScale(child: screen));
+  }
+}
+
+/// "I have read and agree to the Terms of Service" with a link to the terms.
+class _TermsConsent extends StatelessWidget {
+  const _TermsConsent({
+    required this.accepted,
+    required this.fontSize,
+    required this.onChanged,
+    required this.onOpen,
+  });
+
+  final bool accepted;
+  final double fontSize;
+  final ValueChanged<bool>? onChanged;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = TextStyle(fontSize: fontSize, color: MacPalette.textSecondary);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Checkbox(
+          key: const ValueKey('terms-checkbox'),
+          value: accepted,
+          onChanged: onChanged == null ? null : (v) => onChanged!(v ?? false),
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          visualDensity: VisualDensity.compact,
+        ),
+        Flexible(
+          child: Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text('${l10n.termsAgreePrefix} ', style: style),
+              InkWell(
+                onTap: onOpen,
+                child: Text(
+                  l10n.termsOfService,
+                  style: style.copyWith(color: MacPalette.accent, decoration: TextDecoration.underline),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
   }
 }

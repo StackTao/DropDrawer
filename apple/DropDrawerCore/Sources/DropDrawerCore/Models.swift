@@ -75,12 +75,36 @@ public struct AuthProviderInfo: Codable, Sendable, Equatable, Identifiable {
     }
 }
 
+/// The server's terms of service, which new accounts accept.
+public struct TermsInfo: Codable, Sendable, Equatable {
+    public let version: String
+    /// Absolute https URL, or a path on the server such as `/terms`.
+    public let url: String
+
+    public init(version: String, url: String) {
+        self.version = version
+        self.url = url
+    }
+
+    /// The page to open; server paths resolve against `server`. Only http(s).
+    public func resolved(server: String) -> URL? {
+        let base = server.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "/+$", with: "", options: .regularExpression)
+        let raw = url.hasPrefix("/") ? base + url : url
+        guard let link = URL(string: raw), let scheme = link.scheme?.lowercased(),
+              scheme == "https" || scheme == "http", link.host != nil else { return nil }
+        return link
+    }
+}
+
 public struct AuthPublicConfig: Codable, Sendable, Equatable {
     public let registrationMode: String
     public let passwordLoginEnabled: Bool
     public let emailVerificationRequired: Bool
     public let emailPasswordResetEnabled: Bool
     public let providers: [AuthProviderInfo]
+    /// Terms new accounts must accept; `nil` when the server has none.
+    public let terms: TermsInfo?
 
     enum CodingKeys: String, CodingKey {
         case registrationMode = "registration_mode"
@@ -88,6 +112,7 @@ public struct AuthPublicConfig: Codable, Sendable, Equatable {
         case emailVerificationRequired = "email_verification_required"
         case emailPasswordResetEnabled = "email_password_reset_enabled"
         case providers
+        case terms
     }
 
     public init(
@@ -95,8 +120,10 @@ public struct AuthPublicConfig: Codable, Sendable, Equatable {
         passwordLoginEnabled: Bool = true,
         emailVerificationRequired: Bool = false,
         emailPasswordResetEnabled: Bool = false,
-        providers: [AuthProviderInfo] = []
+        providers: [AuthProviderInfo] = [],
+        terms: TermsInfo? = nil
     ) {
+        self.terms = terms
         self.registrationMode = registrationMode
         self.passwordLoginEnabled = passwordLoginEnabled
         self.emailVerificationRequired = emailVerificationRequired

@@ -119,6 +119,8 @@ pub struct AppState {
     pub failed_share_lookups: AttemptLimiter,
     /// Failed passcode attempts per share code.
     pub failed_passcodes: AttemptLimiter,
+    /// Abuse reports filed per client IP.
+    pub share_reports: AttemptLimiter,
     /// Failed admin token attempts per client IP.
     pub failed_admin_logins: AttemptLimiter,
     /// Server-wide ceiling on failed admin token attempts (all IPs together).
@@ -350,6 +352,7 @@ impl AppState {
             failed_logins: AttemptLimiter::new(10, Duration::from_secs(15 * 60)),
             failed_share_lookups: AttemptLimiter::new(60, Duration::from_secs(60)),
             failed_passcodes: AttemptLimiter::new(10, Duration::from_secs(15 * 60)),
+            share_reports: AttemptLimiter::new(5, Duration::from_secs(60 * 60)),
             failed_admin_logins: AttemptLimiter::new(8, Duration::from_secs(15 * 60)),
             failed_admin_logins_global: AttemptLimiter::new(60, Duration::from_secs(15 * 60)),
             admin_challenges: AttemptLimiter::new(30, Duration::from_secs(60)),

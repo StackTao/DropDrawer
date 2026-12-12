@@ -2246,4 +2246,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String downloadedVia(String transport) {
     return '已通过 $transport 下载';
   }
+
+  @override
+  String get termsAgreePrefix => '我已阅读并同意';
+
+  @override
+  String get termsOfService => '服务条款';
+
+  @override
+  String get acceptTermsFirst => '请先阅读并同意服务条款';
 }
