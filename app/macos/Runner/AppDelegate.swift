@@ -46,9 +46,32 @@ class AppDelegate: FlutterAppDelegate, NSMenuDelegate {
     Self.updateActivationPolicy()
     super.applicationDidFinishLaunching(notification)
     setupStatusBarItem()
+    NSApp.servicesProvider = self
+    NSUpdateDynamicServices()
     DispatchQueue.main.async {
       MainFlutterWindow.sharedInstance?.ensureGlobalHotkeyRegistered()
     }
+  }
+
+  /// The "Add to DropDrawer" service (NSServices in Info.plist): Finder and
+  /// other apps send the selected files here.
+  @objc func addToDrawer(
+    _ pboard: NSPasteboard,
+    userData: String?,
+    error: AutoreleasingUnsafeMutablePointer<NSString?>
+  ) {
+    let urls = pboard.readObjects(
+      forClasses: [NSURL.self],
+      options: [.urlReadingFileURLsOnly: true]
+    ) as? [URL] ?? []
+    let paths = urls.map(\.path).filter { !$0.isEmpty }
+    guard !paths.isEmpty else {
+      error.pointee = "No files" as NSString
+      return
+    }
+    let window = MainFlutterWindow.sharedInstance
+      ?? NSApp.windows.compactMap { $0 as? MainFlutterWindow }.first
+    window?.openFiles(paths)
   }
 
   private func setupStatusBarItem() {

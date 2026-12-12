@@ -31,6 +31,10 @@ class MainFlutterWindow: NSWindow {
   static weak var sharedInstance: MainFlutterWindow?
 
   private var channel: FlutterMethodChannel?
+  /// Dart has called in, so its handler for `onOpenFiles` is in place.
+  private var dartListening = false
+  /// Files handed over (Services) before Dart was listening.
+  private var pendingOpenFiles: [String] = []
   private var dragMonitorTimer: Timer?
   private var globalClickMonitor: Any?
   private var eventTap: CFMachPort?
@@ -391,6 +395,14 @@ class MainFlutterWindow: NSWindow {
 
     ch.setMethodCallHandler { [weak self] call, result in
       guard let self = self else { return }
+      if !self.dartListening {
+        self.dartListening = true
+        if !self.pendingOpenFiles.isEmpty {
+          let files = self.pendingOpenFiles
+          self.pendingOpenFiles = []
+          self.openFiles(files)
+        }
+      }
       switch call.method {
       case "setLoginVisible":
         AppDelegate.setLoginVisible((call.arguments as? [String: Any])?["visible"] as? Bool == true)
@@ -794,6 +806,18 @@ class MainFlutterWindow: NSWindow {
       openedByDrag = false
       transitionTo(.expanded, animated: true, activateFocus: true)
     }
+  }
+
+  /// Files from the Services menu ("Add to DropDrawer") go into the drawer.
+  func openFiles(_ paths: [String]) {
+    guard !paths.isEmpty else { return }
+    guard dartListening, let channel else {
+      pendingOpenFiles.append(contentsOf: paths)
+      return
+    }
+    channel.invokeMethod("onOpenFiles", arguments: paths)
+    openedByDrag = false
+    transitionTo(.expanded, animated: true, activateFocus: true)
   }
 
   /// Called by AppDelegate after applicationDidFinishLaunching.

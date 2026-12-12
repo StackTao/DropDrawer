@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -12,6 +13,7 @@ import 'l10n/l10n.dart';
 import 'state/drawer_controller.dart';
 import 'services/app_log.dart';
 import 'services/session_token_store.dart';
+import 'services/launch_args.dart';
 import 'ui/drawer_screen.dart';
 import 'ui/login_screen.dart';
 import 'ui/onboarding/onboarding_screen.dart';
@@ -19,7 +21,7 @@ import 'ui/theme.dart';
 
 bool get _isMobile => Platform.isIOS || Platform.isAndroid;
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   await _startLog();
   if (_isMobile) {
@@ -38,14 +40,24 @@ Future<void> main() async {
     initialToken = await SessionTokenStore.restore(initialPrefs);
   } catch (_) {}
   await initializeDateFormatting();
-  AppLocale.apply(AppLanguage.fromId(initialPrefs?.getString(AppLocale.prefsKey)));
-  runApp(DropDrawerApp(initialPrefs: initialPrefs, initialToken: initialToken));
+  AppLocale.apply(
+    AppLanguage.fromId(initialPrefs?.getString(AppLocale.prefsKey)),
+  );
+  runApp(
+    DropDrawerApp(
+      initialPrefs: initialPrefs,
+      initialToken: initialToken,
+      launchFiles: filesFromLaunchArgs(args),
+    ),
+  );
 }
 
 Future<void> _startLog() async {
   try {
     final support = await getApplicationSupportDirectory();
-    final log = AppLog(directory: Directory('${support.path}${Platform.pathSeparator}logs'));
+    final log = AppLog(
+      directory: Directory('${support.path}${Platform.pathSeparator}logs'),
+    );
     log.installErrorHooks();
     log.info('started on ${Platform.operatingSystem}');
     AppLog.instance = log;
@@ -63,8 +75,9 @@ void _applySystemBars() {
       statusBarIconBrightness: light ? Brightness.dark : Brightness.light,
       statusBarColor: Colors.transparent,
       systemNavigationBarColor: MacPalette.background,
-      systemNavigationBarIconBrightness:
-          light ? Brightness.dark : Brightness.light,
+      systemNavigationBarIconBrightness: light
+          ? Brightness.dark
+          : Brightness.light,
     ),
   );
 }
@@ -74,7 +87,15 @@ class DropDrawerApp extends StatefulWidget {
 
   final String? initialToken;
 
-  const DropDrawerApp({super.key, this.initialPrefs, this.initialToken});
+  /// Files the system asked DropDrawer to add when it started it.
+  final List<String> launchFiles;
+
+  const DropDrawerApp({
+    super.key,
+    this.initialPrefs,
+    this.initialToken,
+    this.launchFiles = const [],
+  });
 
   @override
   State<DropDrawerApp> createState() => _DropDrawerAppState();
@@ -93,7 +114,15 @@ class _DropDrawerAppState extends State<DropDrawerApp>
     WidgetsBinding.instance.addObserver(this);
     AppLocale.changes.addListener(_onLocaleChanged);
     _controller.windowService.setNativeStrings(AppLocale.nativeStrings());
-    _controller.bootstrap();
+    unawaited(
+      _controller.bootstrap().then((_) async {
+        if (widget.launchFiles.isEmpty) return;
+        await _controller.handleIncomingSharePayload(
+          widget.launchFiles,
+          const [],
+        );
+      }),
+    );
   }
 
   @override
@@ -158,10 +187,7 @@ class _DropDrawerAppState extends State<DropDrawerApp>
         GlobalCupertinoLocalizations.delegate,
         GlobalWidgetsLocalizations.delegate,
       ],
-      theme: buildAppTheme(
-        mobile: _isMobile,
-        android: Platform.isAndroid,
-      ),
+      theme: buildAppTheme(mobile: _isMobile, android: Platform.isAndroid),
       home: AnimatedBuilder(
         animation: _controller,
         builder: (context, _) {

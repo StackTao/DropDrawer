@@ -934,6 +934,26 @@ std::optional<LRESULT> DrawerWindow::HandleMessage(UINT message, WPARAM wparam,
     case kActivateDrawerMessage:
       SetMode(Mode::kExpanded, true);
       return 0;
+    case WM_COPYDATA: {
+      const auto* data = reinterpret_cast<const COPYDATASTRUCT*>(lparam);
+      if (!data || data->dwData != kOpenFilesCopyData || !data->lpData) break;
+      const auto* text = static_cast<const wchar_t*>(data->lpData);
+      const size_t count = data->cbData / sizeof(wchar_t);
+      List files;
+      size_t start = 0;
+      for (size_t i = 0; i < count; ++i) {
+        if (text[i] != L'\0') continue;
+        if (i > start) {
+          files.emplace_back(Utf8FromUtf16(std::wstring(text + start, i - start).c_str()));
+        }
+        start = i + 1;
+      }
+      if (!files.empty()) {
+        channel_.InvokeMethod("onOpenFiles", std::make_unique<Value>(std::move(files)));
+      }
+      SetMode(Mode::kExpanded, true);
+      return TRUE;
+    }
     case kQuitMessage:
       DestroyWindow(window_);
       return 0;

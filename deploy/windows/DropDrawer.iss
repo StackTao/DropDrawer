@@ -28,6 +28,17 @@ Source: "..\..\app\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags:
 [Icons]
 Name: "{autoprograms}\DropDrawer"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"
 Name: "{autodesktop}\DropDrawer"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Tasks: desktopicon
+; "Send to" passes every selected file; a running DropDrawer takes them over (main.cpp).
+Name: "{usersendto}\DropDrawer"; Filename: "{app}\{#AppExe}"; Parameters: "--add"; WorkingDir: "{app}"
+
+[Registry]
+; Right-click entry for files and folders (Windows 11: under "Show more options").
+Root: HKCU; Subkey: "Software\Classes\*\shell\DropDrawer"; ValueType: string; ValueName: ""; ValueData: "DropDrawer"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\*\shell\DropDrawer"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\{#AppExe}"",0"
+Root: HKCU; Subkey: "Software\Classes\*\shell\DropDrawer\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" --add ""%1"""
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\DropDrawer"; ValueType: string; ValueName: ""; ValueData: "DropDrawer"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\DropDrawer"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\{#AppExe}"",0"
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\DropDrawer\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" --add ""%1"""
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "Launch DropDrawer"; Flags: nowait postinstall skipifsilent

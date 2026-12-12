@@ -1,13 +1,41 @@
 #include <flutter/dart_project.h>
 #include <flutter/flutter_view_controller.h>
 #include <windows.h>
+#include <shellapi.h>
 #include <ole2.h>
 
 #include <algorithm>
 #include <filesystem>
+#include <string>
 
 #include "flutter_window.h"
 #include "utils.h"
+
+namespace {
+
+// The paths after `--add`, each followed by a NUL, for WM_COPYDATA.
+std::wstring OpenFilesPayload() {
+  int argc = 0;
+  wchar_t** argv = ::CommandLineToArgvW(::GetCommandLineW(), &argc);
+  if (!argv) return {};
+  std::wstring payload;
+  bool adding = false;
+  for (int i = 1; i < argc; ++i) {
+    const std::wstring arg(argv[i]);
+    if (arg == L"--add") {
+      adding = true;
+    } else if (arg.rfind(L"--", 0) == 0) {
+      adding = false;
+    } else if (adding && !arg.empty()) {
+      payload += arg;
+      payload.push_back(L'\0');
+    }
+  }
+  ::LocalFree(argv);
+  return payload;
+}
+
+}  // namespace
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
@@ -20,12 +48,28 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   HANDLE instance_guard = CreateMutexW(nullptr, FALSE, L"Local\\DropDrawer");
   if (!instance_guard) return EXIT_FAILURE;
   if (GetLastError() == ERROR_ALREADY_EXISTS) {
+    std::wstring files = OpenFilesPayload();
     HWND existing = FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", kDropDrawerTitle);
+    // Selecting several files and choosing the right-click entry starts one
+    // process each; the first may still be creating its window.
+    for (int i = 0; !existing && !files.empty() && i < 50; ++i) {
+      Sleep(100);
+      existing = FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", kDropDrawerTitle);
+    }
     if (existing) {
       DWORD owner = 0;
       GetWindowThreadProcessId(existing, &owner);
       if (owner) AllowSetForegroundWindow(owner);
-      PostMessageW(existing, kActivateDrawerMessage, 0, 0);
+      if (!files.empty()) {
+        COPYDATASTRUCT data{kOpenFilesCopyData,
+                            static_cast<DWORD>(files.size() * sizeof(wchar_t)),
+                            files.data()};
+        SendMessageTimeoutW(existing, WM_COPYDATA, 0,
+                            reinterpret_cast<LPARAM>(&data), SMTO_ABORTIFHUNG,
+                            5000, nullptr);
+      } else {
+        PostMessageW(existing, kActivateDrawerMessage, 0, 0);
+      }
     }
     CloseHandle(instance_guard);
     return EXIT_SUCCESS;

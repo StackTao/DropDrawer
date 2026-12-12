@@ -95,6 +95,13 @@ class DrawerWindowService {
           unawaited(_confirmFrameDrawn(drawerMode));
         } else if (call.method == 'onPasteShortcut') {
           onPasteShortcut?.call();
+        } else if (call.method == 'onOpenFiles' && call.arguments is List) {
+          // Send To / right-click on Windows, Services on macOS.
+          final files = (call.arguments as List)
+              .map((e) => e.toString())
+              .where((e) => e.isNotEmpty)
+              .toList();
+          if (files.isNotEmpty) onSharedPayload?.call(files, const []);
         }
       });
     }

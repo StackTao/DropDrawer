@@ -11,6 +11,9 @@
 #include <string>
 
 inline constexpr UINT kActivateDrawerMessage = WM_APP + 4;
+// WM_COPYDATA tag for files a second launch (`--add`, from Send To or the
+// right-click entry) hands to the running instance: NUL-separated UTF-16.
+inline constexpr ULONG_PTR kOpenFilesCopyData = 0x44444146;  // 'DDAF'
 inline constexpr wchar_t kDropDrawerTitle[] = L"DropDrawer";
 
 class DrawerWindow {
