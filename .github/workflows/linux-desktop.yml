@@ -50,7 +50,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev liblzma-dev \
+            clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev liblzma-dev libcurl4-openssl-dev \
             libx11-dev libxfixes-dev libstdc++-12-dev xvfb xauth dbus gnome-keyring
 
       - name: Set up Rust
