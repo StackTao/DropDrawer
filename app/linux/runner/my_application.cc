@@ -117,6 +117,37 @@ static void my_application_activate(GApplication* application) {
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
 
+// Paths after `--add` (the .desktop entry's `--add %F`), read the same way
+// as launch_args.dart reads them at first launch.
+static GPtrArray* added_files(gchar** arguments) {
+  GPtrArray* files = g_ptr_array_new_with_free_func(g_object_unref);
+  gboolean adding = FALSE;
+  for (gchar** arg = arguments + 1; *arg != nullptr; ++arg) {
+    if (g_strcmp0(*arg, "--add") == 0) {
+      adding = TRUE;
+    } else if (g_str_has_prefix(*arg, "--")) {
+      adding = FALSE;
+    } else if (adding && **arg != '\0') {
+      g_ptr_array_add(files, g_file_new_for_commandline_arg(*arg));
+    }
+  }
+  return files;
+}
+
+// Implements GApplication::open: files a later launch handed over (AGENTS 4o).
+static void my_application_open(GApplication* application, GFile** files,
+                                gint n_files, const gchar* hint) {
+  MyApplication* self = MY_APPLICATION(application);
+  if (self->drawer == nullptr) g_application_activate(application);
+  if (self->drawer == nullptr) return;
+  std::vector<std::string> paths;
+  for (gint i = 0; i < n_files; ++i) {
+    g_autofree gchar* path = g_file_get_path(files[i]);
+    if (path != nullptr) paths.emplace_back(path);
+  }
+  self->drawer->OpenFiles(paths);
+}
+
 // Implements GApplication::local_command_line.
 static gboolean my_application_local_command_line(GApplication* application,
                                                   gchar*** arguments,
@@ -137,6 +168,15 @@ static gboolean my_application_local_command_line(GApplication* application,
   // When DropDrawer already runs, this asks that instance to show its window
   // and this process exits. An autostart launch never pops it open.
   if (g_application_get_is_remote(application) && self->background) {
+    *exit_status = 0;
+    return TRUE;
+  }
+  // Files for the running instance go over D-Bus to its `open`; at first
+  // launch they reach Dart in the entrypoint arguments instead.
+  g_autoptr(GPtrArray) files = added_files(*arguments);
+  if (g_application_get_is_remote(application) && files->len > 0) {
+    g_application_open(application, reinterpret_cast<GFile**>(files->pdata),
+                       static_cast<gint>(files->len), "");
     *exit_status = 0;
     return TRUE;
   }
@@ -167,6 +207,7 @@ static void my_application_dispose(GObject* object) {
 
 static void my_application_class_init(MyApplicationClass* klass) {
   G_APPLICATION_CLASS(klass)->activate = my_application_activate;
+  G_APPLICATION_CLASS(klass)->open = my_application_open;
   G_APPLICATION_CLASS(klass)->local_command_line =
       my_application_local_command_line;
   G_APPLICATION_CLASS(klass)->startup = my_application_startup;
@@ -184,11 +225,9 @@ MyApplication* my_application_new() {
   g_set_prgname(APPLICATION_ID);
 
   // No G_APPLICATION_NON_UNIQUE: one instance per user session, like the
-  // macOS and Windows apps. (0 rather than G_APPLICATION_DEFAULT_FLAGS, which
-  // older GLib lacks, or G_APPLICATION_FLAGS_NONE, which newer GLib
-  // deprecates.)
+  // macOS and Windows apps. HANDLES_OPEN lets a later launch pass its files
+  // to this one (g_application_open).
   return MY_APPLICATION(g_object_new(my_application_get_type(),
                                      "application-id", APPLICATION_ID, "flags",
-                                     static_cast<GApplicationFlags>(0),
-                                     nullptr));
+                                     G_APPLICATION_HANDLES_OPEN, nullptr));
 }

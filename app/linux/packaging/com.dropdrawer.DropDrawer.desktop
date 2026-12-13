@@ -5,7 +5,9 @@ GenericName=File drawer
 GenericName[zh_CN]=跨端文件抽屉
 Comment=Drop files in, pick them up on any device
 Comment[zh_CN]=文件拖进抽屉，全端即刻取走
-Exec=dropdrawer
+Exec=dropdrawer --add %F
+# "Open with DropDrawer" for any file adds it to the drawer (launch_args.dart).
+MimeType=application/octet-stream;
 Icon=com.dropdrawer.DropDrawer
 Terminal=false
 Categories=Network;FileTransfer;Utility;

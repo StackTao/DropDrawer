@@ -450,6 +450,19 @@ void DrawerWindow::ShowFromLauncher() {
   }
 }
 
+void DrawerWindow::OpenFiles(const std::vector<std::string>& paths) {
+  if (!paths.empty()) {
+    g_autoptr(FlValue) files = fl_value_new_list();
+    for (const auto& path : paths) {
+      fl_value_append_take(files, fl_value_new_string(path.c_str()));
+    }
+    // Before Dart listens, the engine keeps the message until it does.
+    fl_method_channel_invoke_method(channel_, "onOpenFiles", files, nullptr,
+                                    nullptr, nullptr);
+  }
+  ShowFromLauncher();
+}
+
 void DrawerWindow::Present() {
   background_ = false;
   gtk_widget_show(GTK_WIDGET(window_));

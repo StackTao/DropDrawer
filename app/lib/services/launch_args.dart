@@ -1,5 +1,7 @@
 /// Files handed to DropDrawer at launch: Windows "Send to" and the
-/// right-click entry start it as `dropdrawer_app.exe --add <path>...`.
+/// right-click entry start it as `dropdrawer_app.exe --add <path>...`, the
+/// Linux "Open with" entry as `dropdrawer --add %F` (`my_application.cc`
+/// reads the same arguments when DropDrawer already runs).
 List<String> filesFromLaunchArgs(List<String> args) {
   final files = <String>[];
   var adding = false;

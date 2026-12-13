@@ -24,6 +24,8 @@ void main() {
       ['/tmp/a', '/tmp/b'],
     );
     expect(filesFromLaunchArgs(['/tmp/not-flagged']), isEmpty);
+    // The Linux menu entry is `dropdrawer --add %F`: no files from the menu.
+    expect(filesFromLaunchArgs(['--add']), isEmpty);
   });
 
   test(

@@ -83,7 +83,7 @@ mkdir -p "$(dirname "$BIN_LINK")" "$(dirname "$DESKTOP_FILE")" "$(dirname "$ICON
 ln -sfn "$APP_DIR/dropdrawer" "$BIN_LINK"
 install -m 0644 "$HERE/$APP_ID.png" "$ICON_FILE"
 # Exec must be absolute: ~/.local/bin is not always on the menu's PATH.
-sed "s|^Exec=.*|Exec=\"$APP_DIR/dropdrawer\"|" "$HERE/$APP_ID.desktop" >"$DESKTOP_FILE"
+sed "s|^Exec=dropdrawer|Exec=\"$APP_DIR/dropdrawer\"|" "$HERE/$APP_ID.desktop" >"$DESKTOP_FILE"
 chmod 0644 "$DESKTOP_FILE"
 refresh_caches
 

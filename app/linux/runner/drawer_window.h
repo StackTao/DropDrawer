@@ -6,6 +6,7 @@
 
 #include <map>
 #include <string>
+#include <vector>
 
 // The Linux side of `com.dropdrawer/drawer_window`: the edge drawer, global
 // shortcut, tray icon and window preferences, modelled on the Windows runner
@@ -28,6 +29,8 @@ class DrawerWindow {
   void OnFirstFrame();
   // Another launch of the app asked to show the drawer.
   void ShowFromLauncher();
+  // Files another launch handed over ("Open with", `--add`): into the drawer.
+  void OpenFiles(const std::vector<std::string>& paths);
 
  private:
   enum class Mode { kCollapsed, kDragGuide, kExpanded };
