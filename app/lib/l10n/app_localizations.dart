@@ -125,7 +125,7 @@ abstract class AppLocalizations {
   /// No description provided for @aiDeliveryHint.
   ///
   /// In zh, this message translates to:
-  /// **'自动为本机 AI 工具安装 Skill。保持桌面端运行，即可让 AI 把指定文件发到当前账号的抽屉。'**
+  /// **'自动为本机 AI 工具安装 Skill，并在 Claude Desktop、Cursor 里添加 MCP 服务。保持桌面端运行，即可让 AI 把指定文件发到当前账号的抽屉。'**
   String get aiDeliveryHint;
 
   /// No description provided for @aiDeliveryReady.
@@ -5391,6 +5391,24 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'{name}（这台设备）'**
   String e2eeThisDevice(String name);
+
+  /// No description provided for @aiDeliveryMcpAdded.
+  ///
+  /// In zh, this message translates to:
+  /// **'已在 {tools} 里添加 MCP 服务。'**
+  String aiDeliveryMcpAdded(String tools);
+
+  /// No description provided for @aiDeliveryCopyMcp.
+  ///
+  /// In zh, this message translates to:
+  /// **'复制 MCP 配置'**
+  String get aiDeliveryCopyMcp;
+
+  /// No description provided for @aiDeliveryMcpCopied.
+  ///
+  /// In zh, this message translates to:
+  /// **'已复制 MCP 配置，粘贴到 AI 工具的 mcpServers 设置里即可。'**
+  String get aiDeliveryMcpCopied;
 }
 
 class _AppLocalizationsDelegate

@@ -23,7 +23,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get aiDeliveryHint =>
-      'Install the Skill for local AI tools. Keep DropDrawer running to send files to the current account.';
+      'Install the Skill for local AI tools and add the MCP server to Claude Desktop and Cursor. Keep DropDrawer running to send files to the current account.';
 
   @override
   String get aiDeliveryReady =>
@@ -3398,4 +3398,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String e2eeThisDevice(String name) {
     return '$name (this device)';
   }
+
+  @override
+  String aiDeliveryMcpAdded(String tools) {
+    return 'Added the MCP server to $tools.';
+  }
+
+  @override
+  String get aiDeliveryCopyMcp => 'Copy MCP settings';
+
+  @override
+  String get aiDeliveryMcpCopied =>
+      'MCP settings copied. Paste them into your AI tool\'s mcpServers settings.';
 }

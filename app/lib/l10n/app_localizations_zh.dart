@@ -22,7 +22,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get aiDeliveryHint =>
-      '自动为本机 AI 工具安装 Skill。保持桌面端运行，即可让 AI 把指定文件发到当前账号的抽屉。';
+      '自动为本机 AI 工具安装 Skill，并在 Claude Desktop、Cursor 里添加 MCP 服务。保持桌面端运行，即可让 AI 把指定文件发到当前账号的抽屉。';
 
   @override
   String get aiDeliveryReady => '已启用。新开一个 AI 会话，试试「把报告发到我的抽屉」。';
@@ -3039,4 +3039,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String e2eeThisDevice(String name) {
     return '$name（这台设备）';
   }
+
+  @override
+  String aiDeliveryMcpAdded(String tools) {
+    return '已在 $tools 里添加 MCP 服务。';
+  }
+
+  @override
+  String get aiDeliveryCopyMcp => '复制 MCP 配置';
+
+  @override
+  String get aiDeliveryMcpCopied => '已复制 MCP 配置，粘贴到 AI 工具的 mcpServers 设置里即可。';
 }

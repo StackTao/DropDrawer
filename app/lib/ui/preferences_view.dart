@@ -61,6 +61,14 @@ class _PreferencesViewState extends State<PreferencesView> {
     super.dispose();
   }
 
+  ButtonStyle _linkStyle() => TextButton.styleFrom(
+    foregroundColor: MacPalette.accent,
+    padding: EdgeInsets.zero,
+    minimumSize: const Size(0, 28),
+    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    textStyle: const TextStyle(fontSize: 12),
+  );
+
   Future<void> _openDeliveryGuide() async {
     final url = 'https://drop.stacktao.cn/?lang=${AppLocale.locale.languageCode}#ai-install';
     try {
@@ -1250,18 +1258,23 @@ class _PreferencesViewState extends State<PreferencesView> {
                     title: l10n.aiDelivery,
                     subtitle: c.desktopDeliveryBusy ? l10n.aiDeliveryWorking
                         : _deliverySettingFailed ? l10n.aiDeliveryFailed
-                        : c.desktopDeliveryEnabled ? l10n.aiDeliveryReady : l10n.aiDeliveryHint,
-                    help: TextButton.icon(
-                      onPressed: _openDeliveryGuide,
-                      style: TextButton.styleFrom(
-                        foregroundColor: MacPalette.accent,
-                        padding: EdgeInsets.zero,
-                        minimumSize: const Size(0, 28),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        textStyle: const TextStyle(fontSize: 12),
-                      ),
-                      icon: const Icon(CupertinoIcons.arrow_up_right_square, size: 14),
-                      label: Text(l10n.aiDeliveryGuide),
+                        : c.desktopDeliveryEnabled ? c.deliveryReadyText : l10n.aiDeliveryHint,
+                    help: Wrap(
+                      spacing: 14,
+                      children: [
+                        TextButton.icon(
+                          onPressed: _openDeliveryGuide,
+                          style: _linkStyle(),
+                          icon: const Icon(CupertinoIcons.arrow_up_right_square, size: 14),
+                          label: Text(l10n.aiDeliveryGuide),
+                        ),
+                        TextButton.icon(
+                          onPressed: () => unawaited(c.copyDeliveryMcpConfig()),
+                          style: _linkStyle(),
+                          icon: const Icon(CupertinoIcons.doc_on_clipboard, size: 14),
+                          label: Text(l10n.aiDeliveryCopyMcp),
+                        ),
+                      ],
                     ),
                     value: c.desktopDeliveryEnabled,
                     onChanged: (enabled) async {

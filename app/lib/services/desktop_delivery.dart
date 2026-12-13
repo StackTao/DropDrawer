@@ -94,9 +94,10 @@ class DesktopDelivery {
     return folders;
   }
 
-  Future<void> installSkill({File? helper}) async {
+  /// The helper bundled next to the app (`app/tool/dropdrawer_push.dart`).
+  static File bundledHelper() {
     final bin = p.dirname(Platform.resolvedExecutable);
-    helper ??= File(
+    return File(
       Platform.isMacOS
           ? p.join(p.dirname(bin), 'Helpers', 'dropdrawer-push')
           : p.join(
@@ -104,9 +105,40 @@ class DesktopDelivery {
               Platform.isWindows ? 'dropdrawer-push.exe' : 'dropdrawer-push',
             ),
     );
+  }
+
+  Future<File> _existingHelper(File? helper) async {
+    helper ??= bundledHelper();
     if (!await helper.exists()) {
       throw FileSystemException('Missing desktop helper', helper.path);
     }
+    return helper;
+  }
+
+  /// Writes every change, or none: a failure puts back what was written.
+  Future<void> _applyAll(
+    List<({File file, List<int> data, List<int>? old, bool private})> writes,
+  ) async {
+    var applied = 0;
+    try {
+      for (final change in writes) {
+        await _write(change.file, change.data, private: change.private);
+        applied++;
+      }
+    } catch (_) {
+      for (final change in writes.take(applied).toList().reversed) {
+        if (change.old case final data?) {
+          await _write(change.file, data, private: change.private);
+        } else {
+          await change.file.delete();
+        }
+      }
+      rethrow;
+    }
+  }
+
+  Future<void> installSkill({File? helper}) async {
+    helper = await _existingHelper(helper);
     final template = await rootBundle.loadString(
       'assets/desktop_push_skill.md',
     );
@@ -115,7 +147,8 @@ class DesktopDelivery {
       jsonEncode(helper.absolute.path),
     );
     final folders = await _skillFolders();
-    final writes = <({File file, List<int> data, List<int>? old})>[];
+    final writes =
+        <({File file, List<int> data, List<int>? old, bool private})>[];
     for (final folder in folders) {
       final file = File(p.join(folder, 'SKILL.md'));
       if (await Link(file.path).exists()) {
@@ -136,24 +169,103 @@ class DesktopDelivery {
           throw FileSystemException('Skill conflict', file.path);
         }
       }
-      writes.add((file: file, data: utf8.encode(markdown), old: old));
+      writes.add(
+        (file: file, data: utf8.encode(markdown), old: old, private: false),
+      );
     }
-    var applied = 0;
-    try {
-      for (final change in writes) {
-        await _write(change.file, change.data);
-        applied++;
+    await _applyAll(writes);
+  }
+
+  static const mcpName = 'dropdrawer';
+
+  /// The `mcpServers` entry that starts the helper's MCP mode.
+  static Map<String, Object> mcpEntry(File helper) => {
+    'command': helper.absolute.path,
+    'args': ['mcp'],
+  };
+
+  /// For AI tools this app doesn't configure: paste into their settings.
+  static String mcpConfigText(File helper) =>
+      const JsonEncoder.withIndent('  ').convert({
+        'mcpServers': {mcpName: mcpEntry(helper)},
+      });
+
+  /// AI tools whose MCP settings are a JSON file of their own, by name.
+  /// Claude Code and Codex keep theirs in files they manage themselves, and
+  /// already get the skill.
+  Map<String, File> _mcpConfigs() {
+    final xdg = env['XDG_CONFIG_HOME'];
+    final claude = Platform.isMacOS
+        ? p.join(_home, 'Library', 'Application Support', 'Claude')
+        : Platform.isWindows
+        ? (env['APPDATA'] == null ? null : p.join(env['APPDATA']!, 'Claude'))
+        : p.join(
+            xdg == null || xdg.isEmpty ? p.join(_home, '.config') : xdg,
+            'Claude',
+          );
+    return {
+      if (claude != null)
+        'Claude Desktop': File(p.join(claude, 'claude_desktop_config.json')),
+      'Cursor': File(p.join(_home, '.cursor', 'mcp.json')),
+    };
+  }
+
+  static bool _isHelperEntry(Object? entry) {
+    final command = entry is Map ? entry['command'] : null;
+    return command is String &&
+        p.basenameWithoutExtension(command) == 'dropdrawer-push';
+  }
+
+  /// Adds the helper's MCP server to installed AI tools (their folder
+  /// exists) and returns their names. Leaves alone a file that isn't JSON,
+  /// a link, and a `dropdrawer` server the user set up themselves (such as
+  /// the CLI, which uses this app's delivery too). Other servers and
+  /// settings are kept as they are.
+  Future<List<String>> installMcp({File? helper}) async {
+    final entry = mcpEntry(await _existingHelper(helper));
+    final names = <String>[];
+    final writes =
+        <({File file, List<int> data, List<int>? old, bool private})>[];
+    for (final MapEntry(key: name, value: file) in _mcpConfigs().entries) {
+      if (!await file.parent.exists() || await Link(file.path).exists()) {
+        continue;
       }
-    } catch (_) {
-      for (final change in writes.take(applied).toList().reversed) {
-        if (change.old case final data?) {
-          await _write(change.file, data);
-        } else {
-          await change.file.delete();
+      var config = <String, dynamic>{};
+      List<int>? old;
+      var private = false;
+      if (await file.exists()) {
+        old = await file.readAsBytes();
+        private = !Platform.isWindows && (await file.stat()).mode & 0x3f == 0;
+        try {
+          final parsed = old.isEmpty ? <String, dynamic>{} : jsonDecode(utf8.decode(old));
+          if (parsed is! Map<String, dynamic>) continue;
+          config = parsed;
+        } on FormatException {
+          continue;
         }
       }
-      rethrow;
+      final servers = config['mcpServers'] ?? <String, dynamic>{};
+      if (servers is! Map<String, dynamic>) continue;
+      final current = servers[mcpName];
+      final same = jsonEncode(current) == jsonEncode(entry);
+      if (current != null && !same && !_isHelperEntry(current)) continue;
+      names.add(name);
+      if (same) continue;
+      final updated = {
+        ...config,
+        'mcpServers': {...servers, mcpName: entry},
+      };
+      writes.add((
+        file: file,
+        data: utf8.encode(
+          '${const JsonEncoder.withIndent('  ').convert(updated)}\n',
+        ),
+        old: old,
+        private: private,
+      ));
     }
+    await _applyAll(writes);
+    return names;
   }
 
   Future<void> start() async {

@@ -85,6 +85,17 @@ extension DrawerSettings on DropDrawerController {
     }
   }
 
+  String get deliveryReadyText => deliveryMcpTools.isEmpty
+      ? l10n.aiDeliveryReady
+      : '${l10n.aiDeliveryReady} ${l10n.aiDeliveryMcpAdded(deliveryMcpTools.join(', '))}';
+
+  /// The MCP settings for AI tools this app doesn't set up itself.
+  Future<void> copyDeliveryMcpConfig() async {
+    await Clipboard.setData(ClipboardData(text: DesktopDelivery.mcpConfigText(DesktopDelivery.bundledHelper())));
+    statusBanner = l10n.aiDeliveryMcpCopied;
+    _changed();
+  }
+
   Future<void> setDesktopDelivery(bool enabled, {bool restore = false}) async {
     if (_deliveryBusy || windowService.isMobile) return;
     _deliveryBusy = true;
@@ -94,6 +105,13 @@ extension DrawerSettings on DropDrawerController {
       if (enabled) {
         await _delivery.installSkill();
         await _delivery.start();
+        try {
+          deliveryMcpTools = await _delivery.installMcp();
+        } catch (e) {
+          // The skill already works; another tool's settings file is not ours to fix.
+          deliveryMcpTools = const [];
+          AppLog.instance?.warn('delivery: MCP settings not updated: ${e.runtimeType}');
+        }
       } else {
         await _delivery.stop();
       }
@@ -101,7 +119,7 @@ extension DrawerSettings on DropDrawerController {
         if (!await prefs.setBool('desktop_delivery', enabled)) {
           throw StateError('Preferences');
         }
-        statusBanner = enabled ? l10n.aiDeliveryReady : null;
+        statusBanner = enabled ? deliveryReadyText : null;
       }
     } catch (_) {
       if (enabled) await _delivery.stop();

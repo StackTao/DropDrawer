@@ -6,6 +6,8 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
+import 'delivery_mcp.dart' as mcp;
+
 class DeliveryError implements Exception {
   final String code;
   final bool retryable;
@@ -195,9 +197,54 @@ Future<Map<String, dynamic>> push(
   }
 }
 
+String errorCode(Object e) => e is DeliveryError
+    ? e.code
+    : e is FileSystemException
+    ? 'file_error'
+    : 'desktop_unavailable';
+
+/// What each failure means, for the AI tool to relay.
+const messages = {
+  'desktop_unavailable': 'The DropDrawer desktop app is not running, or AI file delivery is off in its preferences.',
+  'desktop_login': 'Sign in to the DropDrawer desktop app first.',
+  'forbidden': 'Cloud uploads are turned off for this account.',
+  'account_changed': 'The desktop app switched accounts during the upload. Try again.',
+  'invalid_file': 'That path is not a regular file.',
+  'file_changed': 'The file changed while it was being read. Try again once it is finished.',
+  'file_error': 'The file could not be read.',
+  'too_large': 'The file is larger than this account may upload.',
+  'rate_limited': 'Too many uploads right now. Try again later.',
+  'unverified': 'The upload could not be verified.',
+  'upload_failed': 'The upload failed. Check the network and try again.',
+};
+
+/// The helper's own two operations as MCP tools. The desktop is looked up on
+/// every call: it may have restarted with new secrets.
+Future<Object?> runTool(String name, Map<String, dynamic> args) async {
+  final desktop = await Desktop.discover();
+  final info = await desktop.request();
+  final scope = info.remove('scope') as String;
+  if (name == 'desktop_status') return info;
+  if (info['cloud_upload_enabled'] != true) throw const DeliveryError('forbidden');
+  var path = (args['path'] as String).trim();
+  final home = Platform.environment[Platform.isWindows ? 'USERPROFILE' : 'HOME'];
+  if (home != null && (path == '~' || path.startsWith('~/'))) path = home + path.substring(1);
+  return push(desktop, p.absolute(path), scope);
+}
+
+Map<String, Object?> reportError(Object e) {
+  final code = errorCode(e);
+  return {
+    'code': code,
+    'message': messages[code] ?? code,
+    'retryable': e is DeliveryError && e.retryable,
+  };
+}
+
 Future<void> main(List<String> args) async {
   stdout.encoding = utf8;
   stderr.encoding = utf8;
+  if (args.length == 1 && args.single == 'mcp') return mcp.serve(runTool, reportError);
   try {
     final status =
         args.length == 2 && args[0] == 'status' && args[1] == '--json';
@@ -217,11 +264,7 @@ Future<void> main(List<String> args) async {
       jsonEncode(status ? info : await push(desktop, args.last, scope)),
     );
   } catch (e) {
-    final code = e is DeliveryError
-        ? e.code
-        : e is FileSystemException
-        ? 'file_error'
-        : 'desktop_unavailable';
+    final code = errorCode(e);
     stderr.writeln(
       jsonEncode({
         'error': {'code': code},

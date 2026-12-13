@@ -58,6 +58,71 @@ void main() {
     },
   );
 
+  test('adds the MCP server to installed AI tools without touching anything else', () async {
+    final home = await Directory.systemTemp.createTemp('drawer mcp ');
+    addTearDown(() => home.delete(recursive: true));
+    final env = {
+      'HOME': home.path,
+      'USERPROFILE': home.path,
+      'APPDATA': '${home.path}/AppData',
+      'XDG_CONFIG_HOME': '${home.path}/xdg',
+    };
+    final bridge = DesktopDelivery(() => null, environment: env);
+    final helper = File(Platform.resolvedExecutable);
+    final entry = DesktopDelivery.mcpEntry(helper);
+    final claudeDir = Platform.isMacOS
+        ? '${home.path}/Library/Application Support/Claude'
+        : Platform.isWindows
+        ? '${home.path}/AppData/Claude'
+        : '${home.path}/xdg/Claude';
+    final claude = File('$claudeDir/claude_desktop_config.json');
+    final cursor = File('${home.path}/.cursor/mcp.json');
+
+    // Neither tool installed: nothing is written.
+    expect(await bridge.installMcp(helper: helper), isEmpty);
+    expect(await Directory('${home.path}/.cursor').exists(), isFalse);
+
+    await claude.parent.create(recursive: true);
+    await cursor.parent.create(recursive: true);
+    final others = {
+      'theme': 'dark',
+      'mcpServers': {
+        'files': {'command': 'npx', 'args': ['files']},
+      },
+    };
+    await cursor.writeAsString(jsonEncode(others));
+    if (!Platform.isWindows) await Process.run('/bin/chmod', ['600', cursor.path]);
+    expect(await bridge.installMcp(helper: helper), ['Claude Desktop', 'Cursor']);
+    final merged = jsonDecode(await cursor.readAsString());
+    expect(merged['theme'], 'dark');
+    expect(merged['mcpServers']['files'], {'command': 'npx', 'args': ['files']});
+    expect(merged['mcpServers']['dropdrawer'], entry);
+    expect(jsonDecode(await claude.readAsString())['mcpServers']['dropdrawer'], entry);
+    if (!Platform.isWindows) {
+      expect((await cursor.stat()).mode & 0x3f, 0, reason: 'a private file stays private');
+    }
+
+    // Again: nothing changes. A dropdrawer server the user set up stays theirs,
+    // and a file that isn't JSON is left alone.
+    final before = await claude.lastModified();
+    expect(await bridge.installMcp(helper: helper), ['Claude Desktop', 'Cursor']);
+    expect(await claude.lastModified(), before);
+    final own = {
+      'mcpServers': {
+        'dropdrawer': {'command': '/usr/local/bin/dropdrawer', 'args': ['mcp']},
+      },
+    };
+    await claude.writeAsString(jsonEncode(own));
+    await cursor.writeAsString('{ "mcpServers": { // a comment\n } }');
+    expect(await bridge.installMcp(helper: helper), isEmpty);
+    expect(jsonDecode(await claude.readAsString()), own);
+    expect(await cursor.readAsString(), contains('// a comment'));
+    expect(
+      jsonDecode(DesktopDelivery.mcpConfigText(helper))['mcpServers']['dropdrawer'],
+      entry,
+    );
+  });
+
   test(
     'installed skill uses the running desktop account and fails closed after logout or shutdown',
     () async {
@@ -186,6 +251,44 @@ void main() {
       expect(jsonDecode(result.stdout)['sha256'], hash);
       expect(jsonDecode((await cli(push)).stdout)['already_available'], true);
       expect(puts, 1);
+
+      // The same helper as an MCP server: AI tools call it over stdio.
+      final server = await Process.start(
+        helper.path,
+        ['mcp'],
+        environment: {...env, 'PATH': home.path},
+        includeParentEnvironment: false,
+      );
+      final calls = [
+        {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2025-06-18'}},
+        {'jsonrpc': '2.0', 'method': 'notifications/initialized'},
+        {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'},
+        {'jsonrpc': '2.0', 'id': 3, 'method': 'tools/call', 'params': {'name': 'push_file', 'arguments': {'path': source.path}}},
+        {'jsonrpc': '2.0', 'id': 4, 'method': 'tools/call', 'params': {'name': 'desktop_status', 'arguments': {}}},
+        {'jsonrpc': '2.0', 'id': 5, 'method': 'tools/call', 'params': {'name': 'push_file', 'arguments': {'path': source.path, 'x': 1}}},
+        {'jsonrpc': '2.0', 'id': 6, 'method': 'tools/call', 'params': {'name': 'push_file', 'arguments': {'path': '${home.path}/missing'}}},
+        {'jsonrpc': '2.0', 'id': 7, 'method': 'tools/call', 'params': {'name': 'send_text', 'arguments': {}}},
+      ];
+      server.stdin.write('${calls.map(jsonEncode).join('\n')}\nnot json\n');
+      await server.stdin.close();
+      final replies = await server.stdout.transform(utf8.decoder).transform(const LineSplitter())
+          .map((line) => jsonDecode(line) as Map<String, dynamic>).toList();
+      expect(await server.exitCode, 0);
+      expect(replies.map((r) => r['id']), [1, 2, 3, 4, 5, 6, 7, null], reason: 'no reply to a notification');
+      expect(replies[0]['result']['protocolVersion'], '2025-06-18');
+      expect((replies[1]['result']['tools'] as List).map((t) => t['name']), ['push_file', 'desktop_status']);
+      Map<String, dynamic> body(Map<String, dynamic> reply) =>
+          jsonDecode(reply['result']['content'][0]['text'] as String) as Map<String, dynamic>;
+      expect(replies[2]['result']['isError'], false);
+      expect(body(replies[2])['sha256'], hash);
+      expect(puts, 1, reason: 'the same file is not uploaded twice');
+      expect(body(replies[3])['username'], 'first');
+      expect(body(replies[3]).containsKey('scope'), isFalse);
+      expect(body(replies[4])['error']['code'], 'invalid_arguments');
+      expect(body(replies[5])['error']['code'], isNot('invalid_arguments'));
+      expect(replies[5]['result']['isError'], true);
+      expect(replies[6]['error']['code'], -32602);
+      expect(replies[7]['error']['code'], -32700);
       expect(
         (await cli(['push', '--json', '--', '${home.path}/missing'])).exitCode,
         isNot(0),

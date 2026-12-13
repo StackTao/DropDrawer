@@ -362,6 +362,7 @@
 			files = ();
 			inputPaths = (
 				"$(PROJECT_DIR)/../tool/dropdrawer_push.dart",
+				"$(PROJECT_DIR)/../tool/delivery_mcp.dart",
 				"$(PROJECT_DIR)/../pubspec.lock",
 				"$(PROJECT_DIR)/../.dart_tool/package_config.json",
 				"$(FLUTTER_ROOT)/bin/cache/dart-sdk/bin/dart",

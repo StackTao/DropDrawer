@@ -5,6 +5,7 @@ import 'dart:math' as math;
 
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/scheduler.dart';
 import 'package:http/http.dart' as http;
 import 'package:mime/mime.dart';
@@ -125,6 +126,9 @@ class DropDrawerController extends ChangeNotifier {
   bool _deliveryBusy = false;
   bool get desktopDeliveryEnabled => _delivery.running;
   bool get desktopDeliveryBusy => _deliveryBusy;
+
+  /// AI tools the delivery's MCP server was added to (Claude Desktop, Cursor).
+  List<String> deliveryMcpTools = const [];
   WebSocketChannel? _ws;
   StreamSubscription<dynamic>? _wsSub;
   Timer? _p2pPollTimer;

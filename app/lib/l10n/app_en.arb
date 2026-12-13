@@ -3,7 +3,7 @@
   "reconnectGoogleDrive": "Reconnect Google Drive",
   "useOriginalDriveAccount": "Choose the original Google account. Your existing files and storage settings will be preserved.",
   "aiDelivery": "AI file delivery",
-  "aiDeliveryHint": "Install the Skill for local AI tools. Keep DropDrawer running to send files to the current account.",
+  "aiDeliveryHint": "Install the Skill for local AI tools and add the MCP server to Claude Desktop and Cursor. Keep DropDrawer running to send files to the current account.",
   "aiDeliveryReady": "Enabled. Start a new AI chat and try “Send the report to my drawer.”",
   "aiDeliveryGuide": "Skill installation guide",
   "aiDeliveryWorking": "Updating delivery settings…",
@@ -879,5 +879,8 @@
   "e2eeRotateBody": "Makes a new account key and recovery code; the old recovery code stops working. Devices you untick lose the key and need approval again to open encrypted items. Existing links still open, but this device can no longer copy their full address.",
   "e2eeRotateKeep": "Keep these devices:",
   "e2eeRotateDone": "Encryption key replaced",
-  "e2eeThisDevice": "{name} (this device)"
+  "e2eeThisDevice": "{name} (this device)",
+  "aiDeliveryMcpAdded": "Added the MCP server to {tools}.",
+  "aiDeliveryCopyMcp": "Copy MCP settings",
+  "aiDeliveryMcpCopied": "MCP settings copied. Paste them into your AI tool's mcpServers settings."
 }

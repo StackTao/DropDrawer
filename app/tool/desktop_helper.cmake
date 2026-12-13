@@ -11,7 +11,7 @@ add_custom_command(OUTPUT "${helper_binary}"
   COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/helper"
   COMMAND "${helper_dart}" compile exe ${helper_arch}
     "--packages=${helper_app}/.dart_tool/package_config.json" "${helper_source}" -o "${helper_binary}"
-  DEPENDS "${helper_source}" "${helper_app}/pubspec.lock" "${helper_app}/.dart_tool/package_config.json" "${helper_dart}"
+  DEPENDS "${helper_source}" "${helper_app}/tool/delivery_mcp.dart" "${helper_app}/pubspec.lock" "${helper_app}/.dart_tool/package_config.json" "${helper_dart}"
   VERBATIM)
 add_custom_target(desktop_delivery_helper DEPENDS "${helper_binary}")
 add_dependencies(${BINARY_NAME} desktop_delivery_helper)
