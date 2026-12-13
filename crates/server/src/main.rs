@@ -140,6 +140,33 @@ async fn main() -> anyhow::Result<()> {
             .set_p2p_relay_url(relay.trim())
             .map_err(|err| anyhow::anyhow!("DROPDRAWER_P2P_RELAY_URL: {err}"))?;
     }
+    if let Some(dsn) = get("DROPDRAWER_SENTRY_DSN").map(|v| v.trim().to_owned()).filter(|v| !v.is_empty()) {
+        anyhow::ensure!(
+            url::Url::parse(&dsn).is_ok_and(|u| u.scheme() == "https"
+                && !u.username().is_empty() && u.password().is_none()
+                && u.query().is_none() && u.fragment().is_none()
+                && u.path().rsplit('/').next().is_some_and(|id| id.parse::<u64>().is_ok())),
+            "DROPDRAWER_SENTRY_DSN must be a public HTTPS project DSN"
+        );
+        let _ = state.sentry_dsn.set(dsn);
+    }
+    if let Some(dir) = get("DROPDRAWER_RELAY_USAGE_DIR").filter(|v| !v.trim().is_empty()) {
+        let dir = PathBuf::from(dir);
+        anyhow::ensure!(dir.is_dir(), "DROPDRAWER_RELAY_USAGE_DIR must be a directory");
+        let _ = state.metered_relay.set(());
+        let relay_state = state.clone();
+        tokio::spawn(async move {
+            loop {
+                let state = relay_state.clone();
+                let root = dir.clone();
+                let result = tokio::task::spawn_blocking(move || state.db.import_relay_usage(&root)).await;
+                if !matches!(result, Ok(Ok(()))) {
+                    tracing::warn!("could not import relay usage snapshot");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+            }
+        });
+    }
     if let Some(token) = get("DROPDRAWER_METRICS_TOKEN").map(|raw| raw.trim().to_string()).filter(|t| !t.is_empty()) {
         if token.len() < 24 {
             anyhow::bail!("DROPDRAWER_METRICS_TOKEN must be at least 24 characters");

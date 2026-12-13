@@ -42,6 +42,13 @@ pub(super) fn migrate(conn: &Connection) -> rusqlite::Result<()> {
              received_at TEXT NOT NULL,
              PRIMARY KEY (provider, event_id)
          );
+         CREATE TABLE IF NOT EXISTS relay_node_totals (
+             month TEXT NOT NULL,
+             node TEXT NOT NULL,
+             bytes INTEGER NOT NULL,
+             PRIMARY KEY(month, node)
+         );
+         CREATE INDEX IF NOT EXISTS relay_device_node ON devices(iroh_node_id);
          CREATE TABLE IF NOT EXISTS relay_usage_monthly (
              user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
              month TEXT NOT NULL,
@@ -426,5 +433,79 @@ impl Database {
                 |r| r.get(0),
             )
             .optional()?)
+    }
+}
+
+impl Database {
+    /// Read atomic UTC-month snapshots from a trusted, read-only volume.
+    /// A watermark and its account charge always advance together. Never
+    /// retroactively attribute traffic from an unknown or ambiguous device.
+    pub fn import_relay_usage(&self, directory: &std::path::Path) -> anyhow::Result<()> {
+        let month = Utc::now().format("%Y-%m").to_string();
+        let raw = match std::fs::read(directory.join(format!("{month}.json"))) {
+            Ok(data) => data,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e.into()),
+        };
+        let totals: std::collections::BTreeMap<String, i64> = serde_json::from_slice(&raw)?;
+        let mut db = self.lock_conn();
+        let tx = db.transaction()?;
+        for (node, bytes) in totals {
+            anyhow::ensure!(node.len() == 64 && node.bytes().all(|b| b.is_ascii_hexdigit()) && bytes >= 0);
+            let previous: i64 = tx.query_row(
+                "SELECT bytes FROM relay_node_totals WHERE month = ?1 AND node = ?2",
+                params![month, node], |row| row.get(0),
+            ).optional()?.unwrap_or(0);
+            if bytes <= previous { continue; }
+            tx.execute(
+                "INSERT OR REPLACE INTO relay_node_totals(month, node, bytes) VALUES (?1, ?2, ?3)",
+                params![month, node, bytes],
+            )?;
+            tx.execute(
+                "INSERT INTO relay_usage_monthly(user_id, month, bytes)
+                 SELECT MIN(user_id), ?2, ?3 FROM devices WHERE iroh_node_id = ?1 HAVING COUNT(DISTINCT user_id) = 1
+                 ON CONFLICT(user_id, month) DO UPDATE SET bytes = bytes + excluded.bytes",
+                params![node, month, bytes - previous],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod relay_meter_tests {
+    use super::*;
+    use protocol::{DevicePlatform, RegisterDeviceRequest};
+
+    #[test]
+    fn snapshots_are_idempotent_and_only_assigned_to_unique_accounts() -> anyhow::Result<()> {
+        let db = Database::open(":memory:")?;
+        let dir = tempfile::tempdir()?;
+        let file = dir.path().join(format!("{}.json", Utc::now().format("%Y-%m")));
+        let node = "a".repeat(64);
+        let update = |n| -> anyhow::Result<()> {
+            std::fs::write(&file, serde_json::json!({(node.clone()): n}).to_string())?;
+            db.import_relay_usage(dir.path())
+        };
+        let register = |id: &str| -> anyhow::Result<()> {
+            db.create_user(id, id, "not-used")?;
+            db.upsert_device(id, &RegisterDeviceRequest {
+                device_id: None, name: "test".into(), platform: DevicePlatform::Macos,
+                iroh_node_id: Some(node.clone()), iroh_relay_url: None, direct_addrs: vec![], app_version: None,
+            })?;
+            Ok(())
+        };
+        update(10)?;
+        register("first")?;
+        update(30)?;
+        update(30)?;
+        update(25)?;
+        update(40)?;
+        register("second")?;
+        update(80)?;
+        assert_eq!(db.relay_usage_this_month("first")?, 30);
+        assert_eq!(db.relay_usage_this_month("second")?, 0);
+        Ok(())
     }
 }

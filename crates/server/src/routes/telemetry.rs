@@ -43,6 +43,10 @@ pub(super) async fn report_transfers(
         state.transfer_metrics.record(report);
     }
     state.db.record_transfers(&batch.reports).map_err(internal_err)?;
+    if state.metered_relay.get().is_some() {
+        // The relay's authenticated packet counters are authoritative.
+        return Ok(StatusCode::NO_CONTENT);
+    }
     // Relay traffic per account, counted once (by the sender) for plan usage.
     let relayed: u64 = batch
         .reports

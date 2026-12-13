@@ -15,6 +15,19 @@ typedef _VoidToStrDart = Pointer<Utf8> Function();
 typedef _FreeStrNative = Void Function(Pointer<Utf8>);
 typedef _FreeStrDart = void Function(Pointer<Utf8>);
 
+// Worker isolates do not own the signed-in user's consent or Sentry hub.
+// Re-emit only the stable panic code in the calling isolate.
+Future<T> _runNativeWorker<T>(T Function() run) async {
+  try {
+    return await Isolate.run(run);
+  } on StateError catch (error) {
+    if (error.message == 'p2p_native_panic') {
+      CrashReports.capture(CrashSource.p2p);
+    }
+    rethrow;
+  }
+}
+
 class LocalNodeInfo {
   final String nodeId;
   final String? relayUrl;
@@ -191,7 +204,7 @@ class P2pFfiBridge {
 
   /// Runs [e2ee] on a background isolate (file encryption, decryption).
   Future<Map<String, dynamic>> e2eeInWorker(Map<String, dynamic> request) =>
-      Isolate.run(() => _e2eeInWorker(request));
+      _runNativeWorker(() => _e2eeInWorker(request));
 
   /// Sets who may send to this device and whether to browse for (and, while
   /// visible, announce to) nearby devices. Returns whether it is visible.
@@ -257,7 +270,7 @@ class P2pFfiBridge {
   }
 
   Future<String> prepareBrowserShare(Map<String, dynamic> request) =>
-      Isolate.run(() => _prepareBrowserShareInWorker(request));
+      _runNativeWorker(() => _prepareBrowserShareInWorker(request));
 
   void authorizeToken({
     required String itemId,

@@ -106,12 +106,7 @@ pub fn client_config(state: &AppState, user_id: &str) -> Result<protocol::Client
     let plan = crate::billing::for_user(state, user_id).map_err(internal)?;
     let f = &settings.features;
     Ok(protocol::ClientConfig {
-        sentry_dsn: std::env::var("DROPDRAWER_SENTRY_DSN").ok()
-            .map(|dsn| dsn.trim().to_owned())
-            .filter(|dsn| url::Url::parse(dsn).is_ok_and(|url| {
-                url.scheme() == "https" && !url.username().is_empty() && url.password().is_none()
-                    && url.query().is_none() && url.fragment().is_none() && url.path().len() > 1
-            })),
+        sentry_dsn: state.sentry_dsn.get().cloned(),
         server_version: env!("CARGO_PKG_VERSION").to_string(),
         features: protocol::ClientFeatures {
             browser_share_enabled: true,

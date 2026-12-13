@@ -146,6 +146,8 @@ pub struct AppState {
     pub transfer_metrics: crate::telemetry::TransferMetrics,
     /// Bearer token for `/metrics` (`DROPDRAWER_METRICS_TOKEN`); unset hides it.
     metrics_token: std::sync::OnceLock<String>,
+    pub sentry_dsn: std::sync::OnceLock<String>,
+    pub metered_relay: std::sync::OnceLock<()>,
     /// Failed admin token attempts per client IP.
     pub failed_admin_logins: AttemptLimiter,
     /// Server-wide ceiling on failed admin token attempts (all IPs together).
@@ -392,6 +394,8 @@ impl AppState {
             team_joins: AttemptLimiter::new(10, Duration::from_secs(10 * 60)),
             transfer_metrics: Default::default(),
             metrics_token: std::sync::OnceLock::new(),
+            sentry_dsn: std::sync::OnceLock::new(),
+            metered_relay: std::sync::OnceLock::new(),
             failed_admin_logins: AttemptLimiter::new(8, Duration::from_secs(15 * 60)),
             failed_admin_logins_global: AttemptLimiter::new(60, Duration::from_secs(15 * 60)),
             admin_challenges: AttemptLimiter::new(30, Duration::from_secs(60)),

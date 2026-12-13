@@ -36,7 +36,20 @@
 
 ## 用量
 
-`GET /api/billing` 返回当前权益和用量：设备数、条目数、云端占用、创建的团队数、本月中继流量。中继流量来自客户端的传输上报（`p2p_relay`、成功、发送方），每个账号每月累计在 `relay_usage_monthly`。精确计量需要自建 iroh 中继按节点统计，目前只用于展示，不限额。
+`GET /api/billing` 返回当前权益和用量：设备数、条目数、云端占用、创建的团队数、本月中继流量。默认按客户端成功发送的中继字节累计到 `relay_usage_monthly`。新版按传输时采样的实际路径拆分直连和中继字节，跳过断点续传前缀。旧版按最终路径估计。管理端直连率以成功的 P2P 报告为分母，中继流量统计收发两端的报告，和按账号统计的用量口径不同。
+
+### 自建中继按节点计量
+
+在 `deploy/relay` 中使用 `compose.baota.yml` 和 `compose.metered.yml`。覆盖文件从校验过 SHA-256 的 iroh-relay 1.5.0 源码构建镜像，在认证后的入站数据报计数点按来源节点累计字节，包括协议开销和重传。每个实例使用独立的持久目录，只有中继进程能写入。将该目录以只读方式挂载给 DropDrawer 服务端，设置其 `DROPDRAWER_RELAY_USAGE_DIR` 为挂载点，并将 `DROPDRAWER_P2P_RELAY_URL` 指向该中继。
+
+```sh
+# 保留原部署的 DROPDRAWER_RELAY_CERT_DIR
+export DROPDRAWER_RELAY_USAGE_DIR=/srv/dropdrawer/relay-usage
+install -d -o 10002 -g 10002 -m 0750 "$DROPDRAWER_RELAY_USAGE_DIR"
+docker compose -f compose.baota.yml -f compose.metered.yml up -d --build
+```
+
+服务端需要该目录的读取权限，例如把服务端进程加入 GID 10002。中继每 10 秒原子写入 UTC 月份文件 `YYYY-MM.json`，只含节点公钥与累计字节。服务端每 30 秒导入本月增量，事务同时更新水位和账号累计，不再叠加客户端估算。未登记或跨账号重复登记的节点跳过归属。切换计量方式宜从月初开始。中继进程异常退出可能损失最后一个写入周期，设备登记信息来自客户端，统计仅用于展示，不用于扣款或强制限额。
 
 ## 客户端
 

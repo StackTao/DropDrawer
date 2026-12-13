@@ -1,0 +1,9 @@
+# Use with compose.baota.yml. One writable volume per relay instance.
+services:
+  relay:
+    image: dropdrawer-iroh-metered:1.5.0
+    build:
+      context: .
+      dockerfile: Dockerfile.metered
+    volumes:
+      - ${DROPDRAWER_RELAY_USAGE_DIR:?Set a persistent counter directory}:/usage
