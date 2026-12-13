@@ -181,7 +181,7 @@ fn truncated(name: &str) -> String {
 /// `dir/name`, or `dir/name (n).ext` when that is taken.
 fn free_path(dir: &Path, name: &str) -> PathBuf {
     let candidate = dir.join(name);
-    if !candidate.exists() {
+    if !candidate.is_symlink() && !candidate.exists() {
         return candidate;
     }
     let (stem, ext) = match name.rsplit_once('.') {
@@ -190,8 +190,31 @@ fn free_path(dir: &Path, name: &str) -> PathBuf {
     };
     (1..)
         .map(|n| dir.join(format!("{stem} ({n}){ext}")))
-        .find(|path| !path.exists())
+        .find(|path| !path.is_symlink() && !path.exists())
         .expect("an unused name exists")
+}
+
+/// Publish only to a vacant name, even if another application saved a
+/// file while the download was running.
+pub(super) fn publish(part: &Path, dest: &Path) -> std::io::Result<PathBuf> {
+    let (Some(dir), Some(name)) = (dest.parent(), dest.file_name().and_then(|name| name.to_str())) else {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid LAN destination"));
+    };
+    let mut staged = tempfile::TempPath::try_from_path(part)?;
+    let mut target = dest.to_owned();
+    loop {
+        match staged.persist_noclobber(&target) {
+            Ok(()) => return Ok(target),
+            Err(err) if err.error.kind() == std::io::ErrorKind::AlreadyExists => {
+                staged = err.path;
+                target = free_path(dir, name);
+            }
+            Err(err) => {
+                let _ = err.path.keep();
+                return Err(err.error);
+            }
+        }
+    }
 }
 
 /// Receiving side of an incoming `/dropdrawer/lan/1` connection.
@@ -213,6 +236,10 @@ pub(crate) async fn handle_offer(conn: Connection, state: Arc<LanState>) -> anyh
         "an offer carries 1 to {MAX_FILES} files"
     );
 
+    anyhow::ensure!(
+        frame.files.iter().all(|file| file.item_id.starts_with("lan-")),
+        "invalid LAN item id"
+    );
     let offer_id = Uuid::new_v4().to_string();
     let (answer_tx, answer_rx) = oneshot::channel();
     let offer = LanOffer {
@@ -535,6 +562,18 @@ mod tests {
         assert!(state.visible());
         state.set_visibility(LanVisibility::Off);
         assert!(!state.visible());
+    }
+
+    #[test]
+    fn publish_keeps_a_file_created_during_download() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let dest = dir.path().join("a.txt");
+        let part = dir.path().join("part");
+        std::fs::write(&part, b"received").unwrap();
+        std::fs::write(&dest, b"existing").unwrap();
+        let saved = publish(&part, &dest).unwrap();
+        assert_eq!(std::fs::read(dest).unwrap(), b"existing");
+        assert_eq!(std::fs::read(saved).unwrap(), b"received");
     }
 
     #[test]

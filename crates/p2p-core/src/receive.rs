@@ -104,7 +104,8 @@ impl P2pNode {
         let progress = &mut transfer.progress;
         progress.path_kind = detect_path_kind(&conn);
         self.relay_probe.schedule(&conn, Some(remote_addr));
-        let _destination = PartialLease::acquire(&self.partial_paths, &dest_path)
+        let locked_path = dest_path.clone();
+        let _destination = PartialLease::acquire(&self.partial_paths, &locked_path)
             .ok_or_else(|| anyhow::anyhow!("download destination is already in use"))?;
         let dir = partial_directory(&dest_path, &progress.item_id)?;
         let part_path = dir.join(part_path_for(&dest_path).file_name().unwrap());
@@ -312,7 +313,12 @@ impl P2pNode {
             );
         }
 
-        tokio::fs::rename(&part_path, &dest_path).await?;
+        let dest_path = if progress.item_id.starts_with("lan-") {
+            tokio::task::spawn_blocking(move || lan::publish(&part_path, &dest_path)).await??
+        } else {
+            tokio::fs::rename(&part_path, &dest_path).await?;
+            dest_path
+        };
         let _ = tokio::fs::remove_file(dir.join("owner")).await;
         let _ = tokio::fs::remove_dir(&dir).await;
         if resp_header.supports_receipt {
