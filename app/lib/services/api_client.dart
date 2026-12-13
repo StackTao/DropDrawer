@@ -346,7 +346,7 @@ class ApiClient {
   /// `null` while waiting for approval; throws [PairingExpiredException] once
   /// the request is gone. The third value is the encryption account key
   /// sealed to this device, when the approver handed it over.
-  Future<(String, UserProfile, String?)?> pollPairing(PairStart start) async {
+  Future<(String, UserProfile, String?, int)?> pollPairing(PairStart start) async {
     final response = await http
         .post(
           Uri.parse('$_cleanBase/api/auth/pair/poll'),
@@ -363,6 +363,7 @@ class ApiClient {
       token!,
       UserProfile.fromJson(data['user'] as Map<String, dynamic>),
       data['e2ee_sealed_key'] as String?,
+      data['e2ee_key_epoch'] as int? ?? 1,
     );
   }
 
@@ -379,12 +380,12 @@ class ApiClient {
     return PairInfo.fromJson(jsonDecode(response.body) as Map<String, dynamic>);
   }
 
-  Future<void> approvePairing(PairTarget target, {String? e2eeSealedKey}) async {
+  Future<void> approvePairing(PairTarget target, {String? e2eeSealedKey, int? keyEpoch}) async {
     final response = await http
         .post(
           Uri.parse('$_cleanBase/api/auth/pair/approve'),
           headers: _headers(),
-          body: jsonEncode({...target.toJson(), 'e2ee_sealed_key': ?e2eeSealedKey}),
+          body: jsonEncode({...target.toJson(), 'e2ee_sealed_key': ?e2eeSealedKey, 'e2ee_key_epoch': ?keyEpoch}),
         )
         .timeout(const Duration(seconds: 10));
     if (response.statusCode == 404) throw const PairingExpiredException();

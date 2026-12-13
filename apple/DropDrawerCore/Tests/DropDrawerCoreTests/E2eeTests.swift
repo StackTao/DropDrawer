@@ -15,6 +15,14 @@ struct E2eeTests {
         return try JSONSerialization.data(withJSONObject: obj)
     }
 
+    @Test("Encrypted P2P uses the same challenge response as Flutter")
+    func pullToken() throws {
+        var session = E2eeSession()
+        #expect(throws: E2eeError.self) { try session.pullToken(itemId: "item", challenge: "ak1:challenge") }
+        session.keys = E2eeKeys(secretKey: "", publicKey: "", accountKey: Data(repeating: 0, count: 32).base64EncodedString())
+        #expect(try session.pullToken(itemId: "item", challenge: "ak1:challenge") == "P/zSrCrynhjgRsOUityE8rKENxjHMkcGo0gcaCKfuZQ=")
+    }
+
     @Test("Encrypted items show the plaintext size and never ciphertext as text")
     func decodesEncryptedItems() throws {
         let record = ItemEncryption(chunkSize: 1_048_576, keyEpoch: 1, wrappedKey: "w", keyId: "k", plainSize: 5)
@@ -91,6 +99,9 @@ struct E2eeTests {
         let keys = try E2eeCrypto.newDeviceKeys()
         store.e2ee.state = E2eeState(enabled: true, keyEpoch: 1)
         store.e2ee.keys = keys
+        #expect(throws: E2eeError.self) {
+            try store.sealNewItem(plainSize: 2, text: "hi", thumbnail: nil, forTeam: false)
+        }
         let content = try E2eeCrypto.newContent(accountKey: account.accountKey, keyEpoch: 1, plainSize: 2)
         let data = try itemJSON(
             encryption: content.record,

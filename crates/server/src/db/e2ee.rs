@@ -227,7 +227,7 @@ impl Database {
                 if current.as_ref().is_some_and(|(key, _)| key != public_key) {
                     return Ok(DeviceKeySaved::KeyChanged);
                 }
-                if wrapped_epoch.is_some_and(|e| e != epoch) {
+                if wrapped_epoch.unwrap_or(1) != epoch {
                     return Ok(DeviceKeySaved::StaleEpoch);
                 }
                 (Some(w.to_owned()), epoch)

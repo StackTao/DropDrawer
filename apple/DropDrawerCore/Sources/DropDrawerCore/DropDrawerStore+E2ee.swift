@@ -22,7 +22,7 @@ extension DropDrawerStore {
             // Keys made for a pairing sign-in become this account's keys; the
             // approving device handed over the current key.
             if let paired = e2ee.pairingKeys, keys?.accountKey == nil {
-                keys = paired.with(accountKey: paired.accountKey, epoch: state.keyEpoch)
+                keys = paired.accountEpoch == state.keyEpoch ? paired : paired.with(accountKey: nil)
             }
             e2ee.pairingKeys = nil
             var own = try keys ?? E2eeCrypto.newDeviceKeys()
@@ -106,9 +106,10 @@ extension DropDrawerStore {
     func sealNewItem(plainSize: Int64, text: String?, thumbnail: String?, forTeam: Bool, name: String? = nil)
         throws -> (size: Int64, text: String?, thumbnail: String?, record: ItemEncryption?)
     {
-        guard !forTeam, e2ee.status == .ready, let accountKey = e2ee.accountKey else {
+        if forTeam || (!e2ee.state.enabled && (e2ee.stateKnown || !e2ee.serverSupports)) {
             return (plainSize, text, thumbnail, nil)
         }
+        guard e2ee.status == .ready, let accountKey = e2ee.accountKey else { throw E2eeError.needsKey }
         let content = try E2eeCrypto.newContent(
             accountKey: accountKey, keyEpoch: e2ee.keys?.accountEpoch ?? e2ee.state.keyEpoch, plainSize: plainSize, name: name)
         let sealedText = try text.map { try E2eeCrypto.sealBytes(contentKey: content.contentKey, Data($0.utf8)) }

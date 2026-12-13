@@ -524,11 +524,11 @@ class DropDrawerController extends ChangeNotifier {
     final session = await api.pollPairing(start);
     if (session == null || !identical(api, _pairingApi)) return false;
     _pairingApi = null;
-    final (tok, profile, sealedKey) = session;
+    final (tok, profile, sealedKey, epoch) = session;
     final pairing = e2ee.pairingKeys;
     if (pairing != null && sealedKey != null) {
       try {
-        e2ee.pairingKeys = pairing.withAccountKey(e2ee.open(pairing, sealedKey));
+        e2ee.pairingKeys = pairing.withAccountKey(e2ee.open(pairing, sealedKey), epoch: epoch);
       } catch (_) {
         // Not for this key: the device asks for approval after signing in.
       }
@@ -548,7 +548,11 @@ class DropDrawerController extends ChangeNotifier {
   Future<void> approvePairing(PairTarget target, {String? e2eePublicKey}) async {
     final api = _api;
     if (api == null) throw StateError('signed out');
-    await api.approvePairing(target, e2eeSealedKey: _pairingSealedKey(e2eePublicKey));
+    await api.approvePairing(
+      target,
+      e2eeSealedKey: _pairingSealedKey(e2eePublicKey),
+      keyEpoch: e2ee.keys?.accountEpoch,
+    );
   }
 
   Future<void>? _recoveringP2p;
@@ -599,6 +603,8 @@ class DropDrawerController extends ChangeNotifier {
     if (api == null || device == null) return;
     // Show every dropped entry immediately; each placeholder is replaced by the
     // real item once it has been created on the server.
+    final space = teamId;
+    final targets = activeSendTargets;
     final drops = [
       for (final path in paths)
         PendingDrop(
@@ -613,7 +619,7 @@ class DropDrawerController extends ChangeNotifier {
     for (var i = 0; i < paths.length; i++) {
       try {
         if (!identical(_api, api)) return;
-        await _addFileToDrawer(paths[i], api, device);
+        await _addFileToDrawer(paths[i], api, device, space, targets);
       } finally {
         if (pendingDrops.remove(drops[i]) && identical(_api, api)) {
           notifyListeners();

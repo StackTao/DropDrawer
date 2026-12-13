@@ -244,6 +244,7 @@ void main() {
       messenger.setMockMethodCallHandler(channel, (_) async => null);
       try {
         final file = await File('${dir.path}/fixture.txt').writeAsString('fixture');
+        ctrl.e2ee.serverSupports = false; // Legacy server fixture.
         final operations = Future.wait([
           ctrl.addFilesToDrawer([file.path, file.path]),
           ctrl.refreshShareLinks(),

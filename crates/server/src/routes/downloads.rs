@@ -65,7 +65,14 @@ pub(super) async fn get_download_plan(
         .ok_or_else(item_gone)?;
 
     let mut p2p = None;
-    if item.transfer_mode != TransferMode::CloudCached {
+    let can_pull = if item.encryption.is_some() {
+        state.db.e2ee_device_keys(&auth.user_id).map_err(internal_err)?.iter().any(|key| {
+            Some(&key.device_id) == query.requester_device_id.as_ref() && key.wrapped_account_key.is_some()
+        })
+    } else {
+        true
+    };
+    if can_pull && item.transfer_mode != TransferMode::CloudCached {
         let devices = state
             .list_devices_with_presence(&auth.user_id)
             .map_err(internal_err)?;
@@ -114,7 +121,12 @@ pub(super) async fn get_download_plan(
             let Some(node_id) = source.iroh_node_id.clone() else {
                 continue;
             };
-            let token = Uuid::new_v4().to_string();
+            let challenge = Uuid::new_v4();
+            let token = if item.encryption.is_some() {
+                format!("ak1:{challenge}")
+            } else {
+                challenge.to_string()
+            };
             if state.send_to_device(
                 &source.user_id,
                 &source.id,

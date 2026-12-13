@@ -18,16 +18,21 @@ extension DrawerE2ee on DropDrawerController {
   /// account key another device handed over.
   Future<void> refreshE2ee() async {
     final api = _api, userId = _e2eeUser, device = deviceId;
-    if (api == null || userId == null || device == null || !p2p.supportsE2ee) return;
+    if (api == null || userId == null || device == null) return;
     try {
       var state = await api.e2eeState();
       if (!identical(_api, api)) return;
+      if (!p2p.supportsE2ee) {
+        e2ee.state = state;
+        _changed();
+        return;
+      }
       var keys = e2ee.keys ?? await e2ee.store.read(serverUrl, userId);
       // Keys made for a pairing sign-in become this account's keys; the
       // approving device handed over the current key.
       final paired = e2ee.pairingKeys;
       if (paired != null && (keys == null || keys.accountKey == null)) {
-        keys = paired.withAccountKey(paired.accountKey, epoch: state.keyEpoch);
+        keys = paired.accountEpoch == state.keyEpoch ? paired : paired.withAccountKey(null);
       }
       e2ee.pairingKeys = null;
       keys ??= e2ee.newDeviceKeys();
@@ -210,12 +215,17 @@ extension DrawerE2ee on DropDrawerController {
   }
 
   /// Whether new items in the current space are encrypted.
-  bool get _encryptsNewItems => teamId == null && e2ee.status == E2eeStatus.ready;
+  bool _encryptsNewItems(String? space) {
+    if (space != null) return false;
+    if (!e2ee.state.enabled && (e2ee.stateKnown || !e2ee.serverSupports)) return false;
+    if (e2ee.status != E2eeStatus.ready) throw StateError(l10n.e2eeNeedsKey);
+    return true;
+  }
 
   /// Text for a new item: as is, or encrypted with its record.
   ({String text, int size, ItemEncryption? record}) _sealText(String text) {
     final plain = utf8.encode(text);
-    if (!_encryptsNewItems) return (text: text, size: plain.length, record: null);
+    if (!_encryptsNewItems(teamId)) return (text: text, size: plain.length, record: null);
     final content = e2ee.newContent(plain.length);
     final sealed = e2ee.sealBytes(content.contentKey, plain);
     return (text: sealed, size: e2ee.storedSize(plain.length), record: content.record);
@@ -223,8 +233,8 @@ extension DrawerE2ee on DropDrawerController {
 
   /// The record and sealed thumbnail for a new file item, or nulls when new
   /// items aren't encrypted.
-  ({ItemEncryption? record, String? thumbnail, int size}) _sealFileItem(int plainSize, String? thumbnail, String name) {
-    if (!_encryptsNewItems) return (record: null, thumbnail: thumbnail, size: plainSize);
+  ({ItemEncryption? record, String? thumbnail, int size}) _sealFileItem(int plainSize, String? thumbnail, String name, String? space) {
+    if (!_encryptsNewItems(space)) return (record: null, thumbnail: thumbnail, size: plainSize);
     final content = e2ee.newContent(plainSize, name: name);
     final sealedThumb = thumbnail == null ? null : e2ee.sealBytes(content.contentKey, base64Decode(thumbnail));
     return (record: content.record, thumbnail: sealedThumb, size: e2ee.storedSize(plainSize));
@@ -233,8 +243,7 @@ extension DrawerE2ee on DropDrawerController {
   /// For an encrypted item, encrypts [file] next to the app's cache and
   /// returns that copy to upload (the caller deletes it). Plain items upload
   /// [file] itself.
-  Future<File> _uploadCopy(String itemId, File file) async {
-    final record = items.where((i) => i.id == itemId).firstOrNull?.encryption;
+  Future<File> _uploadCopy(String itemId, File file, ItemEncryption? record) async {
     if (record == null) return file;
     if (e2ee.accountKey == null) throw StateError(l10n.e2eeNeedsKey);
     final dir = Directory(p.join((await getApplicationSupportDirectory()).path, 'e2ee_uploads'));

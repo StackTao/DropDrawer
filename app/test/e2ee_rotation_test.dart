@@ -51,6 +51,43 @@ void main() {
   final native = bridge.loadLibrary() && bridge.supportsE2ee;
   final skip = native ? false : 'native library not built';
 
+  test('encrypted P2P uses the same challenge response as iOS', () {
+    final session = E2eeSession(bridge, MemoryE2eeKeyStore());
+    expect(() => session.pullToken('item', 'ak1:challenge'), throwsStateError);
+    session.keys = E2eeKeys(secretKey: '', publicKey: '', accountKey: base64Encode(List.filled(32, 0)));
+    expect(session.pullToken('item', 'ak1:challenge'), 'P/zSrCrynhjgRsOUityE8rKENxjHMkcGo0gcaCKfuZQ=');
+    expect(session.pullToken('item', 'legacy'), 'legacy');
+  });
+
+  test('unknown and locked accounts cannot send plaintext', () async {
+    final controller = await _signedIn();
+    addTearDown(controller.dispose);
+    controller.e2ee.reset();
+    await expectLater(controller.addTextToDrawer('private'), throwsStateError);
+    controller.e2ee.state = const E2eeState(enabled: true, keyEpoch: 1);
+    await expectLater(controller.addTextToDrawer('private'), throwsStateError);
+  }, skip: skip);
+
+  test('a pending personal drop keeps its space and encryption', () async {
+    final controller = await _signedIn();
+    addTearDown(controller.dispose);
+    final dir = await Directory.systemTemp.createTemp('dd-space');
+    addTearDown(() => dir.delete(recursive: true));
+    final file = await File('${dir.path}/private.txt').writeAsString('private');
+    final requests = <http.Request>[];
+    final client = MockClient((request) async {
+      requests.add(request);
+      return http.Response('stopped after checking the target', 409);
+    });
+    await http.runWithClient(() async {
+      final pending = controller.addFilesToDrawer([file.path]);
+      controller.teamId = 'other';
+      await pending;
+    }, () => client);
+    expect(requests.single.url.queryParameters['space'], isNot('team:other'));
+    expect(jsonDecode(requests.single.body)['encryption'], isNotNull);
+  }, skip: skip);
+
   test('file names are sealed before upload and opened on arrival', () async {
     final controller = await _signedIn();
     addTearDown(controller.dispose);

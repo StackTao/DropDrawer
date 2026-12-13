@@ -64,7 +64,7 @@ offset  size  内容
 - **不用登录密码派生密钥**：服务端在登录时能看到密码，用它派生等于服务端也能派生。
 - **移除设备并轮换**：被移除的设备可能已缓存 AK，所以轮换生成新 AK′，用 AK′ 重新封装所有 CK（FFI `rewrap_content_key`，只重写封装，不重加密内容），给留下的设备各发一份，并生成新恢复码（旧恢复码作废）。旧设备仍能解开它已经缓存了 CK 的条目，界面上要说清。
 - **轮换证明**：发起轮换的设备附上 `rotation_proof` = HKDF-SHA256(ikm = 旧 AK, salt = `"dd-rotate-v1"`, info = 新 epoch（8 字节大端）‖ 新 AK)（测试向量见 `e2ee_vectors.json` 的 `rotation`）。其他持有旧 AK 的设备在 `state` 里看到 epoch 加一时，先解开自己那份新 AK，用旧 AK 校验证明，通过才换上；不通过（服务端塞进自己的 AK）、或一次跳过多个 epoch 时，扔掉这份密钥、换一对新的设备密钥（服务端随之清掉那份封装），回到等待批准（核对安全码）或输入恢复码。被移除的设备在服务端已没有记录，用原密钥对登记为等待批准。证明不泄露新 AK，被移除的设备拿到它也算不出新 AK。
-- **epoch**：本地保存的 AK 带 `account_epoch`（旧数据视为 1）。新条目、批准别的设备（`PUT …/devices/{id}` 的 `key_epoch`）都用它；与服务端当前 epoch 不一致时服务端返回 409。外链记录创建时的 epoch（`share_links.e2ee_key_epoch`），只有 epoch 等于当前值时客户端才能重算 `#k=`；旧链接仍能被持有完整地址的人打开。
+- **epoch**：本地保存的 AK 带 `account_epoch`（旧数据视为 1）。扫码批准和轮询返回的封装携带 `e2ee_key_epoch`（缺失按 1 处理），过期封装丢弃。新条目、批准别的设备（`PUT …/devices/{id}` 的 `key_epoch`）都用它；与服务端当前 epoch 不一致时服务端返回 409。外链记录创建时的 epoch（`share_links.e2ee_key_epoch`），只有 epoch 等于当前值时客户端才能重算 `#k=`；旧链接仍能被持有完整地址的人打开。
 - **服务端从不校验解密**：服务端只存取不透明的字节，不知道密钥对不对。
 
 ## 4. 协议与服务端改动
@@ -147,7 +147,7 @@ ALTER TABLE share_links ADD COLUMN encrypted INTEGER NOT NULL DEFAULT 0;
 - **Flutter**（已完成）：
   - `state/e2ee_session.dart` 持有本设备的密钥和账号状态，所有密码学操作都经 `P2pFfiBridge.e2ee`（大文件在后台 isolate 里跑）；`drawer_controller_e2ee.dart` 负责和服务端交互：`refreshE2ee`（登录后和收到 `e2ee_changed` 时运行，登记本设备公钥、取回别的设备交来的 AK）、`enableE2ee`（先存 AK 再通知服务端，返回只显示一次的恢复码）、`recoverE2ee`、`approveE2eeDevice`。
   - AK 和设备私钥存 `flutter_secure_storage`（`services/e2ee_key_store.dart`，按服务器和账号分开，写入后读回核对）；退出登录时删除。
-  - 状态就绪且在个人抽屉时，新文字、文件和缩略图都加密；加密文字的条目名统一叫「文字」，不带内容。上传时先把文件加密到应用支持目录再传，传完删除；云端下载先落到目标目录里的隐藏文件，解密到另一个隐藏文件再 `rename` 到目标路径（第 7 条）。P2P 仍传明文。
+  - 状态就绪且在个人抽屉时，新文字、文件和缩略图都加密；加密文字的条目名统一叫「文字」，不带内容。上传时先把文件加密到应用支持目录再传，传完删除；云端下载先落到目标目录里的隐藏文件，解密到另一个隐藏文件再 `rename` 到目标路径（第 7 条）。P2P 仍传明文。加密条目的下载计划只给有 AK 封装的设备发 P2P 挑战（`ak1:<UUID>`）。两端使用 `base64(HMAC-SHA256(AK, UTF8("dd-pull-v1:<item_id>:<挑战>")))` 作为原生传输令牌。
   - 条目到达时（列表、WebSocket、新建）用 AK 解开文字和缩略图；没有 AK 时显示「已加密，这台设备还没有密钥」，大小显示 `plain_size`。
   - 扫码配对时新设备在 `start` 里带公钥，等待页显示它的安全码；批准的设备显示同一个安全码，确认后把 AK 封装给它。
   - 设置页「端到端加密」（`ui/e2ee_view.dart`）：开启、输入恢复码、批准等待中的设备（显示安全码）。

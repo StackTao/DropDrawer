@@ -45,7 +45,7 @@ pub enum Poll {
     Pending,
     /// The approving account and, if it handed one over, the account key
     /// sealed to the new device's public key. The request is gone after this.
-    Approved(String, Option<String>),
+    Approved(String, Option<(String, i64)>),
     Gone,
 }
 
@@ -58,7 +58,7 @@ struct Request {
     started: Instant,
     approved_by: Option<String>,
     e2ee_public_key: Option<String>,
-    sealed_key: Option<String>,
+    sealed_key: Option<(String, i64)>,
 }
 
 pub struct PairingStore {
@@ -161,13 +161,13 @@ impl PairingStore {
     /// Lets the new device into `user_id`'s account. `false` when there is no
     /// open request (unknown, expired, or already approved). A sealed key is
     /// kept only when the new device sent a public key to seal it to.
-    pub fn approve(&self, target: &Target, user_id: &str, sealed_key: Option<&str>) -> bool {
+    pub fn approve(&self, target: &Target, user_id: &str, sealed_key: Option<(&str, i64)>) -> bool {
         let mut map = self.lock();
         match Self::find(&mut map, target) {
             Some(request) => {
                 request.approved_by = Some(user_id.to_string());
                 if request.e2ee_public_key.is_some() {
-                    request.sealed_key = sealed_key.map(str::to_owned);
+                    request.sealed_key = sealed_key.map(|(key, epoch)| (key.to_owned(), epoch));
                 }
                 true
             }
@@ -210,7 +210,7 @@ mod tests {
         let s = store.start("Mac", "macos", None).unwrap();
         assert_eq!(store.poll(s.id, &s.poll_key), Poll::Pending);
         // Without a public key there is nothing to seal to: the key is dropped.
-        assert!(store.approve(&Target::Code(&s.code), "u1", Some("sealed")));
+        assert!(store.approve(&Target::Code(&s.code), "u1", Some(("sealed", 2))));
         assert_eq!(store.poll(s.id, "wrong"), Poll::Gone);
         assert_eq!(store.poll(s.id, &s.poll_key), Poll::Approved("u1".into(), None));
         assert_eq!(store.poll(s.id, &s.poll_key), Poll::Gone);
@@ -222,7 +222,7 @@ mod tests {
         let s = store.start("Phone", "ios", Some("pub")).unwrap();
         let info = store.inspect(&Target::Code(&s.code)).unwrap();
         assert_eq!(info.e2ee_public_key.as_deref(), Some("pub"));
-        assert!(store.approve(&Target::Code(&s.code), "u1", Some("sealed")));
-        assert_eq!(store.poll(s.id, &s.poll_key), Poll::Approved("u1".into(), Some("sealed".into())));
+        assert!(store.approve(&Target::Code(&s.code), "u1", Some(("sealed", 2))));
+        assert_eq!(store.poll(s.id, &s.poll_key), Poll::Approved("u1".into(), Some(("sealed".into(), 2))));
     }
 }

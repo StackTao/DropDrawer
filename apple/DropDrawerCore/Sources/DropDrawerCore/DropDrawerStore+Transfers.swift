@@ -19,6 +19,13 @@ extension DropDrawerStore {
     ) async {
         guard let api, let deviceId, activeCancelTokens[item.id] == nil else { return }
         if item.isText { return }
+        if let record = item.encryption {
+            guard let key = e2ee.accountKey,
+                  (try? E2eeCrypto.contentKey(accountKey: key, record: record)) != nil else {
+                showToast(E2eeError.needsKey.localizedDescription)
+                return
+            }
+        }
         let cancelToken = TransferCancelToken()
         activeCancelTokens[item.id] = cancelToken
         updateTransfer(TransferProgress(
@@ -62,7 +69,7 @@ extension DropDrawerStore {
                     remoteNodeId: p2pSrc.irohNodeId,
                     remoteRelayUrl: p2pSrc.irohRelayUrl,
                     remoteDirectAddrs: p2pSrc.directAddrs,
-                    transferToken: p2pSrc.transferToken,
+                    transferToken: e2ee.pullToken(itemId: item.id, challenge: p2pSrc.transferToken),
                     destPath: destURL.path,
                     replicaHash: p2pSrc.replicaHash
                 )

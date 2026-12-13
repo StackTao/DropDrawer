@@ -94,6 +94,8 @@ extension DrawerFiles on DropDrawerController {
     String rawPath,
     ApiClient api,
     String device,
+    String? space,
+    List<String> targets,
   ) async {
     String filePath = rawPath;
     String? displayName;
@@ -165,7 +167,7 @@ extension DrawerFiles on DropDrawerController {
         filePath = await windowService.retainAndroidImport(filePath);
         if (!identical(_api, api)) return;
       }
-      final sealed = _sealFileItem(size, thumbBase64, name);
+      final sealed = _sealFileItem(size, thumbBase64, name, space);
       // An encrypted name stays on this device; the server keeps a placeholder.
       final created = e2ee.readable(await api.createItem(
         deviceId: device,
@@ -177,15 +179,15 @@ extension DrawerFiles on DropDrawerController {
         encryption: sealed.record,
         transferMode: mode,
         ttlHours: defaultTtlHours > 0 ? defaultTtlHours : null,
-        targetDeviceIds: activeSendTargets,
-        teamId: teamId,
+        targetDeviceIds: targets,
+        teamId: space,
       ));
 
       if (!identical(_api, api)) return;
       localFilePaths[created.id] = filePath;
       unawaited(_persistLocalFilePaths());
       // Show it now instead of waiting for the server's item_added broadcast.
-      if (!items.any((e) => e.id == created.id)) items.insert(0, created);
+      if (teamId == space && !items.any((e) => e.id == created.id)) items.insert(0, created);
 
       if (shouldRegisterP2p) {
         try {
@@ -196,7 +198,7 @@ extension DrawerFiles on DropDrawerController {
       }
 
       if (shouldAutoCloud) {
-        unawaited(cacheItemToCloud(created.id, filePath));
+        unawaited(cacheItemToCloud(created.id, filePath, sourceItem: created));
       } else {
         statusBanner = l10n.addedP2pOnly(name);
       }

@@ -148,7 +148,9 @@ extension DrawerTransfers on DropDrawerController {
     String itemId,
     String filePath, {
     String? storageBackendId,
+    DrawerItem? sourceItem,
   }) async {
+    final item = sourceItem ?? items.where((i) => i.id == itemId).firstOrNull;
     final api = _api;
     if (api == null) return;
     if (!canUploadToCloud) {
@@ -196,7 +198,7 @@ extension DrawerTransfers on DropDrawerController {
     File? upload;
     try {
       // Encrypted items upload an encrypted copy.
-      upload = await _uploadCopy(itemId, file);
+      upload = await _uploadCopy(itemId, file, item?.encryption);
       await api.uploadItemFile(
         itemId: itemId,
         file: upload,
@@ -307,6 +309,15 @@ extension DrawerTransfers on DropDrawerController {
         _activeCancelTokens.containsKey(item.id)) {
       return;
     }
+    final record = item.encryption;
+    if (record != null) {
+      try {
+        e2ee.contentKeyFor(record);
+      } catch (_) {
+        setBanner(l10n.e2eeNeedsKey);
+        return;
+      }
+    }
     final cancel = TransferCancelToken();
     _activeCancelTokens[item.id] = cancel;
     activeTransfers[item.id] = TransferProgress(
@@ -378,7 +389,7 @@ extension DrawerTransfers on DropDrawerController {
           remoteNodeId: plan.p2p!.irohNodeId,
           remoteRelayUrl: plan.p2p!.irohRelayUrl,
           remoteDirectAddrs: plan.p2p!.directAddrs,
-          transferToken: plan.p2p!.transferToken,
+          transferToken: e2ee.pullToken(item.id, plan.p2p!.transferToken),
           replicaHash: plan.p2p!.replicaHash,
           destPath: destPath,
           skipLegacyResume: _legacyNameIsShared(item, destPath),

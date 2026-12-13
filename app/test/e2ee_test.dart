@@ -54,7 +54,7 @@ void main() {
     final client = MockClient((req) async {
       if (req.url.path.endsWith('/pair/poll')) {
         return http.Response(
-          jsonEncode({'token': 't', 'user': {'id': 'u1', 'username': 'a'}, 'e2ee_sealed_key': 'sealed'}),
+          jsonEncode({'token': 't', 'user': {'id': 'u1', 'username': 'a'}, 'e2ee_sealed_key': 'sealed', 'e2ee_key_epoch': 3}),
           200,
         );
       }
@@ -70,6 +70,7 @@ void main() {
         const PairStart(id: 'p', pollKey: 'k', approveKey: 'a', code: '123456', expiresIn: 60),
       );
       expect(session!.$3, 'sealed');
+      expect(session.$4, 3);
     }, () => client);
     expect(sent[0]['encryption']['key_id'], 'k');
     expect(sent[1].containsKey('encryption'), isFalse);

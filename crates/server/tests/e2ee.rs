@@ -220,5 +220,6 @@ async fn pairing_carries_the_account_key_to_the_new_device() {
     assert_eq!(status, StatusCode::OK);
     assert!(session["token"].is_string());
     assert_eq!(session["user"]["username"], "alice");
+    assert_eq!(session["e2ee_key_epoch"], 1);
     assert_eq!(session["e2ee_sealed_key"], key(5, SEALED));
 }

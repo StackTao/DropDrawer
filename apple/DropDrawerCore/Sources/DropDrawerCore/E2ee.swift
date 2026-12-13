@@ -1,3 +1,4 @@
+import CryptoKit
 import DropDrawerP2P
 import Foundation
 import Security
@@ -410,7 +411,8 @@ public final class MemoryE2eeKeyStore: E2eeKeyStore, @unchecked Sendable {
 
 /// This device's encryption keys and the account's state.
 public struct E2eeSession: Sendable, Equatable {
-    public var state = E2eeState()
+    public var state = E2eeState() { didSet { stateKnown = true } }
+    public private(set) var stateKnown = false
     public var keys: E2eeKeys?
     /// False against a server without `/api/e2ee`.
     public var serverSupports = true
@@ -420,6 +422,14 @@ public struct E2eeSession: Sendable, Equatable {
     public init() {}
 
     public var accountKey: String? { keys?.accountKey }
+
+    func pullToken(itemId: String, challenge: String) throws -> String {
+        guard challenge.hasPrefix("ak1:") else { return challenge }
+        guard let accountKey, let bytes = Data(base64Encoded: accountKey) else { throw E2eeError.needsKey }
+        let message = Data("dd-pull-v1:\(itemId):\(challenge)".utf8)
+        let mac = HMAC<SHA256>.authenticationCode(for: message, using: SymmetricKey(data: bytes))
+        return Data(mac).base64EncodedString()
+    }
 
     public var status: E2eeStatus {
         guard serverSupports else { return .unavailable }

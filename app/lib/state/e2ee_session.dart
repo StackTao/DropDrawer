@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
+
 import '../l10n/l10n.dart';
 import '../models/models.dart';
 import '../services/e2ee_key_store.dart';
@@ -20,7 +22,10 @@ class E2eeSession {
   final P2pFfiBridge _bridge;
   E2eeKeyStore store;
 
-  E2eeState state = const E2eeState();
+  E2eeState? _state;
+  E2eeState get state => _state ?? const E2eeState();
+  set state(E2eeState value) => _state = value;
+  bool get stateKnown => _state != null;
 
   /// This device's keys for the signed-in account.
   E2eeKeys? keys;
@@ -45,7 +50,7 @@ class E2eeSession {
       state.devices.where((d) => d.waiting && d.deviceId != thisDevice).toList();
 
   void reset() {
-    state = const E2eeState();
+    _state = null;
     keys = null;
     pairingKeys = null;
     serverSupports = true;
@@ -109,6 +114,15 @@ class E2eeSession {
       (_call({'op': 'encrypted_len', 'plain_size': plainSize, 'chunk_size': e2eeChunkSize})['stored_size']
               as num)
           .toInt();
+
+  /// A server challenge alone cannot authorize an encrypted P2P pull.
+  String pullToken(String itemId, String challenge) {
+    if (!challenge.startsWith('ak1:')) return challenge;
+    final key = accountKey;
+    if (key == null) throw StateError(l10n.e2eeNeedsKey);
+    final mac = Hmac(sha256, base64Decode(key));
+    return base64Encode(mac.convert(utf8.encode('dd-pull-v1:$itemId:$challenge')).bytes);
+  }
 
   String contentKeyFor(ItemEncryption record) => _call({
     'op': 'unwrap_content_key',

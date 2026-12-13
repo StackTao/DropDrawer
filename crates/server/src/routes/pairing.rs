@@ -40,6 +40,8 @@ pub(super) struct PairTarget {
     /// On approval: the account key sealed to the new device's public key.
     #[serde(default)]
     e2ee_sealed_key: Option<String>,
+    #[serde(default)]
+    e2ee_key_epoch: Option<i64>,
 }
 
 #[derive(Serialize)]
@@ -58,6 +60,8 @@ struct PairedSession {
     auth: AuthResponse,
     #[serde(skip_serializing_if = "Option::is_none")]
     e2ee_sealed_key: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    e2ee_key_epoch: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -210,6 +214,7 @@ pub(super) async fn approve(
         return Err((StatusCode::BAD_REQUEST, t!("密钥格式不正确", "The key has the wrong format").to_string()));
     }
     let (target, keys) = target(&state, &req, &auth.user_id, &ip)?;
+    let sealed = sealed.map(|key| (key, req.e2ee_key_epoch.unwrap_or(1)));
     if state.pairing.approve(&target, &auth.user_id, sealed) {
         tracing::info!(user = %auth.user_id, "approved a device sign-in by pairing");
         Ok(StatusCode::NO_CONTENT)
@@ -223,7 +228,7 @@ pub(super) async fn poll(
     State(state): State<Arc<AppState>>,
     Json(req): Json<PollPair>,
 ) -> Result<Response, (StatusCode, String)> {
-    let (user_id, e2ee_sealed_key) = match state.pairing.poll(req.id, &req.poll_key) {
+    let (user_id, sealed) = match state.pairing.poll(req.id, &req.poll_key) {
         Poll::Pending => {
             return Ok(([(header::CACHE_CONTROL, "no-store")], Json(Value::Null)).into_response());
         }
@@ -250,6 +255,13 @@ pub(super) async fn poll(
                 t!("账号已被停用", "This account has been disabled").to_string(),
             )
         })?;
+    let sealed = if let Some((key, epoch)) = sealed {
+        let current = state.db.e2ee_account(&user_id).map_err(internal_err)?.map_or(1, |a| a.key_epoch);
+        (epoch == current).then_some((key, epoch))
+    } else {
+        None
+    };
+    let (e2ee_sealed_key, e2ee_key_epoch) = sealed.unzip();
     let token =
         crate::auth::issue_user_token(&state, &user.id, &user.username).map_err(internal_err)?;
     let _ = state.db.touch_last_login(&user.id);
@@ -266,6 +278,7 @@ pub(super) async fn poll(
                 },
             },
             e2ee_sealed_key,
+            e2ee_key_epoch,
         }),
     )
         .into_response())

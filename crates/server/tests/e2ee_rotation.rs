@@ -123,6 +123,15 @@ fn listen(state: &AppState, user: &str, device: &str) -> mpsc::Receiver<WsEvent>
 }
 
 #[tokio::test]
+async fn encrypted_accounts_reject_plain_personal_items() {
+    let (app, _state, _tmp) = server();
+    let a = account(&app).await;
+    let plain = json!({"device_id": a.devices[0], "kind": "text", "name": "test",
+        "size": 4, "text_content": "test", "transfer_mode": "cloud_cached"});
+    assert_eq!(call(&app, "POST", "/api/drawer/items", Some(&a.token), Some(plain)).await.0, StatusCode::CONFLICT);
+}
+
+#[tokio::test]
 async fn an_encrypted_account_syncs_only_encrypted_clipboard_texts() {
     let (app, state, _tmp) = server();
     let a = account(&app).await;
@@ -145,7 +154,7 @@ async fn an_encrypted_account_syncs_only_encrypted_clipboard_texts() {
 
 #[tokio::test]
 async fn rotation_replaces_every_wrapped_key_at_once() {
-    let (app, _state, _tmp) = server();
+    let (app, server_state, _tmp) = server();
     let a = account(&app).await;
     let mut items = Vec::new();
     for _ in 0..2 {
@@ -171,8 +180,22 @@ async fn rotation_replaces_every_wrapped_key_at_once() {
     assert_eq!(rotate(body(1, rewrapped(&items[..1]), keep.clone())).await.0, StatusCode::CONFLICT, "an item left out");
     assert_eq!(rotate(body(1, rewrapped(&items), json!({"nope": key(40, SEALED)}))).await.0, StatusCode::NOT_FOUND);
     assert_eq!(rotate(body(1, rewrapped(&items), json!({}))).await.0, StatusCode::BAD_REQUEST);
+    // Simulate a request already validated by the route but waiting for its INSERT.
+    let mut pending = server_state.db.get_drawer_item(&items[0], &a.user).unwrap().unwrap();
+    pending.id = "pending-at-rotation".into();
+    let start = json!({"device_name": "Pending", "platform": "ios", "e2ee_public_key": key(4, 32)});
+    let (_, pairing) = call(&app, "POST", "/api/auth/pair/start", None, Some(start)).await;
+    let approval = json!({"id": pairing["id"], "approve_key": pairing["approve_key"],
+        "e2ee_sealed_key": key(5, SEALED), "e2ee_key_epoch": 1});
+    assert_eq!(call(&app, "POST", "/api/auth/pair/approve", Some(&a.token), Some(approval)).await.0, StatusCode::NO_CONTENT);
     let (status, state) = rotate(body(1, rewrapped(&items), keep)).await;
     assert_eq!(status, StatusCode::OK, "{state}");
+
+    assert!(!server_state.db.create_drawer_item(&pending).unwrap());
+    let poll = json!({"id": pairing["id"], "poll_key": pairing["poll_key"]});
+    let (status, paired) = call(&app, "POST", "/api/auth/pair/poll", None, Some(poll)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(paired.get("e2ee_sealed_key").is_none());
 
     assert_eq!(state["key_epoch"], 2);
     assert_eq!(state["recovery_wrapped_key"], key(30, WRAPPED));

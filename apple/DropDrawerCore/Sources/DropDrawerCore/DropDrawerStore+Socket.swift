@@ -251,7 +251,7 @@ extension DropDrawerStore {
             let requester = dict["requester_node_id"] as? String
             _ = try? p2p.authorizeToken(
                 itemId: itemId,
-                token: token,
+                token: e2ee.pullToken(itemId: itemId, challenge: token),
                 expiresAtIso: expiresAt,
                 requesterNodeId: requester
             )

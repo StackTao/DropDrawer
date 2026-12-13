@@ -45,13 +45,18 @@ fn key(byte: u8, len: usize) -> String {
     STANDARD.encode(vec![byte; len])
 }
 
-/// An account with encryption on, its device, an encrypted file of `plain`
-/// bytes uploaded as ciphertext, and an encrypted text.
-async fn setup(app: &Router) -> (String, String, String, u64) {
+async fn register_device(app: &Router) -> (String, String) {
     let (_, user) = call(app, "POST", "/api/auth/register", None, Some(json!({"username": "alice", "password": "test-password"}))).await;
     let token = user["token"].as_str().unwrap().to_string();
     let (_, dev) = call(app, "POST", "/api/devices", Some(&token), Some(json!({"name": "Mac", "platform": "macos"}))).await;
     let device = dev["id"].as_str().unwrap().to_string();
+    (token, device)
+}
+
+/// An account with encryption on, its device, an encrypted file of `plain`
+/// bytes uploaded as ciphertext, and an encrypted text.
+async fn setup(app: &Router) -> (String, String, String, u64) {
+    let (token, device) = register_device(app).await;
     let enable = json!({"device_id": device, "public_key": key(1, 32), "wrapped_account_key": key(2, 80), "recovery_wrapped_key": key(3, WRAPPED)});
     assert_eq!(call(app, "POST", "/api/e2ee/enable", Some(&token), Some(enable)).await.0, StatusCode::OK);
 
@@ -126,12 +131,13 @@ async fn links_to_encrypted_items_carry_only_share_wrapped_keys() {
 #[tokio::test]
 async fn plain_links_stay_as_they_were() {
     let (app, _state, _tmp) = server();
-    let (token, _, _, _) = setup(&app).await;
-    let (_, dev) = call(&app, "GET", "/api/devices", Some(&token), None).await;
-    let device = dev[0]["id"].as_str().unwrap();
+    let (token, device) = register_device(&app).await;
     let item = json!({"device_id": device, "kind": "text", "name": "hi", "size": 2, "text_content": "hi", "transfer_mode": "cloud_cached"});
     let (_, item) = call(&app, "POST", "/api/drawer/items", Some(&token), Some(item)).await;
     let id = item["id"].as_str().unwrap();
+    // An item created before encryption was enabled stays shareable.
+    let enable = json!({"device_id": device, "public_key": key(1, 32), "wrapped_account_key": key(2, 80), "recovery_wrapped_key": key(3, WRAPPED)});
+    assert_eq!(call(&app, "POST", "/api/e2ee/enable", Some(&token), Some(enable)).await.0, StatusCode::OK);
     // Keys for a link without encrypted items are a client mistake.
     let keyed = json!({"item_ids": [id], "e2ee": {"key_id": "s1", "items": { id: key(4, WRAPPED) }}});
     assert_eq!(call(&app, "POST", "/api/shares", Some(&token), Some(keyed)).await.0, StatusCode::BAD_REQUEST);

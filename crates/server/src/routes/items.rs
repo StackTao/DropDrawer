@@ -170,6 +170,13 @@ pub(super) async fn create_drawer_item(
     };
 
     if !state.db.create_drawer_item(&row).map_err(internal_err)? {
+        // The INSERT compares epochs atomically with the write, including
+        // a plaintext request racing the first enable.
+        if team_id.is_none() && state.db.e2ee_account(&auth.user_id).map_err(internal_err)?.map(|a| a.key_epoch)
+            != req.encryption.as_ref().map(|e| e.key_epoch)
+        {
+            return Err((StatusCode::CONFLICT, t!("加密密钥已更换，请刷新后重试", "The encryption key changed. Refresh and try again.").into()));
+        }
         return Err(storage_backend_not_found());
     }
     let hydrated = state

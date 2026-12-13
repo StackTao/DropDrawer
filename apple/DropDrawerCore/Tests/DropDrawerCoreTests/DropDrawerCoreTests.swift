@@ -679,6 +679,7 @@ struct DropDrawerCoreTests {
             ])
             return (response, data)
         }
+        store.e2ee.state = E2eeState(enabled: false)
         await store.consumeSharedAppGroupQueue()
         #expect(try fm.contentsOfDirectory(atPath: queue.path).isEmpty)
         #expect(try fm.contentsOfDirectory(atPath: store.downloadsDirectory().path) == ["report.txt"])
@@ -688,6 +689,7 @@ struct DropDrawerCoreTests {
         try Data("file".utf8).write(to: file)
         storage.pendingCloudUploads = [:]
         let restarted = DropDrawerStore(storage: storage, documentsRoot: root, shareQueues: [queue], session: session)
+        restarted.e2ee.state = E2eeState(enabled: false)
         await restarted.consumeSharedAppGroupQueue()
         let restored = try #require(restarted.items.first)
         #expect(restarted.items.count == 1)
@@ -827,10 +829,12 @@ struct DropDrawerCoreTests {
             let item = #"{"id":"previous","user_id":"u1","owner_device_id":"device","kind":"text","name":"old","size":3,"transfer_mode":"cloud_cached","owner_online":false,"cloud_ready":true,"created_at":"2026-01-01T00:00:00Z"}"#
             return (response, Data(item.utf8))
         }
+        store.e2ee.state = E2eeState(enabled: false)
         store.appendDiagnosticLog("first session")
         store.showToast("private detail")
         #expect(!store.diagnosticLogs.joined().contains("private detail"))
         await store.addText("old")
+        await store.pushRequest?.value
         #expect(store.diagnosticLogs.isEmpty)
         #expect(!store.isLoggedIn)
         #expect(store.items.isEmpty)
@@ -876,6 +880,7 @@ struct DropDrawerCoreTests {
         }
         defer { observer.cancel() }
         await store.addFiles([source])
+        await store.pushRequest?.value
         #expect(!store.isLoggedIn)
         #expect(store.items.isEmpty && store.pendingDrops.isEmpty && store.diagnosticLogs.isEmpty)
         #expect(try fm.contentsOfDirectory(atPath: store.downloadsDirectory().path).isEmpty)

@@ -68,6 +68,7 @@ public struct PairInfo: Decodable, Equatable, Sendable {
 public struct PairedSession: Sendable {
     public let auth: AuthResult
     public let e2eeSealedKey: String?
+    public let keyEpoch: Int
 }
 
 /// Which request to approve: from a scanned link or a typed code.
@@ -146,9 +147,13 @@ extension APIClient {
         let trimmed = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if trimmed.isEmpty || trimmed == "null" { return nil }
         let result = try JSONDecoder().decode(AuthResult.self, from: data)
-        struct Sealed: Decodable { let e2ee_sealed_key: String? }
+        struct Sealed: Decodable {
+            let e2ee_sealed_key: String?
+            let e2ee_key_epoch: Int?
+        }
         token = result.token
-        return PairedSession(auth: result, e2eeSealedKey: (try? JSONDecoder().decode(Sealed.self, from: data))?.e2ee_sealed_key)
+        let sealed = try JSONDecoder().decode(Sealed.self, from: data)
+        return PairedSession(auth: result, e2eeSealedKey: sealed.e2ee_sealed_key, keyEpoch: sealed.e2ee_key_epoch ?? 1)
     }
 
     public func inspectPairing(_ target: PairTarget) async throws -> PairInfo {
@@ -156,9 +161,12 @@ extension APIClient {
         return try JSONDecoder().decode(PairInfo.self, from: data)
     }
 
-    public func approvePairing(_ target: PairTarget, e2eeSealedKey: String? = nil) async throws {
-        var body = target.body
-        if let e2eeSealedKey { body["e2ee_sealed_key"] = e2eeSealedKey }
+    public func approvePairing(_ target: PairTarget, e2eeSealedKey: String? = nil, keyEpoch: Int? = nil) async throws {
+        var body: [String: Any] = target.body
+        if let e2eeSealedKey {
+            body["e2ee_sealed_key"] = e2eeSealedKey
+            body["e2ee_key_epoch"] = keyEpoch ?? 1
+        }
         _ = try await pairingCall("/api/auth/pair/approve", body, authenticated: true)
     }
 }
@@ -182,7 +190,7 @@ extension DropDrawerStore {
         guard let paired = try await client.pollPairing(start), !isLoggedIn else { return false }
         if let keys = e2ee.pairingKeys, let sealed = paired.e2eeSealedKey,
            let accountKey = try? E2eeCrypto.open(keys, sealed: sealed) {
-            e2ee.pairingKeys = keys.with(accountKey: accountKey)
+            e2ee.pairingKeys = keys.with(accountKey: accountKey, epoch: paired.keyEpoch)
         }
         applyAuth(client: client, auth: paired.auth)
         await finishSignInSetup()
@@ -222,7 +230,7 @@ extension DropDrawerStore {
     /// sent a public key and this device has the key.
     public func approvePairing(_ target: PairTarget, e2eePublicKey: String? = nil) async throws {
         guard let api else { throw PairingError.notFound }
-        try await api.approvePairing(target, e2eeSealedKey: pairingSealedKey(for: e2eePublicKey))
+        try await api.approvePairing(target, e2eeSealedKey: pairingSealedKey(for: e2eePublicKey), keyEpoch: e2ee.keys?.accountEpoch)
         showToast(String(localized: "已允许新设备登录", bundle: Bundle.module))
     }
 }

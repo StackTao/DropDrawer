@@ -319,9 +319,10 @@ extension DrawerP2p on DropDrawerController {
         final channel = _ws;
         if (channel != null && wsConnected) _advertiseP2p(channel);
       }
+      final itemId = payload['item_id'] as String;
       p2p.authorizeToken(
-        itemId: payload['item_id'] as String,
-        token: payload['token'] as String,
+        itemId: itemId,
+        token: e2ee.pullToken(itemId, payload['token'] as String),
         expiresAtIso: payload['expires_at'] as String,
         requesterNodeId: payload['requester_node_id'] as String?,
       );
