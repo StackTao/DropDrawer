@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.dropdrawer.DropDrawer</id>
+  <name>DropDrawer</name>
+  <summary>Send files and text between your devices</summary>
+  <summary xml:lang="zh-CN">在设备间传送文件和文字</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <launchable type="desktop-id">com.dropdrawer.DropDrawer.desktop</launchable>
+  <developer id="com.dropdrawer"><name>DropDrawer</name></developer>
+  <description>
+    <p>Drop files or text into a drawer to send them directly to nearby devices or sync through your own storage. Use the screen edge to open the drawer on X11.</p>
+    <p xml:lang="zh-CN">把文件或文字拖进抽屉，直接发给附近的设备，或通过自己的存储同步。在 X11 下可从屏幕边缘打开抽屉。</p>
+  </description>
+  <url type="homepage">https://github.com/StackTao/DropDrawer</url>
+  <url type="bugtracker">https://github.com/StackTao/DropDrawer/issues</url>
+  <content_rating type="oars-1.1"/>
+</component>

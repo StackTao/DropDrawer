@@ -1,6 +1,10 @@
 #define AppExe "dropdrawer_app.exe"
 
 [Setup]
+#ifdef SignedRelease
+SignTool=dropdrawer
+SignedUninstaller=yes
+#endif
 AppId={{E250749F-4BC6-4861-B9C9-A8EF61FE76F9}
 AppName=DropDrawer
 AppVersion={#AppVersion}
@@ -23,6 +27,9 @@ WizardStyle=modern
 Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription: "Additional icons:"; Flags: unchecked
 
 [Files]
+#ifdef SignedRelease
+Source: "..\..\dist\DropDrawer.Explorer.msix"; DestDir: "{app}"; MinVersion: 10.0.22000; Flags: ignoreversion
+#endif
 Source: "..\..\app\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
@@ -44,7 +51,15 @@ Root: HKCU; Subkey: "Software\Classes\Directory\shell\DropDrawer\command"; Value
 ; Toasts: Windows looks the app ID up here for the name it shows (toast.h).
 Root: HKCU; Subkey: "Software\Classes\AppUserModelId\DropDrawer.Desktop"; ValueType: string; ValueName: "DisplayName"; ValueData: "DropDrawer"; Flags: uninsdeletekey
 
+#ifdef SignedRelease
+[UninstallRun]
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -NonInteractive -Command ""Get-AppxPackage -Name DropDrawer.Explorer | Remove-AppxPackage"""; Flags: runhidden waituntilterminated; MinVersion: 10.0.22000; RunOnceId: "DropDrawerExplorer"
+#endif
+
 [Run]
+#ifdef SignedRelease
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; WorkingDir: "{app}"; Parameters: "-NoProfile -NonInteractive -Command ""Add-AppxPackage -Path .\DropDrawer.Explorer.msix -ExternalLocation (Get-Location).Path"""; Flags: runhidden waituntilterminated; MinVersion: 10.0.22000
+#endif
 Filename: "{app}\{#AppExe}"; Description: "Launch DropDrawer"; Flags: nowait postinstall skipifsilent
 ; In-app updates run this installer with /SILENT /UPDATE=1; start the new version afterwards.
 Filename: "{app}\{#AppExe}"; Flags: nowait; Check: IsInAppUpdate

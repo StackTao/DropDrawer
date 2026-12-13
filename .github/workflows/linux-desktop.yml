@@ -76,6 +76,19 @@ jobs:
           DROPDRAWER_RELEASE_TAG: ${{ inputs.release_tag }}
         run: scripts/build_linux_release.sh
 
+      - name: Prepare pinned Flathub manifest
+        if: inputs.release_tag != ''
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: python3 scripts/prepare_flathub.py "$RELEASE_TAG"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: inputs.release_tag != ''
+        with:
+          name: DropDrawer-Flathub
+          path: dist/flathub/
+          if-no-files-found: error
+
       - name: Check the AppImage
         run: |
           appimage=dist/DropDrawer-Linux-x64.AppImage

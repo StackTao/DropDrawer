@@ -7,6 +7,10 @@ on:
         description: "Optional release tag to embed in the app"
         type: string
         required: false
+      pack_store:
+        description: "Also build an MSIX using the Partner Center identity"
+        type: boolean
+        default: false
       previous_run:
         description: "Optional Windows installer run to upgrade from in the smoke test"
         required: false
@@ -85,7 +89,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           cargo +stable-x86_64-pc-windows-msvc test --locked --release -p p2p-core --target x86_64-pc-windows-msvc
 
-      - name: Package with Inno Setup
+      - name: Bundle the Visual C++ runtime
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
@@ -95,10 +99,16 @@ jobs:
             Select-Object -First 1
           if (!$crt) { throw 'Visual C++ x64 redistributable files were not found.' }
           Copy-Item (Join-Path $crt.FullName '*.dll') $env:FLUTTER_RELEASE_DIR
+          "CRT_DIR=$($crt.FullName)" >> $env:GITHUB_ENV
 
-          $version = (Select-String '^version:\s*([^+\s]+)' app/pubspec.yaml).Matches[0].Groups[1].Value
-          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
-          & $iscc "/DAppVersion=$version" 'deploy/windows/DropDrawer.iss'
+      - name: Package Windows installer and Explorer extension
+        env:
+          WINDOWS_PFX_BASE64: ${{ inputs.release_tag != '' && secrets.DROPDRAWER_WINDOWS_PFX_BASE64 || '' }}
+          WINDOWS_PFX_PASSWORD: ${{ inputs.release_tag != '' && secrets.DROPDRAWER_WINDOWS_PFX_PASSWORD || '' }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          $mode = if ($env:RELEASE_TAG) { 'Release' } else { 'Development' }
+          ./scripts/package_windows.ps1 -Mode $mode
 
       - name: Download previous installer for upgrade test
         if: inputs.previous_run != ''
@@ -108,6 +118,8 @@ jobs:
         run: gh run download $env:PREVIOUS_RUN -n DropDrawer-Windows-x64 -D previous-installer
 
       - name: Verify running upgrade, native DLL, and running uninstall
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           $installDir = Join-Path $env:RUNNER_TEMP 'DropDrawer Test'
           $appExe = Join-Path $installDir 'dropdrawer_app.exe'
@@ -163,6 +175,21 @@ jobs:
             if (!(Test-Path (Join-Path $installDir 'dropdrawer-push.exe') -PathType Leaf)) {
               throw 'The installed app is missing the native delivery helper'
             }
+            $shell = [System.Runtime.InteropServices.NativeLibrary]::Load((Join-Path $installDir 'dropdrawer_explorer.dll'))
+            try {
+              foreach ($symbol in 'DllGetClassObject', 'DllCanUnloadNow') {
+                [void][System.Runtime.InteropServices.NativeLibrary]::GetExport($shell, $symbol)
+              }
+            } finally {
+              [System.Runtime.InteropServices.NativeLibrary]::Free($shell)
+            }
+            if ($env:RELEASE_TAG) {
+              foreach ($file in 'dropdrawer_app.exe', 'dropdrawer-push.exe', 'dropdrawer_p2p.dll', 'dropdrawer_explorer.dll', 'unins000.exe') {
+                if ((Get-AuthenticodeSignature (Join-Path $installDir $file)).Status -ne 'Valid') {
+                  throw "Unexpected Authenticode status for $file"
+                }
+              }
+            }
             $dll = [System.Runtime.InteropServices.NativeLibrary]::Load((Join-Path $installDir 'dropdrawer_p2p.dll'))
             try {
               [void][System.Runtime.InteropServices.NativeLibrary]::GetExport($dll, 'dropdrawer_p2p_cancel_transfer')
@@ -193,5 +220,33 @@ jobs:
         with:
           name: DropDrawer-Windows-x64
           path: dist/DropDrawer-Windows-x64-Setup.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Build Microsoft Store channel
+        if: inputs.pack_store
+        working-directory: app
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:PUB_CACHE = Join-Path $env:RUNNER_TEMP 'pub-cache'
+          flutter build windows --release --no-pub "--dart-define=DROPDRAWER_RELEASE_TAG=$env:RELEASE_TAG" --dart-define=DROPDRAWER_CHANNEL=msstore
+          Copy-Item (Join-Path $env:CRT_DIR '*.dll') "../$env:FLUTTER_RELEASE_DIR"
+          Copy-Item '../target/x86_64-pc-windows-msvc/release/dropdrawer_p2p.dll' "../$env:FLUTTER_RELEASE_DIR"
+
+      - name: Package Store MSIX
+        if: inputs.pack_store
+        env:
+          MSSTORE_IDENTITY: ${{ vars.MSSTORE_IDENTITY }}
+          MSSTORE_PUBLISHER: ${{ vars.MSSTORE_PUBLISHER }}
+          MSSTORE_PUBLISHER_DISPLAY: ${{ vars.MSSTORE_PUBLISHER_DISPLAY }}
+        run: ./scripts/package_windows.ps1 -Mode Store
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: inputs.pack_store
+        with:
+          name: DropDrawer-Microsoft-Store
+          path: dist/DropDrawer-Windows-x64.msix
           if-no-files-found: error
           retention-days: 30

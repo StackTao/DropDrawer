@@ -87,6 +87,12 @@ Automatic checks then offer it to about that share of installs; the rest keep se
 
 Builds distributed by a store set `--dart-define=DROPDRAWER_CHANNEL=play`, `appstore`, `msstore` or `flathub`. They never check for or install updates themselves; the store delivers them. Builds without the flag use `direct` and update in the app. A Flatpak install (`FLATPAK_ID` set) never updates itself either.
 
+The Android workflow emits a separate Play AAB without installer permission, alongside the direct APKs.
+
+For Windows direct releases, set Actions secrets DROPDRAWER_WINDOWS_PFX_BASE64 and DROPDRAWER_WINDOWS_PFX_PASSWORD on the disposable signing runner. The workflow signs the app, helper, P2P DLL, Explorer DLL, sparse identity package, installer and uninstaller. The signed installer registers the Explorer command on Windows 11. Verify both file and directory selections after install and upgrade, then verify the command disappears after uninstall. Untagged builds retain the legacy shell menu. To also build the unsigned Store submission, enable pack_store and set repository variables MSSTORE_IDENTITY, MSSTORE_PUBLISHER and MSSTORE_PUBLISHER_DISPLAY to the values in Partner Center. Increment the pubspec build number for each submission.
+
+On Linux x64, run scripts/build_linux_release.sh and then flatpak-builder build-dir deploy/flatpak/com.dropdrawer.DropDrawer.yml with the indicated GNOME runtime and SDK installed. The package reuses the same tarball, with self-update disabled by FLATPAK_ID. Tagged CI also runs python3 scripts/prepare_flathub.py "$tag" to generate a manifest under dist/flathub with the GitHub release URL and SHA-256 of the exact tarball. Publish that tarball before submitting the generated manifest.
+
 ## Limits
 
 - The mirror copies GitHub’s SHA-256 digests. They detect damaged downloads. The app retains platform signature checks for installation.

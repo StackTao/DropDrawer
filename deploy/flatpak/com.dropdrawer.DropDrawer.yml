@@ -1,0 +1,31 @@
+app-id: com.dropdrawer.DropDrawer
+runtime: org.gnome.Platform
+runtime-version: '50'
+sdk: org.gnome.Sdk
+command: dropdrawer
+finish-args:
+  - --share=network
+  - --share=ipc
+  # Edge docking and global shortcuts use XShape, XFixes and XGrabKey.
+  - --socket=x11
+  - --socket=wayland
+  - --device=dri
+  - --talk-name=org.freedesktop.secrets
+  - --talk-name=org.kde.StatusNotifierWatcher
+  - --filesystem=xdg-download
+modules:
+  - name: dropdrawer
+    buildsystem: simple
+    build-commands:
+      - mkdir -p /app/bin /app/lib
+      - cp -a DropDrawer /app/lib/dropdrawer
+      - ln -s /app/lib/dropdrawer/dropdrawer /app/bin/dropdrawer
+      - install -Dm644 com.dropdrawer.DropDrawer.desktop /app/share/applications/com.dropdrawer.DropDrawer.desktop
+      - install -Dm644 com.dropdrawer.DropDrawer.png /app/share/icons/hicolor/256x256/apps/com.dropdrawer.DropDrawer.png
+      - install -Dm644 com.dropdrawer.DropDrawer.metainfo.xml /app/share/metainfo/com.dropdrawer.DropDrawer.metainfo.xml
+    sources:
+      - type: archive
+        only-arches: [x86_64]
+        path: ../../dist/DropDrawer-Linux-x64.tar.gz
+      - type: file
+        path: com.dropdrawer.DropDrawer.metainfo.xml

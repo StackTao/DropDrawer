@@ -72,7 +72,11 @@ endif()
 set(INSTALL_BUNDLE_DATA_DIR "${CMAKE_INSTALL_PREFIX}/data")
 set(INSTALL_BUNDLE_LIB_DIR "${CMAKE_INSTALL_PREFIX}")
 
-install(TARGETS ${BINARY_NAME} RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
+add_library(dropdrawer_explorer SHARED explorer_command.cpp)
+target_compile_features(dropdrawer_explorer PRIVATE cxx_std_17)
+target_compile_options(dropdrawer_explorer PRIVATE /EHsc)
+target_link_libraries(dropdrawer_explorer PRIVATE ole32 shlwapi runtimeobject)
+install(TARGETS dropdrawer_explorer ${BINARY_NAME} RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
   COMPONENT Runtime)
 
 install(FILES "${FLUTTER_ICU_DATA_FILE}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
