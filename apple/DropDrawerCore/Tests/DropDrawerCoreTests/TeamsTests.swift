@@ -69,3 +69,21 @@ struct TeamsTests {
         #expect(store.currentTeam?.name == "Design")
     }
 }
+
+@Suite("Team branding")
+struct TeamBrandingTests {
+    @Test("Branding decodes and colors are checked like the server does")
+    func branding() throws {
+        let json = ##"{"team_id":"t1","display_name":"Studio","accent_color":"#ff3300","has_logo":true,"logo_url":"/api/branding/t1/logo?v=1","allowed":true}"##
+        let b = try JSONDecoder().decode(TeamBranding.self, from: Data(json.utf8))
+        #expect(b.displayName == "Studio")
+        #expect(b.logoUrl == "/api/branding/t1/logo?v=1")
+        #expect(b.allowed)
+        #expect(b.customDomain == nil)
+        #expect(TeamBranding.isColor("#FF3300"))
+        #expect(TeamBranding.isColor(""))
+        #expect(!TeamBranding.isColor("red"))
+        #expect(!TeamBranding.isColor("#ff330"))
+        #expect(!TeamBranding.isColor("#gg3300"))
+    }
+}

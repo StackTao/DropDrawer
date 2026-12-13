@@ -2855,4 +2855,65 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get billingView => '查看';
+
+  @override
+  String get brandTitle => '分享页品牌';
+
+  @override
+  String get brandPageSection => '分享页';
+
+  @override
+  String get brandName => '显示名称';
+
+  @override
+  String get brandAccent => '主色（#RRGGBB）';
+
+  @override
+  String get brandBackground => '背景色（#RRGGBB）';
+
+  @override
+  String get brandLogo => 'Logo';
+
+  @override
+  String get brandLogoChoose => '选择 Logo';
+
+  @override
+  String get brandLogoReplace => '更换 Logo';
+
+  @override
+  String get brandLogoHint => 'PNG、JPEG 或 WebP，不超过 256 KB';
+
+  @override
+  String get brandLogoRemove => '移除 Logo';
+
+  @override
+  String get brandLogoTooLarge => 'Logo 不能超过 256 KB';
+
+  @override
+  String get brandDomain => '自定义域名';
+
+  @override
+  String get brandDomainLabel => '域名';
+
+  @override
+  String get brandDomainHint =>
+      '把域名解析到本服务器并配置好 HTTPS 后，团队成员分享的链接也可以用这个域名打开。这个域名只显示本团队的分享。';
+
+  @override
+  String get brandSave => '保存';
+
+  @override
+  String get brandSaved => '分享页品牌已保存';
+
+  @override
+  String get brandColorInvalid => '颜色格式应为 #RRGGBB';
+
+  @override
+  String get brandNotInPlan => '团队所有者的套餐不含品牌页，升级后可以设置。';
+
+  @override
+  String get auditBrandingUpdate => '修改了分享页品牌';
+
+  @override
+  String get auditBrandingLogo => '修改了分享页 Logo';
 }

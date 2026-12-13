@@ -592,12 +592,17 @@ pub(super) async fn public_share_page(
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
         .collect();
+    let brand = crate::branding::for_share(&state, &safe_code);
+    let page_brand = crate::branding::page_brand(brand.as_ref());
+    let default_brand = t!("DropDrawer 外链分享", "DropDrawer share");
     let html = PUBLIC_SHARE_HTML
+        .replace("__BRAND_CSS__", &page_brand.css)
+        .replace("__BRAND_LOGO__", page_brand.logo_url.as_deref().unwrap_or("/admin/assets/logo.svg"))
         .replace("__TOOLBAR_CSS__", include_str!("preview/toolbar.css"))
         .replace("__DOC_VERSION__", DOCUMENT_VERSION.as_str())
         .replace("__LANG__", crate::i18n::current().html_tag())
-        .replace("__TITLE__", t!("DropDrawer 外链提取", "DropDrawer shared files"))
-        .replace("__BRAND__", t!("DropDrawer 外链分享", "DropDrawer share"))
+        .replace("__TITLE__", page_brand.name.as_deref().unwrap_or(t!("DropDrawer 外链提取", "DropDrawer shared files")))
+        .replace("__BRAND__", page_brand.name.as_deref().unwrap_or(default_brand))
         .replace("__LOADING__", t!("正在加载分享信息...", "Loading the share…"))
         .replace("__BROWSER_HINT__", t!("若长时间没有显示，请从右上角菜单选择用系统浏览器打开。", "If the page stays blank, open the link in your system browser from the menu."))
         .replace("__SHARE_CODE__", &safe_code);

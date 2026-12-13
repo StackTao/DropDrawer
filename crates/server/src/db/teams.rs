@@ -136,7 +136,7 @@ pub enum JoinOutcome {
     TooManyTeams,
 }
 
-fn audit(conn: &Connection, team_id: &str, actor: &str, action: &str, target: Option<&str>, detail: Option<&str>) -> rusqlite::Result<()> {
+pub(super) fn audit(conn: &Connection, team_id: &str, actor: &str, action: &str, target: Option<&str>, detail: Option<&str>) -> rusqlite::Result<()> {
     conn.execute(
         "INSERT INTO team_audit_log (team_id, at, actor_user_id, action, target, detail)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)",

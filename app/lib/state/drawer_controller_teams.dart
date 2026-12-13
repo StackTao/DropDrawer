@@ -103,6 +103,35 @@ extension DrawerTeams on DropDrawerController {
       });
 
   /// Runs a team request; failures become the status banner and return null.
+  Future<TeamBranding?> loadTeamBranding(String id) =>
+      _teamAction((api) => api.teamBranding(id));
+
+  Future<TeamBranding?> saveTeamBranding(
+    String id, {
+    required String displayName,
+    String? accentColor,
+    String? backgroundColor,
+    String? customDomain,
+  }) {
+    String? blank(String? v) =>
+        (v == null || v.trim().isEmpty) ? null : v.trim();
+    return _teamAction(
+      (api) => api.saveTeamBranding(
+        id,
+        displayName: displayName.trim(),
+        accentColor: blank(accentColor),
+        backgroundColor: blank(backgroundColor),
+        customDomain: blank(customDomain),
+      ),
+    );
+  }
+
+  Future<TeamBranding?> uploadTeamLogo(String id, List<int> bytes) =>
+      _teamAction((api) => api.uploadTeamLogo(id, bytes));
+
+  Future<TeamBranding?> deleteTeamLogo(String id) =>
+      _teamAction((api) => api.deleteTeamLogo(id));
+
   Future<T?> _teamAction<T>(Future<T> Function(ApiClient api) run) async {
     final api = _api;
     if (api == null) return null;

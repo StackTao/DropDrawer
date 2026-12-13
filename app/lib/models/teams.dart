@@ -109,7 +109,9 @@ class TeamInviteLink {
     }
     final server = uri.queryParameters['server'];
     final code = uri.queryParameters['code'];
-    if (server == null || code == null || !RegExp(_codePattern).hasMatch(code)) {
+    if (server == null ||
+        code == null ||
+        !RegExp(_codePattern).hasMatch(code)) {
       return null;
     }
     return TeamInviteLink(server: server, code: code);
@@ -125,3 +127,37 @@ class TeamInviteLink {
     return '${uri.scheme.toLowerCase()}://${uri.host.toLowerCase()}:${uri.port}';
   }
 }
+
+/// A team's share-page branding (`/api/teams/{id}/branding`, docs/TEAMS.md §12).
+class TeamBranding {
+  final String displayName;
+  final String? accentColor;
+  final String? backgroundColor;
+  final String? customDomain;
+  final String? logoUrl;
+
+  /// The owner's plan includes branded pages.
+  final bool allowed;
+
+  const TeamBranding({
+    this.displayName = '',
+    this.accentColor,
+    this.backgroundColor,
+    this.customDomain,
+    this.logoUrl,
+    this.allowed = false,
+  });
+
+  factory TeamBranding.fromJson(Map<String, dynamic> json) => TeamBranding(
+    displayName: json['display_name'] as String? ?? '',
+    accentColor: json['accent_color'] as String?,
+    backgroundColor: json['background_color'] as String?,
+    customDomain: json['custom_domain'] as String?,
+    logoUrl: json['logo_url'] as String?,
+    allowed: json['allowed'] == true,
+  );
+}
+
+/// `#rrggbb`, or null for an empty field; anything else is not a color.
+bool isBrandColor(String value) =>
+    value.trim().isEmpty || RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(value.trim());

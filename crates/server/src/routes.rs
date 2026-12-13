@@ -1,6 +1,7 @@
 pub(crate) mod browser_share;
 mod account;
 mod billing;
+mod branding;
 mod billing_webhooks;
 mod devices;
 mod downloads;
@@ -217,6 +218,9 @@ pub fn build_router_with_cors(state: Arc<AppState>, allowed_origins: Option<&[St
             axum::routing::patch(teams::set_member_role).delete(teams::remove_member),
         )
         .route("/api/teams/{id}/audit", get(teams::list_audit))
+        .route("/api/teams/{id}/branding", get(branding::get_branding).put(branding::put_branding))
+        .route("/api/teams/{id}/branding/logo", put(branding::put_logo).delete(branding::delete_logo))
+        .route("/api/branding/{team}/logo", get(branding::public_logo))
         // Real-time WebSocket
         .route("/ws", get(ws_upgrade))
         .layer(cors)
@@ -224,6 +228,8 @@ pub fn build_router_with_cors(state: Arc<AppState>, allowed_origins: Option<&[St
         // The admin console is same-origin only, so it is merged after the CORS layer.
         .merge(crate::admin::router())
         .with_state(state.clone())
+        // A team's custom domain serves only that team's share pages.
+        .layer(axum::middleware::from_fn_with_state(state.clone(), crate::branding::domain_guard))
         // On the preview origin only the preview page and Three.js are served.
         .layer(axum::middleware::from_fn_with_state(state, preview_origin::guard))
         // Outermost, so every handler and error path sees the request language.

@@ -1,6 +1,6 @@
 # 团队抽屉设计（路线图 #23）
 
-状态：第 1–5 阶段都已实现。服务端：`crate::access`、`routes/teams.rs`、团队条目、团队存储与限额（测试在 `crates/server/tests/teams.rs`、`team_storage.rs`）。Flutter：`ui/teams_view.dart`、`ui/space_bar.dart`、`state/drawer_controller_teams.dart`。iOS：`DropDrawerStore+Teams.swift`、`Views/TeamsView.swift`，`dropdrawer://team` 链接先确认再加入。外链品牌页（#25）和分档收费（#24）的「按团队计费」都建在它上面。
+状态：第 1–5 阶段都已实现。服务端：`crate::access`、`routes/teams.rs`、团队条目、团队存储与限额（测试在 `crates/server/tests/teams.rs`、`team_storage.rs`）。Flutter：`ui/teams_view.dart`、`ui/space_bar.dart`、`state/drawer_controller_teams.dart`。iOS：`DropDrawerStore+Teams.swift`、`Views/TeamsView.swift`，`dropdrawer://team` 链接先确认再加入。分档收费（#24）的「按团队计费」和外链品牌页（#25，见第 12 节）都建在它上面。
 
 ## 1. 目标
 
@@ -141,3 +141,15 @@ CREATE INDEX idx_drawer_items_team_created ON drawer_items(team_id, created_at D
 - member 不能邀请、不能改角色；admin 不能移除 owner；owner 不能退出（必须先转让）。
 - 删除团队清理云端对象。
 - 个人空间的所有现有测试不改即通过。
+
+## 12. 外链品牌页（#25）
+
+团队管理员可以给团队条目生成的外链分享页设置显示名称、主色、背景色、Logo 和自定义域名。只有团队所有者的套餐含 `brand_page`（计费关闭时所有团队都可以）才生效；套餐到期或降级后已保存的设置保留，分享页回到默认样式，Logo 地址返回 404。
+
+- **数据**：表 `team_branding`（`db/branding.rs`），随团队级联删除。修改记入团队审计（`branding.update`、`branding.logo`）。
+- **校验**（`crate::branding`）：颜色只接受 `#rrggbb`；名称最多 40 个字符，插入页面前 HTML 转义；Logo 只接受 PNG、JPEG、WebP（按文件头判断，不接受 SVG），不超过 256 KB，以 `nosniff` 和 `sandbox` CSP 返回；域名必须是带字母顶级域的主机名，不能是本服务器的公网地址、预览源或请求所用的地址，同一域名只能属于一个团队（`409`）。
+- **接口**：`GET /api/teams/{id}/branding`（成员）、`PUT`（管理员）、`PUT|DELETE /api/teams/{id}/branding/logo`（管理员，请求体是图片原始字节）、公开的 `GET /api/branding/{team}/logo`。
+- **分享页**：`public_share_page` 按分享找到团队，替换 `__BRAND__`、`__BRAND_LOGO__`、`__BRAND_CSS__`。个人分享不受影响。
+- **自定义域名**：`branding::domain_guard` 按 `Host` 分流。命中某个团队的域名时，只放行这个团队的 `/s/{code}`、`/api/s/{code}/…`，以及分享页要用的 `/api/preview/…`、`/api/branding/…`、`/api/share-peer…` 和默认 Logo，其余一律 404。域名到团队的映射缓存在内存，修改品牌或删除团队时清空。HTTPS 证书和 DNS 由部署方负责（反向代理按域名签发证书）。
+- **客户端**：Flutter `ui/team_branding_view.dart`、iOS `Views/TeamBrandingView.swift`，从团队详情页进入；iOS 从相册选图，转成 PNG 并缩小到 256 KB 以内再上传。
+- **测试**：`crates/server/tests/team_branding.rs`。

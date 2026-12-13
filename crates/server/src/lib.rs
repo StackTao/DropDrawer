@@ -4,6 +4,7 @@ pub mod access;
 pub mod admin;
 pub mod auth;
 pub mod billing;
+pub mod branding;
 pub mod db;
 pub mod google_login;
 pub mod mailer;

@@ -10,6 +10,7 @@ import '../state/drawer_controller.dart';
 import 'phone_page.dart';
 import 'teams_view.dart';
 import 'theme.dart';
+import 'team_branding_view.dart';
 
 /// One team: open its drawer, members and roles, invites, activity, and
 /// renaming, leaving or deleting it. What is offered follows the caller's role;
@@ -35,6 +36,7 @@ class TeamDetailView extends StatefulWidget {
 class _TeamDetailViewState extends State<TeamDetailView> {
   List<TeamMember> _members = const [];
   List<TeamAuditEntry> _activity = const [];
+  bool _branding = false;
 
   DropDrawerController get c => widget.controller;
   TeamInfo get team => widget.team;
@@ -69,6 +71,13 @@ class _TeamDetailViewState extends State<TeamDetailView> {
 
   @override
   Widget build(BuildContext context) {
+    if (_branding) {
+      return TeamBrandingView(
+        controller: c,
+        team: team,
+        onBack: () => setState(() => _branding = false),
+      );
+    }
     final viewing = c.teamId == team.id;
     return AdaptivePage(
       title: team.name,
@@ -135,6 +144,12 @@ class _TeamDetailViewState extends State<TeamDetailView> {
             children: [
               if (team.canManage)
                 TeamRow(title: l10n.renameTeam, action: true, onTap: _rename),
+              if (team.canManage)
+                TeamRow(
+                  title: l10n.brandTitle,
+                  action: true,
+                  onTap: () => setState(() => _branding = true),
+                ),
               if (!team.isOwner)
                 TeamRow(
                   title: l10n.leaveTeam,

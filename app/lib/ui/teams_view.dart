@@ -369,5 +369,7 @@ String teamAuditLabel(String action) => switch (action) {
   'share.create' => l10n.auditShareCreate,
   'storage.create' => l10n.auditStorageCreate,
   'storage.delete' => l10n.auditStorageDelete,
+  'branding.update' => l10n.auditBrandingUpdate,
+  'branding.logo' => l10n.auditBrandingLogo,
   _ => l10n.auditOther,
 };

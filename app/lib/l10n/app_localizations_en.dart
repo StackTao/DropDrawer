@@ -3205,4 +3205,66 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get billingView => 'View';
+
+  @override
+  String get brandTitle => 'Share page branding';
+
+  @override
+  String get brandPageSection => 'Share page';
+
+  @override
+  String get brandName => 'Display name';
+
+  @override
+  String get brandAccent => 'Accent color (#RRGGBB)';
+
+  @override
+  String get brandBackground => 'Background color (#RRGGBB)';
+
+  @override
+  String get brandLogo => 'Logo';
+
+  @override
+  String get brandLogoChoose => 'Choose logo';
+
+  @override
+  String get brandLogoReplace => 'Replace logo';
+
+  @override
+  String get brandLogoHint => 'PNG, JPEG or WebP, up to 256 KB';
+
+  @override
+  String get brandLogoRemove => 'Remove logo';
+
+  @override
+  String get brandLogoTooLarge => 'The logo can\'t be larger than 256 KB';
+
+  @override
+  String get brandDomain => 'Custom domain';
+
+  @override
+  String get brandDomainLabel => 'Domain';
+
+  @override
+  String get brandDomainHint =>
+      'Point the domain at this server and set up HTTPS, and the team\'s share links also open on it. The domain shows only this team\'s shares.';
+
+  @override
+  String get brandSave => 'Save';
+
+  @override
+  String get brandSaved => 'Share page branding saved';
+
+  @override
+  String get brandColorInvalid => 'Colors must look like #RRGGBB';
+
+  @override
+  String get brandNotInPlan =>
+      'The team owner\'s plan doesn\'t include branded pages. Upgrade to set them up.';
+
+  @override
+  String get auditBrandingUpdate => 'changed the share page branding';
+
+  @override
+  String get auditBrandingLogo => 'changed the share page logo';
 }

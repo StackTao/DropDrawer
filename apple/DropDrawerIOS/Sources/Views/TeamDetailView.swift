@@ -89,6 +89,9 @@ struct TeamDetailView: View {
                 if team.canManage {
                     Button(String(localized: "重命名团队")) { newName = team.name; renaming = true }
                 }
+                if team.canManage {
+                    NavigationLink(String(localized: "分享页品牌")) { TeamBrandingView(store: store, team: team) }
+                }
                 if team.isOwner {
                     Button(String(localized: "删除团队"), role: .destructive) { confirming = .delete }
                 } else {

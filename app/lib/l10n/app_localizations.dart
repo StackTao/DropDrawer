@@ -5055,6 +5055,126 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'查看'**
   String get billingView;
+
+  /// No description provided for @brandTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'分享页品牌'**
+  String get brandTitle;
+
+  /// No description provided for @brandPageSection.
+  ///
+  /// In zh, this message translates to:
+  /// **'分享页'**
+  String get brandPageSection;
+
+  /// No description provided for @brandName.
+  ///
+  /// In zh, this message translates to:
+  /// **'显示名称'**
+  String get brandName;
+
+  /// No description provided for @brandAccent.
+  ///
+  /// In zh, this message translates to:
+  /// **'主色（#RRGGBB）'**
+  String get brandAccent;
+
+  /// No description provided for @brandBackground.
+  ///
+  /// In zh, this message translates to:
+  /// **'背景色（#RRGGBB）'**
+  String get brandBackground;
+
+  /// No description provided for @brandLogo.
+  ///
+  /// In zh, this message translates to:
+  /// **'Logo'**
+  String get brandLogo;
+
+  /// No description provided for @brandLogoChoose.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择 Logo'**
+  String get brandLogoChoose;
+
+  /// No description provided for @brandLogoReplace.
+  ///
+  /// In zh, this message translates to:
+  /// **'更换 Logo'**
+  String get brandLogoReplace;
+
+  /// No description provided for @brandLogoHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'PNG、JPEG 或 WebP，不超过 256 KB'**
+  String get brandLogoHint;
+
+  /// No description provided for @brandLogoRemove.
+  ///
+  /// In zh, this message translates to:
+  /// **'移除 Logo'**
+  String get brandLogoRemove;
+
+  /// No description provided for @brandLogoTooLarge.
+  ///
+  /// In zh, this message translates to:
+  /// **'Logo 不能超过 256 KB'**
+  String get brandLogoTooLarge;
+
+  /// No description provided for @brandDomain.
+  ///
+  /// In zh, this message translates to:
+  /// **'自定义域名'**
+  String get brandDomain;
+
+  /// No description provided for @brandDomainLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'域名'**
+  String get brandDomainLabel;
+
+  /// No description provided for @brandDomainHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'把域名解析到本服务器并配置好 HTTPS 后，团队成员分享的链接也可以用这个域名打开。这个域名只显示本团队的分享。'**
+  String get brandDomainHint;
+
+  /// No description provided for @brandSave.
+  ///
+  /// In zh, this message translates to:
+  /// **'保存'**
+  String get brandSave;
+
+  /// No description provided for @brandSaved.
+  ///
+  /// In zh, this message translates to:
+  /// **'分享页品牌已保存'**
+  String get brandSaved;
+
+  /// No description provided for @brandColorInvalid.
+  ///
+  /// In zh, this message translates to:
+  /// **'颜色格式应为 #RRGGBB'**
+  String get brandColorInvalid;
+
+  /// No description provided for @brandNotInPlan.
+  ///
+  /// In zh, this message translates to:
+  /// **'团队所有者的套餐不含品牌页，升级后可以设置。'**
+  String get brandNotInPlan;
+
+  /// No description provided for @auditBrandingUpdate.
+  ///
+  /// In zh, this message translates to:
+  /// **'修改了分享页品牌'**
+  String get auditBrandingUpdate;
+
+  /// No description provided for @auditBrandingLogo.
+  ///
+  /// In zh, this message translates to:
+  /// **'修改了分享页 Logo'**
+  String get auditBrandingLogo;
 }
 
 class _AppLocalizationsDelegate

@@ -29,9 +29,11 @@ mod items;
 mod shares;
 mod teams;
 mod billing;
+mod branding;
 
 pub use backends::{owner_team, storage_namespace, team_owner};
 pub use billing::{BillingOrder, PaymentOutcome, SubscriptionRow};
+pub use branding::{BrandingSaved, BrandingUpdate, TeamBranding};
 pub use push::PushTokenRecord;
 pub use teams::{JoinOutcome, TeamAuditRow, TeamMemberRow, TeamRole, TeamRow, MAX_TEAMS_PER_USER, MAX_TEAM_MEMBERS};
 pub use reports::{BlockedContentRow, ReportFiled, ShareReportRow};
@@ -485,6 +487,7 @@ impl Database {
         pickup::migrate(&conn)?;
         teams::migrate(&conn)?;
         billing::migrate(&conn)?;
+        branding::migrate(&conn)?;
         // The backend kind gets its own column so statistics never need to read
         // the (encrypted) configuration. Backfill it while configs are still plaintext.
         let _ = conn.execute("ALTER TABLE storage_backends ADD COLUMN kind TEXT", []);

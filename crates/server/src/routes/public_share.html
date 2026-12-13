@@ -224,11 +224,12 @@
     .preview-bar { flex-wrap: wrap; }
     .preview-bar:has(#preview-warning:not([hidden])) #preview-pages { order: 1; flex-basis: 100%; justify-content: center; }
   }
+  __BRAND_CSS__
 </style>
 </head>
 <body>
 <div class="card">
-  <div class="brand"><img class="logo" src="/admin/assets/logo.svg" alt="" /><span>__BRAND__</span></div>
+  <div class="brand"><img class="logo" src="__BRAND_LOGO__" alt="" /><span>__BRAND__</span></div>
   <div id="app">__LOADING__<p class="preview-note">__BROWSER_HINT__</p></div>
   <button id="report-open" class="report-link" type="button"></button>
 </div>

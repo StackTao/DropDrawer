@@ -157,6 +157,8 @@ pub struct AppState {
     network_guard: PrivateNetworkGuard,
     /// Serializes read-modify-write updates of the runtime settings.
     pub(crate) settings_update: Mutex<()>,
+    /// Custom share domains → team, loaded on first use (`crate::branding`).
+    pub(crate) brand_domains: std::sync::RwLock<Option<std::collections::HashMap<String, String>>>,
     pub started_at: Instant,
     /// Email verification send attempts per email.
     pub email_send_limiter: AttemptLimiter,
@@ -396,6 +398,7 @@ impl AppState {
             admin_passkeys: Default::default(),
             admin_google_starts: AttemptLimiter::new(15, Duration::from_secs(60)),
             settings_update: Mutex::new(()),
+            brand_domains: Default::default(),
             started_at: Instant::now(),
             email_send_limiter: AttemptLimiter::new(10, Duration::from_secs(15 * 60)),
             email_sends_by_ip: AttemptLimiter::new(20, Duration::from_secs(15 * 60)),

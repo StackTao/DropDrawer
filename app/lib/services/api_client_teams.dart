@@ -67,6 +67,42 @@ extension TeamApi on ApiClient {
       ((await _teamCall('GET', '${_team(id)}/audit')) as List<dynamic>)
           .map((e) => TeamAuditEntry.fromJson(e as Map<String, dynamic>))
           .toList();
+
+  Future<TeamBranding> teamBranding(String id) async => TeamBranding.fromJson(
+    await _teamCall('GET', '${_team(id)}/branding') as Map<String, dynamic>,
+  );
+
+  Future<TeamBranding> saveTeamBranding(
+    String id, {
+    required String displayName,
+    String? accentColor,
+    String? backgroundColor,
+    String? customDomain,
+  }) async => TeamBranding.fromJson(
+    await _teamCall('PUT', '${_team(id)}/branding', {
+          'display_name': displayName,
+          'accent_color': accentColor,
+          'background_color': backgroundColor,
+          'custom_domain': customDomain,
+        })
+        as Map<String, dynamic>,
+  );
+
+  /// PNG, JPEG or WebP, at most 256 KB; the server checks both.
+  Future<TeamBranding> uploadTeamLogo(String id, List<int> bytes) async {
+    final request =
+        http.Request('PUT', Uri.parse('$_cleanBase${_team(id)}/branding/logo'))
+          ..headers.addAll(_headers(json: false))
+          ..bodyBytes = bytes;
+    final resp = await http.Response.fromStream(await request.send());
+    _check(resp);
+    return TeamBranding.fromJson(jsonDecode(resp.body) as Map<String, dynamic>);
+  }
+
+  Future<TeamBranding> deleteTeamLogo(String id) async => TeamBranding.fromJson(
+    await _teamCall('DELETE', '${_team(id)}/branding/logo')
+        as Map<String, dynamic>,
+  );
 }
 
 /// `?space=team:<id>`, or nothing for the personal drawer.

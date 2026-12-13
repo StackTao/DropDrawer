@@ -172,6 +172,8 @@ pub(super) async fn delete_team(
     require_team_role(&state.db, &team_id, &auth.user_id, TeamRole::Owner)?;
     let members = state.db.team_member_ids(&team_id).map_err(internal_err)?;
     state.delete_team(&team_id).await.map_err(internal_err)?;
+    // Its custom domain, if any, stops answering.
+    crate::branding::forget_domains(&state);
     for member in members {
         teams_changed(&state, &member);
     }

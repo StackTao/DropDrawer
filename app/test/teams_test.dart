@@ -207,4 +207,33 @@ void main() {
       'https://drop.example.com/api/storage/b%2F1?space=team%3At1',
     ]);
   });
+
+  test('branding parses, colors are checked, and logos upload as raw bytes', () async {
+    final b = TeamBranding.fromJson({
+      'display_name': 'Studio',
+      'accent_color': '#ff3300',
+      'logo_url': '/api/branding/t1/logo?v=1',
+      'allowed': true,
+    });
+    expect(b.displayName, 'Studio');
+    expect(b.allowed, isTrue);
+    expect(b.customDomain, isNull);
+    expect(isBrandColor('#FF3300'), isTrue);
+    expect(isBrandColor(''), isTrue);
+    expect(isBrandColor('red'), isFalse);
+    expect(isBrandColor('#ff33001'), isFalse);
+
+    late http.Request seen;
+    final client = MockClient((req) async {
+      seen = req;
+      return http.Response(jsonEncode({'allowed': true, 'logo_url': '/x'}), 200);
+    });
+    final api = ApiClient(baseUrl: 'https://drop.example.com', token: 't');
+    final saved = await http.runWithClient(() => api.uploadTeamLogo('t/1', [0x89, 0x50]), () => client);
+    expect(saved.logoUrl, '/x');
+    expect(seen.method, 'PUT');
+    expect(seen.url.toString(), 'https://drop.example.com/api/teams/t%2F1/branding/logo');
+    expect(seen.bodyBytes, [0x89, 0x50]);
+    expect(seen.headers['Content-Type'], isNull);
+  });
 }

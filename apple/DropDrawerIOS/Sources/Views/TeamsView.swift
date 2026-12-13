@@ -95,6 +95,8 @@ func teamAuditLabel(_ action: String) -> String {
     case "share.create": String(localized: "创建了外链")
     case "storage.create": String(localized: "添加了团队存储")
     case "storage.delete": String(localized: "移除了团队存储")
+    case "branding.update": String(localized: "修改了分享页品牌")
+    case "branding.logo": String(localized: "修改了分享页 Logo")
     default: String(localized: "进行了操作")
     }
 }
