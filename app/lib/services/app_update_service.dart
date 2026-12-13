@@ -164,6 +164,7 @@ class ReleaseAsset {
   final int size;
   final String sha256Digest;
   final Uri? mirrorUrl;
+  final bool hasNextSignature;
 
   const ReleaseAsset(
     this.name,
@@ -171,6 +172,7 @@ class ReleaseAsset {
     this.size,
     this.sha256Digest, {
     this.mirrorUrl,
+    this.hasNextSignature = false,
   });
 }
 
@@ -301,7 +303,7 @@ class AppUpdateService {
   /// The share of installs (0–100) a release is offered to: the mirror's
   /// `rollout` field, or a `DropDrawer-Rollout: 25%` line in the release notes.
   static int rolloutPercent(Map<String, dynamic> row) {
-    final field = row['rollout'];
+    final field = row['rollout_percent'] ?? row['rollout'];
     if (field is int) return field.clamp(0, 100);
     final body = row['body'];
     final match = body is String ? _rolloutMarker.firstMatch(body) : null;
@@ -323,6 +325,7 @@ class AppUpdateService {
     final releases = <({String tag, Version version, List<dynamic> assets})>[];
     for (final row in rows) {
       if (row is! Map<String, dynamic> || row['draft'] == true) continue;
+      if (row['channel'] != null && row['channel'] != 'direct') continue;
       final tag = row['tag_name'];
       final assets = row['assets'];
       if (tag is! String || assets is! List<dynamic> || !_safeTag.hasMatch(tag)) {
@@ -377,6 +380,7 @@ class AppUpdateService {
         Uri.https('github.com', '$_repo/download/$tag/$name'),
         size,
         digest.group(1)!,
+        hasNextSignature: assets.any((a) => a is Map && a['name'] == '$name.next.sig' && a['size'] == 64),
         mirrorUrl: Uri.https(_mirrorHost, '$_mirrorPath$tag/$name'),
       );
     }
@@ -386,8 +390,8 @@ class AppUpdateService {
   static bool _requiresSignature(String name) =>
       name.startsWith('DropDrawer-Windows-') || name.startsWith('DropDrawer-Linux-');
 
-  Future<List<int>> _readSignature(Uri url) async {
-    final response = await _openAsset(url.replace(path: '${url.path}.sig'));
+  Future<List<int>> _readSignature(Uri url, String suffix) async {
+    final response = await _openAsset(url.replace(path: '${url.path}$suffix'));
     final timeout = url.host == _mirrorHost ? _mirrorTimeout : _timeout;
     final bytes = <int>[];
     await for (final chunk in response.stream.timeout(timeout)) {
@@ -400,18 +404,18 @@ class AppUpdateService {
     return bytes;
   }
 
-  Future<List<int>> _downloadSignature(ReleaseAsset asset) async {
+  Future<List<int>> _downloadSignature(ReleaseAsset asset, String suffix) async {
     final mirror = asset.mirrorUrl;
     if (mirror != null) {
       try {
-        return await _readSignature(mirror);
+        return await _readSignature(mirror, suffix);
       } on UpdateException {
         rethrow;
       } on Exception {
         // The mirror may still be syncing. Verify the GitHub copy with the same key.
       }
     }
-    return _readSignature(asset.url);
+    return _readSignature(asset.url, suffix);
   }
 
   /// The pinned Ed25519 keys, comma-separated so a release can trust the next
@@ -438,14 +442,22 @@ class AppUpdateService {
   Future<void> _verifySignature(ReleaseAsset asset) async {
     if (!_requiresSignature(asset.name)) return;
     final keys = _pinnedKeys(releasePublicKey);
-    final signature = await _downloadSignature(asset);
     final tag = asset.url.pathSegments.reversed.elementAt(1);
     final message = utf8.encode('$tag\n${asset.name}\n${asset.sha256Digest}\n');
-    for (final key in keys) {
-      final valid = await signing.Ed25519().verify(message, signature: signing.Signature(
-        signature, publicKey: signing.SimplePublicKey(key, type: signing.KeyPairType.ed25519),
-      ));
-      if (valid) return;
+    for (final suffix in ['.sig', if (asset.hasNextSignature) '.next.sig']) {
+      final List<int> signature;
+      try {
+        signature = await _downloadSignature(asset, suffix);
+      } on Exception {
+        if (suffix == '.sig' && asset.hasNextSignature) continue;
+        rethrow;
+      }
+      for (final key in keys) {
+        final valid = await signing.Ed25519().verify(message, signature: signing.Signature(
+          signature, publicKey: signing.SimplePublicKey(key, type: signing.KeyPairType.ed25519),
+        ));
+        if (valid) return;
+      }
     }
     throw const UpdateException(UpdateFailure.corrupted);
   }

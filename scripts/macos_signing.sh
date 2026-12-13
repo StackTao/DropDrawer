@@ -18,6 +18,7 @@ pick_signing_identity() {
 # output on stdin.
 identity_is_developer_id() {
   local id="$1"
+  [[ -n "$id" ]] || return 1
   awk -v id="$id" '
     ($2 == id || index($0, "\"" id) > 0) && /"Developer ID Application/ { found = 1 }
     END { exit !found }

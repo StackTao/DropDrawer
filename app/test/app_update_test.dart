@@ -287,16 +287,19 @@ void main() {
       final temp = await Directory.systemTemp.createTemp();
       addTearDown(() => temp.delete(recursive: true));
 
-      Future<File> downloadWith(String pinned, signing.SimpleKeyPair signer) async {
+      Future<File> downloadWith(String pinned, signing.SimpleKeyPair signer, {bool dual = false}) async {
+        final next = await signing.Ed25519().sign(message, keyPair: newPair);
         final signature = await signing.Ed25519().sign(message, keyPair: signer);
         final service = AppUpdateService(
           releasePublicKey: pinned, tempDir: () async => temp,
           client: MockClient((req) async {
             if (req.url.path.endsWith('releases.json')) {
               return http.Response(jsonEncode([
-                _release(tag, [_asset(name, body), {'name': '$name.sig', 'size': 64}]),
+                _release(tag, [_asset(name, body), {'name': '$name.sig', 'size': 64},
+                  if (dual) {'name': '$name.next.sig', 'size': 64}]),
               ]), 200);
             }
+            if (req.url.path.endsWith('.next.sig')) return http.Response.bytes(next.bytes, 200);
             if (req.url.path.endsWith('.sig')) return http.Response.bytes(signature.bytes, 200);
             return http.Response(body, 200);
           }),
@@ -311,6 +314,7 @@ void main() {
       ));
       expect(await (await downloadWith('$oldKey,$newKey', oldPair)).readAsString(), body);
       expect(await (await downloadWith('$oldKey, $newKey\n', newPair)).readAsString(), body);
+      expect(await (await downloadWith(newKey, oldPair, dual: true)).readAsString(), body);
       await expectLater(downloadWith('$oldKey,$newKey', strangerPair), corrupted);
       // A malformed entry is a build mistake: refuse rather than skip it.
       await expectLater(downloadWith('$oldKey,bm90LWEta2V5', oldPair), corrupted);
@@ -736,8 +740,10 @@ void main() {
       expect(await offered(outside), '1.5.0', reason: 'falls back to the last full release');
       expect(await offered(null), '2.0.0', reason: 'a manual check is not held back');
 
-      rows[0] = {..._release('v2.0.0', [_asset(apk, 'new')]), 'rollout': 0};
+      rows[0] = {..._release('v2.0.0', [_asset(apk, 'new')]), 'rollout_percent': 0, 'rollout': 100};
       expect(await offered(inside), '1.5.0', reason: 'the mirror field wins and 0 pauses the release');
+      rows[0] = {..._release('v2.0.0', [_asset(apk, 'new')]), 'channel': 'play'};
+      expect(await offered(null), '1.5.0', reason: 'manual checks still respect release channels');
       expect(AppUpdateService.rolloutBucket('a', 'v2.0.0'), AppUpdateService.rolloutBucket('a', 'v2.0.0'));
       expect(AppUpdateService.rolloutBucket('a', 'v2.0.0'), inInclusiveRange(0, 99));
     });

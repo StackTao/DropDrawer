@@ -53,21 +53,21 @@ def pinned_keys(public: Path) -> list[bytes]:
     return keys
 
 
-def verify_any(keys: list[Path], message: Path, signature: Path) -> None:
+def verify_any(keys: list[Path], message: Path, signature: Path) -> int:
     """Checks the signature against each pinned key; raises if none matches."""
     failure = None
-    for key in keys:
+    for index, key in enumerate(keys):
         try:
             subprocess.run([OPENSSL, "pkeyutl", "-verify", "-rawin", "-pubin", "-keyform", "DER",
                             "-inkey", key, "-in", message, "-sigfile", signature],
                            check=True, capture_output=True)
-            return
+            return index
         except subprocess.CalledProcessError as err:
             failure = err
     raise failure
 
 
-def finalize(tag, folder, public, private=None):
+def finalize(tag, folder, public, private=None, next_private=None):
     if not TAG.fullmatch(tag):
         raise ValueError("Invalid release tag")
     files = {p.name: p for p in folder.iterdir() if not p.name.startswith(".")}
@@ -84,23 +84,47 @@ def finalize(tag, folder, public, private=None):
             key = root / f"public-{index}.der"
             key.write_bytes(ED25519 + raw)
             keys.append(key)
-        if private is not None:
-            actual = subprocess.check_output([OPENSSL, "pkey", "-in", private, "-pubout", "-outform", "DER"])
-            if actual[:len(ED25519)] != ED25519 or actual[len(ED25519):] not in raws:
+        signers = {".sig": private}
+        if next_private is not None:
+            if private is None:
+                raise ValueError("--next-private requires signing mode")
+            signers[".next.sig"] = next_private
+        elif any(n.endswith(".next.sig") for n in files):
+            if private is not None:
+                raise ValueError("Existing second signatures require --next-private")
+            signers[".next.sig"] = None
+        for signer in signers.values():
+            if signer is None:
+                continue
+            actual = subprocess.check_output([OPENSSL, "pkey", "-in", signer, "-pubout", "-outform", "DER"])
+            if not actual.startswith(ED25519) or actual[len(ED25519):] not in raws:
                 raise ValueError("Signing key does not match the pinned public key")
         signatures = {}
+        key_ids = {}
         for name in PACKAGES:
             msg = root / "message"
             msg.write_bytes(f"{tag}\n{name}\n{digest(files[name])}\n".encode())
-            sig = folder / (name + ".sig")
-            if private is not None:
-                sig = root / sig.name
-                subprocess.run([OPENSSL, "pkeyutl", "-sign", "-rawin", "-inkey", private,
-                                "-in", msg, "-out", sig], check=True)
-            if sig.stat().st_size != 64:
-                raise ValueError(f"Invalid signature length: {name}")
-            verify_any(keys, msg, sig)
-            signatures[sig.name] = sig.read_bytes()
+            for suffix, signer in signers.items():
+                sig = folder / (name + suffix)
+                if signer is not None:
+                    sig = root / sig.name
+                    subprocess.run([OPENSSL, "pkeyutl", "-sign", "-rawin", "-inkey", signer,
+                                    "-in", msg, "-out", sig], check=True)
+                if sig.stat().st_size != 64:
+                    raise ValueError(f"Invalid signature length: {sig.name}")
+                index = verify_any(keys, msg, sig)
+                key_id = hashlib.sha256(raws[index]).hexdigest()
+                if key_ids.setdefault(suffix, key_id) != key_id:
+                    raise ValueError("Inconsistent signing key")
+                signatures[sig.name] = sig.read_bytes()
+        if len(set(key_ids.values())) != len(signers):
+            raise ValueError("Dual signatures require distinct keys")
+        manifest = "UPDATE-KEYS.json"
+        data = (json.dumps(key_ids, sort_keys=True) + "\n").encode()
+        if private is not None:
+            signatures[manifest] = data
+        elif (manifest in files or len(signers) > 1) and (folder / manifest).read_bytes() != data:
+            raise ValueError("Incorrect signing key IDs")
         if private is not None:
             for name, data in signatures.items():
                 files[name] = folder / name
@@ -140,9 +164,10 @@ if __name__ == "__main__":
     parser.add_argument("folder", type=Path)
     parser.add_argument("--verify", action="store_true", help="Check existing signatures without the private key")
     parser.add_argument("--upload-draft", action="store_true", help="Upload missing files and verify draft digests")
+    parser.add_argument("--next-private", type=Path, help="Also sign with this second pinned key")
     args = parser.parse_args()
     subprocess.run([HERE / "check_release_tag.sh", args.tag], check=True)
-    files = finalize(args.tag, args.folder, PUBLIC, None if args.verify else PRIVATE)
+    files = finalize(args.tag, args.folder, PUBLIC, None if args.verify else PRIVATE, args.next_private)
     if args.upload_draft:
         upload_draft(args.tag, files)
     print(f"Verified {len(files)} files for {args.tag}")

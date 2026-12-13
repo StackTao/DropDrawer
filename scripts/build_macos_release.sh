@@ -34,6 +34,11 @@ fi
 RELEASE_TAG="${DROPDRAWER_RELEASE_TAG:-}"
 if [[ -n "$RELEASE_TAG" ]]; then
   "$ROOT_DIR/scripts/check_release_tag.sh" "$RELEASE_TAG"
+  NOTARIZE=true
+  if [[ -z "${APPLE_NOTARY_PROFILE:-}" && ( -z "${APPLE_ID:-}" || -z "${APPLE_TEAM_ID:-}" || -z "${APPLE_APP_PASSWORD:-}" ) ]]; then
+    echo "error: tagged releases require notarization credentials" >&2
+    exit 1
+  fi
 else
   echo "Development build: DROPDRAWER_RELEASE_TAG is not set, so in-app updates are off in this build."
 fi

@@ -19,7 +19,7 @@ Only **release builds** take part. A release build embeds its tag with `--dart-d
 
    | Platform | Build | Release asset |
    | --- | --- | --- |
-   | macOS | `DROPDRAWER_RELEASE_TAG=v0.2.0 ./scripts/build_macos_release.sh`. A release build must be signed with a certificate (set `DROPDRAWER_SIGN_IDENTITY` if needed); always use the same one, or installed apps cannot update themselves. | `DropDrawer-macOS-arm64.dmg` and `DropDrawer-macOS-x64.dmg` |
+   | macOS | `DROPDRAWER_RELEASE_TAG=v0.2.0 ./scripts/build_macos_release.sh`. Tagged releases require a Developer ID Application identity and notarization credentials (APPLE_NOTARY_PROFILE or APPLE_ID, APPLE_TEAM_ID and APPLE_APP_PASSWORD). Keep the same signing team. | `DropDrawer-macOS-arm64.dmg` and `DropDrawer-macOS-x64.dmg` |
    | Windows | Run the **Windows installer** workflow with `release_tag`. | `DropDrawer-Windows-x64-Setup.exe` |
    | Android | Run the **Android APK** workflow with `release_tag`. It signs with the distribution key from the repository secrets below. | `DropDrawer-Android-arm64.apk` and `DropDrawer-Android-universal.apk` |
    | Linux | Run the **Linux desktop** workflow with `release_tag`. An AppImage replaces itself; a folder install made by `install.sh` (in the home folder) swaps in the tarball's folder. Other installs are not updated in the app. | `DropDrawer-Linux-x64.AppImage` and `DropDrawer-Linux-x64.tar.gz` |
@@ -45,6 +45,8 @@ Before release, test clean launch, sign-in, drag and drop, clipboard, shortcuts,
 Windows and Linux releases through v0.1.26 need one manual upgrade to a build containing the public key. Subsequent signed updates can install in the app. Missing signatures keep the manual download option. Invalid signatures stop installation. The client tries the official mirror first for both signatures and packages.
 
 Both official builds read the same base64 Ed25519 public key from `scripts/update_public_key.txt` at build time. Keep the matching PEM private key at `~/.config/dropdrawer-release/update-ed25519.pem` on the signing machine with mode 0600. Keep an encrypted offline backup. Never upload the private key to GitHub, CI or the mirror. Replacing the public key without a migration requires another manual upgrade. To rotate keys, add the new public key as a second line and ship at least one release still signed with the old key; once users have that release, sign with the new key and later drop the old line. Builds pass every listed key to the app, which accepts a signature from any of them, and `sign_updates.py` accepts a private key that matches any listed key. Independent distributors must use their own key pair.
+
+For an overlapping release, leave the old private key in place and add --next-private /path/to/new.pem to the signing command. Each existing .sig remains readable by old clients. New clients also check .next.sig if the primary signature fails. UPDATE-KEYS.json records the SHA-256 of each raw public key by signature suffix. Verification checks both signatures and their key IDs against the pinned keys. The mirror emits channel=direct and rollout_percent, retaining rollout for older clients.
 
 Run these commands from the tagged checkout with OpenSSL 3 and GitHub CLI. Set `OPENSSL` to the executable path if needed. Use an empty draft or a draft containing only matching files.
 

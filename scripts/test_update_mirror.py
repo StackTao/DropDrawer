@@ -14,7 +14,7 @@ class MirrorTest(unittest.TestCase):
         rows = [dict(name=name, size=1, digest="sha256:" + "a" * 64) for name in names]
         release = dict(tag_name="v1.0.0", assets=rows)
         feed = json.loads(mirror.release_feed(mirror.select_assets([release])))
-        self.assertEqual(feed, [release])
+        self.assertEqual(feed, [dict(release, channel="direct", rollout_percent=100)])
 
     def test_rollout_line_in_release_notes_reaches_the_feed(self):
         row = dict(name="DropDrawer-macOS-arm64.dmg", size=1, digest="sha256:" + "a" * 64)
@@ -34,7 +34,7 @@ class MirrorTest(unittest.TestCase):
             index = current / "releases.json"
             with patch.object(mirror, "download", lambda asset, path: path.write_bytes(b"exe")):
                 mirror.synchronize(root, assets)
-            self.assertEqual(json.loads(index.read_bytes()), [release])
+            self.assertEqual(json.loads(index.read_bytes()), [dict(release, channel="direct", rollout_percent=100)])
             self.assertEqual((current / "v0.1.23" / name).read_bytes(), b"exe")
             previous = current.resolve()
             mirror.synchronize(root, assets)
@@ -46,7 +46,7 @@ class MirrorTest(unittest.TestCase):
                 mirror.synchronize(root, assets)
                 with self.assertRaises(OSError):
                     mirror.synchronize(root, newer)
-            self.assertEqual(json.loads(index.read_bytes()), [release])
+            self.assertEqual(json.loads(index.read_bytes()), [dict(release, channel="direct", rollout_percent=100)])
             self.assertEqual((current / "v0.1.23" / name).read_bytes(), b"exe")
 
 

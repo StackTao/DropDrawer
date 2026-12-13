@@ -28,6 +28,10 @@ ASSET_NAMES = frozenset({
     "DropDrawer-iOS-native-arm64-unsigned.ipa",
     "SHA256SUMS.txt",
     "DropDrawer-CLI.zip",
+    "UPDATE-KEYS.json",
+    "DropDrawer-Windows-x64-Setup.exe.next.sig",
+    "DropDrawer-Linux-x64.AppImage.next.sig",
+    "DropDrawer-Linux-x64.tar.gz.next.sig",
     "DropDrawer-Windows-x64-Setup.exe.sig",
     "DropDrawer-Linux-x64.AppImage.sig",
     "DropDrawer-Linux-x64.tar.gz.sig",
@@ -152,6 +156,7 @@ def release_feed(assets):
     feed = []
     for tag, rows in grouped.items():
         entry = {"tag_name": tag, "assets": rows}
+        entry.update(channel="direct", rollout_percent=rollouts[tag])
         if rollouts[tag] < 100:
             entry["rollout"] = rollouts[tag]
         feed.append(entry)

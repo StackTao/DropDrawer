@@ -63,6 +63,23 @@ class UpdateSigningTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Invalid pinned key"):
             sign.finalize(*self.args)
 
+    def test_dual_signatures_preserve_old_clients_and_require_two_keys(self):
+        old = sign.finalize(*self.args, self.private)[sign.PACKAGES[0] + ".sig"].read_bytes()
+        other = self.private.with_name("next.pem")
+        subprocess.run([sign.OPENSSL, "genpkey", "-algorithm", "Ed25519", "-out", other], check=True)
+        der = subprocess.check_output([sign.OPENSSL, "pkey", "-in", other, "-pubout", "-outform", "DER"])
+        self.public.write_bytes(self.public.read_bytes() + b"\n" + base64.b64encode(der[-32:]))
+        with self.assertRaisesRegex(ValueError, "distinct keys"):
+            sign.finalize(*self.args, self.private, self.private)
+        files = sign.finalize(*self.args, self.private, other)
+        sign.finalize(*self.args)
+        ids = json.loads(files["UPDATE-KEYS.json"].read_bytes())
+        self.assertNotEqual(ids[".next.sig"], ids[".sig"])
+        self.assertEqual(files[sign.PACKAGES[0] + ".sig"].read_bytes(), old)
+        files[sign.PACKAGES[1] + ".next.sig"].write_bytes(bytes(64))
+        with self.assertRaises(subprocess.CalledProcessError):
+            sign.finalize(*self.args)
+
     def test_upload_only_to_matching_draft(self):
         files = sign.finalize(*self.args, self.private)
         release = dict(tagName="v1.2.3", isDraft=False, assets=[])

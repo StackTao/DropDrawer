@@ -31,6 +31,8 @@ check "falls back to Apple Development" "AAAA1111" \
 check "no identity gives empty output" "" \
   "$(printf '%s\n' "$none" | pick_signing_identity)"
 
+check "empty identity is not Developer ID" "no" \
+  "$(printf '%s\n' "$both" | identity_is_developer_id '' && echo yes || echo no)"
 check "Developer ID identity is recognised" "yes" \
   "$(printf '%s\n' "$both" | identity_is_developer_id BBBB2222 && echo yes || echo no)"
 check "Developer ID identity is recognised by name" "yes" \
