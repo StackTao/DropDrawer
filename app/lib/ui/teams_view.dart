@@ -150,7 +150,7 @@ Future<String?> promptTeamText(
   required String action,
   String initial = '',
 }) async {
-  final field = TextEditingController(text: initial);
+  var text = initial;
   await c.windowService.setModalOpen(true);
   try {
     if (!context.mounted) return null;
@@ -158,12 +158,13 @@ Future<String?> promptTeamText(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(title),
-        content: TextField(
-          controller: field,
+        content: TextFormField(
+          initialValue: initial,
+          onChanged: (value) => text = value,
           autofocus: true,
           maxLength: 300,
           decoration: InputDecoration(hintText: hint, counterText: ''),
-          onSubmitted: (v) => Navigator.of(ctx).pop(v),
+          onFieldSubmitted: (v) => Navigator.of(ctx).pop(v),
         ),
         actions: [
           TextButton(
@@ -171,7 +172,7 @@ Future<String?> promptTeamText(
             child: Text(l10n.cancel),
           ),
           TextButton(
-            onPressed: () => Navigator.of(ctx).pop(field.text),
+            onPressed: () => Navigator.of(ctx).pop(text),
             child: Text(action),
           ),
         ],
@@ -180,7 +181,6 @@ Future<String?> promptTeamText(
     final trimmed = value?.trim();
     return trimmed == null || trimmed.isEmpty ? null : trimmed;
   } finally {
-    field.dispose();
     await c.windowService.setModalOpen(false);
   }
 }

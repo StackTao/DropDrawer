@@ -306,12 +306,20 @@ extension DrawerSettings on DropDrawerController {
         }
         statusBanner = l10n.savingBeforeSharing(item.name);
         _changed();
-        await cacheItemToCloud(item.id, localPath);
+        if (!canUploadToCloud) throw StateError(l10n.cloudUploadsAreTurnedOffOn2);
+        final previous = activeTransfers[item.id];
+        await cacheItemToCloud(item.id, localPath, sourceItem: item);
         checkSession();
         final latestTransfer = activeTransfers[item.id];
-        if (latestTransfer?.error != null) {
+        if (latestTransfer == null ||
+            identical(previous, latestTransfer) ||
+            latestTransfer.channel != 'upload' ||
+            !latestTransfer.finished) {
+          throw StateError(l10n.uploadCanceled);
+        }
+        if (latestTransfer.error != null) {
           throw StateError(
-            l10n.autoUploadFailed(item.name, latestTransfer!.error!),
+            l10n.autoUploadFailed(item.name, latestTransfer.error!),
           );
         }
       }

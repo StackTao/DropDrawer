@@ -183,7 +183,7 @@ class _DrawerItemTileState extends State<_DrawerItemTile> {
                 ),
                 const SizedBox(width: 4),
                 if (!widget.selectionMode) ...[
-                  if (item.kind == 'text') ...[
+                  if (item.kind == 'text' && !item.isLocked) ...[
                     if (c.canCreateShares)
                     MacIconButton(
                       icon: CupertinoIcons.link,
@@ -204,7 +204,7 @@ class _DrawerItemTileState extends State<_DrawerItemTile> {
                         c.setBanner(l10n.copiedToClipboard);
                       },
                     ),
-                  ] else ...[
+                  ] else if (!item.isLocked) ...[
                     if (c.canCreateShares)
                     MacIconButton(
                       icon: CupertinoIcons.link,
@@ -675,6 +675,7 @@ class _PhoneItemRow extends StatelessWidget {
   });
 
   Widget? _trailingAction() {
+    if (item.isLocked) return null;
     final c = controller;
     final path = localPath;
     final (IconData icon, IconData materialIcon, String tooltip, VoidCallback onPressed) =

@@ -437,25 +437,27 @@ extension _PhoneLayout on _DrawerScreenState {
           child: Text(label),
         );
     return [
-      if (item.kind == 'text')
-        action(l10n.copyText, CupertinoIcons.doc_on_doc, () {
-          Clipboard.setData(ClipboardData(text: item.textContent ?? item.name));
-          c.setBanner(l10n.copiedToClipboard);
-        })
-      else if (localPath != null)
-        action(l10n.share, CupertinoIcons.share, () async {
-          final ok = await c.windowService.shareFilesNative([localPath]);
-          if (!ok) c.setBanner(l10n.couldnTOpenTheShareSheet);
-        })
-      else
-        action(l10n.downloads, CupertinoIcons.arrow_down_circle, () => c.downloadItem(item)),
-      if (c.canCreateShares)
-        action(l10n.createShareLink2, CupertinoIcons.link,
-            () => _switchPage(_DrawerPage.share, shareItems: [item])),
-      if (item.kind == 'file' && isMine && !item.cloudReady && localPath != null &&
-          c.canUploadToCloud)
-        action(l10n.saveToCloudAction, CupertinoIcons.cloud_upload,
-            () => c.cacheItemToCloud(item.id, localPath)),
+      if (!item.isLocked) ...[
+        if (item.kind == 'text')
+          action(l10n.copyText, CupertinoIcons.doc_on_doc, () {
+            Clipboard.setData(ClipboardData(text: item.textContent ?? item.name));
+            c.setBanner(l10n.copiedToClipboard);
+          })
+        else if (localPath != null)
+          action(l10n.share, CupertinoIcons.share, () async {
+            final ok = await c.windowService.shareFilesNative([localPath]);
+            if (!ok) c.setBanner(l10n.couldnTOpenTheShareSheet);
+          })
+        else
+          action(l10n.downloads, CupertinoIcons.arrow_down_circle, () => c.downloadItem(item)),
+        if (c.canCreateShares)
+          action(l10n.createShareLink2, CupertinoIcons.link,
+              () => _switchPage(_DrawerPage.share, shareItems: [item])),
+        if (item.kind == 'file' && isMine && !item.cloudReady && localPath != null &&
+            c.canUploadToCloud)
+          action(l10n.saveToCloudAction, CupertinoIcons.cloud_upload,
+              () => c.cacheItemToCloud(item.id, localPath)),
+      ],
       action(l10n.select, CupertinoIcons.checkmark_circle,
           () => _enterSelectionMode(item.id)),
       action(

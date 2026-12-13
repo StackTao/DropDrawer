@@ -1661,6 +1661,7 @@ class _DrawerScreenState extends State<DrawerScreen>
     final selectedItems =
         c.items.where((it) => _selectedIds.contains(it.id)).toList();
     final hasSelection = selectedItems.isNotEmpty;
+    final unlocked = hasSelection && !selectedItems.any((it) => it.isLocked);
     final localSelectedPaths = selectedItems
         .map((it) => c.localFilePaths[it.id])
         .whereType<String>()
@@ -1672,7 +1673,7 @@ class _DrawerScreenState extends State<DrawerScreen>
         isMobile: isMobile,
         icon: CupertinoIcons.arrow_down_circle,
         label: l10n.downloads,
-        enabled: hasSelection,
+        enabled: unlocked,
         onTap: () async {
           await c.batchDownloadItems(selectedItems);
           if (mounted) {
@@ -1689,7 +1690,7 @@ class _DrawerScreenState extends State<DrawerScreen>
             ? CupertinoIcons.share
             : CupertinoIcons.doc_on_doc,
         label: c.windowService.isMobile ? l10n.shareAction : l10n.copy,
-        enabled: localSelectedPaths.isNotEmpty,
+        enabled: unlocked && localSelectedPaths.isNotEmpty,
         onTap: () async {
           if (c.windowService.isMobile) {
             final ok = await c.windowService
@@ -1711,7 +1712,7 @@ class _DrawerScreenState extends State<DrawerScreen>
           isMobile: isMobile,
           icon: CupertinoIcons.link,
           label: l10n.link,
-          enabled: hasSelection,
+          enabled: unlocked,
           onTap: () {
             final targets = List<DrawerItem>.from(selectedItems);
             setState(() {
@@ -1726,7 +1727,7 @@ class _DrawerScreenState extends State<DrawerScreen>
           isMobile: isMobile,
           icon: CupertinoIcons.cloud_upload,
           label: l10n.saveToCloudShort,
-          enabled: hasSelection,
+          enabled: unlocked,
           onTap: () async {
             await c.batchCacheToCloud(selectedItems);
           },

@@ -80,7 +80,7 @@ class ItemPreviewView extends StatelessWidget {
     }
 
     final actions = [
-      if (c.canCreateShares)
+      if (c.canCreateShares && !item.isLocked)
         PageAction(icon: CupertinoIcons.link, tooltip: l10n.createShareLink, onPressed: onShare),
       PageAction(
         icon: CupertinoIcons.trash,
@@ -102,7 +102,7 @@ class ItemPreviewView extends StatelessWidget {
     return AdaptivePage(
       title: title,
       actions: [
-        if (c.canCreateShares)
+        if (c.canCreateShares && !item.isLocked)
           PageAction(icon: CupertinoIcons.link, tooltip: l10n.createShareLink, onPressed: onShare),
         PageAction(
           icon: CupertinoIcons.trash,
@@ -137,7 +137,7 @@ class ItemPreviewView extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                if (c.canCreateShares)
+                if (c.canCreateShares && !item.isLocked)
                   MacIconButton(
                     icon: CupertinoIcons.link,
                     tooltip: l10n.createShareLink,
@@ -411,7 +411,7 @@ class ItemPreviewView extends StatelessWidget {
   }
 
   Widget _buildTextBody(BuildContext context) {
-    final fullText = item.textContent ?? item.name;
+    final fullText = item.isLocked ? l10n.e2eeLockedItem : (item.textContent ?? item.name);
     return Container(
       constraints: const BoxConstraints(minHeight: 160, maxHeight: 300),
       padding: const EdgeInsets.all(12),
@@ -647,6 +647,7 @@ class ItemPreviewView extends StatelessWidget {
     String? localPath,
     bool isMine,
   ) {
+    if (item.isLocked) return const SizedBox.shrink();
     final ios = c.windowService.isIOS;
     final buttons = <Widget>[
       if (item.kind == 'text')
@@ -721,6 +722,7 @@ class ItemPreviewView extends StatelessWidget {
     String? localPath,
     bool isMine,
   ) {
+    if (item.isLocked) return const SizedBox.shrink();
     if (c.windowService.isMobile) return _buildPhoneActions(c, localPath, isMine);
     if (item.kind == 'text') {
       return Row(

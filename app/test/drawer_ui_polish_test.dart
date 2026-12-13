@@ -209,6 +209,23 @@ Future<_TestController> _pumpPhone(
 }
 
 void main() {
+  testWidgets('locked drawer rows do not offer to copy placeholder text', (tester) async {
+    final locked = DrawerItem.fromJson({
+      'id': 'locked',
+      'user_id': 'u1',
+      'owner_device_id': 'other',
+      'kind': 'text',
+      'name': 'encrypted',
+      'text_content': 'sealed',
+      'encryption': {'plain_size': 4},
+      'created_at': '2026-01-01T00:00:00Z',
+    });
+    await _pumpPhone(tester, items: [locked]);
+    expect(find.text(l10n.e2eeLockedItem), findsWidgets);
+    expect(find.byTooltip(l10n.copyText), findsNothing);
+    expect(find.text('sealed'), findsNothing);
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('phone layout', () {
