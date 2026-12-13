@@ -56,7 +56,7 @@ pub(super) async fn reauthorize(
     } = backend.config else {
         return Err((StatusCode::BAD_REQUEST, t!("此存储不支持 Google 重新授权", "This storage cannot reconnect through Google").into()));
     };
-    if state.db.drive_owner_samples(&id, &auth.user_id).map_err(super::internal_err)?.is_empty() {
+    if state.db.drive_owner_samples(&id).map_err(super::internal_err)?.is_empty() {
         return Err((StatusCode::CONFLICT, t!("没有可用于核对原账号的云端文件，请在编辑页手动更新授权", "No existing files can verify this account. Update the credentials manually in Edit storage.").into()));
     }
     begin(auth, state, GoogleOAuthStartRequest {
@@ -239,7 +239,7 @@ async fn finish_reconnect(
     let Some(access) = access_token.filter(|s| !s.is_empty()) else {
         return callback_page(StatusCode::BAD_GATEWAY, t!("Google 授权响应格式无效", "Invalid Google authorization response"));
     };
-    let Ok(samples) = state.db.drive_owner_samples(id, &pending.user_id) else {
+    let Ok(samples) = state.db.drive_owner_samples(id) else {
         return callback_page(StatusCode::INTERNAL_SERVER_ERROR, t!("无法核对原网盘", "Could not check the original Drive"));
     };
     if !owns_existing_file(&state.http, base, &access, &samples).await {
@@ -348,8 +348,7 @@ mod reconnect_tests {
             let StorageBackendConfig::GoogleDrive { refresh_token, folder_id, .. } = &records[0].config else { panic!() };
             assert_eq!(refresh_token, saved);
             assert_eq!(folder_id, "folder");
-            assert_eq!(state.db.drive_owner_samples("drive", "owner").unwrap(), ["object"]);
-            assert!(state.db.drive_owner_samples("drive", "other").unwrap().is_empty());
+            assert_eq!(state.db.drive_owner_samples("drive").unwrap(), ["object"]);
         }
         server.abort();
     }

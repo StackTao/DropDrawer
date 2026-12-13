@@ -1142,6 +1142,8 @@
       row({ title: t("每个用户的本地存储配额"), desc: t("服务器本地磁盘的总配额，可在用户详情里单独调整。"), control: draftNumber("default_user_local_quota_bytes", { unit: "GB", scale: GB }) }),
       row({ title: t("每个用户最多设备数"), desc: t("超出后新设备无法登记，已登记的设备不受影响。"), control: draftNumber("limits.max_devices_per_user", { unit: t("台"), step: 1 }) }),
       row({ title: t("每个用户最多抽屉条目"), control: draftNumber("limits.max_items_per_user", { unit: t("项"), step: 1 }) }),
+      row({ title: t("每个团队最多抽屉条目"), control: draftNumber("limits.max_items_per_team", { unit: t("项"), step: 1 }) }),
+      row({ title: t("每个团队的本地存储配额"), desc: t("团队使用服务器本地磁盘时的总配额，留空时沿用每个用户的配额。"), control: draftNumber("limits.team_local_quota_bytes", { unit: "GB", scale: GB }) }),
       row({ title: t("条目默认保留时长"), desc: t("客户端没有指定时使用，留空为 7 天（168 小时）。"), control: draftNumber("limits.default_item_ttl_hours", { unit: t("小时"), step: 1, placeholder: "168" }) }),
       row({ title: t("条目最长保留时长"), desc: t("到期后自动删除，客户端设置更长时按此上限。"), control: draftNumber("limits.max_item_ttl_hours", { unit: t("小时"), step: 1 }) }));
 

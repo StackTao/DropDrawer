@@ -797,5 +797,9 @@
   "auditItemAdd": "added an item",
   "auditItemRemove": "removed an item",
   "auditShareCreate": "created a share link",
-  "auditOther": "did something"
+  "auditOther": "did something",
+  "teamStorageNotice": "Storage of the team “{name}”: team files are uploaded here.",
+  "teamStorageReadOnly": "Storage of the team “{name}”: team files are uploaded here. Only team admins can change it.",
+  "auditStorageCreate": "added team storage",
+  "auditStorageDelete": "removed team storage"
 }

@@ -330,6 +330,12 @@ pub struct UsageLimits {
     pub max_devices_per_user: Option<u64>,
     #[serde(default)]
     pub max_items_per_user: Option<u64>,
+    /// Items in one team drawer.
+    #[serde(default)]
+    pub max_items_per_team: Option<u64>,
+    /// Server-local storage of one team (falls back to the per-user default).
+    #[serde(default)]
+    pub team_local_quota_bytes: Option<u64>,
     /// Lifetime of a drawer item when the client does not ask for one (built-in default: 7 days).
     #[serde(default)]
     pub default_item_ttl_hours: Option<u64>,
@@ -517,6 +523,8 @@ impl RuntimeSettings {
         self.share_policy.auto_takedown_reports = positive(self.share_policy.auto_takedown_reports);
         self.limits.max_devices_per_user = positive(self.limits.max_devices_per_user);
         self.limits.max_items_per_user = positive(self.limits.max_items_per_user);
+        self.limits.max_items_per_team = positive(self.limits.max_items_per_team);
+        self.limits.team_local_quota_bytes = positive(self.limits.team_local_quota_bytes);
         self.limits.default_item_ttl_hours = positive(self.limits.default_item_ttl_hours);
         self.limits.max_item_ttl_hours = positive(self.limits.max_item_ttl_hours);
         let mut kinds = Vec::new();

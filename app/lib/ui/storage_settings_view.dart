@@ -380,6 +380,7 @@ class _StorageSettingsViewState extends State<StorageSettingsView> {
                 onChanged: (v) => setState(() => _tab = v),
               ),
             ),
+          if (_editingBackend == null) _teamNotice(phone: false),
           if (_feedback != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
@@ -409,8 +410,31 @@ class _StorageSettingsViewState extends State<StorageSettingsView> {
   }
 
   /// Kinds the server still allows adding (admin console storage policy).
-  List<(String, String)> get _allowedKinds =>
-      _kinds.where((k) => widget.controller.isStorageKindAllowed(k.$1)).toList();
+  List<(String, String)> get _allowedKinds => _kinds
+      .where((k) => widget.controller.isStorageKindAllowed(k.$1))
+      // Google sign-in always connects the account's own Drive.
+      .where((k) => widget.controller.teamId == null || k.$1 != 'google_drive')
+      .toList();
+
+  /// Says whose storage this is while a team drawer is on screen.
+  Widget _teamNotice({required bool phone}) {
+    final team = widget.controller.currentTeam;
+    if (team == null) return const SizedBox.shrink();
+    return Padding(
+      padding: phone
+          ? const EdgeInsets.fromLTRB(16, 12, 16, 0)
+          : const EdgeInsets.fromLTRB(16, 2, 16, 4),
+      child: Text(
+        team.canManage
+            ? l10n.teamStorageNotice(team.name)
+            : l10n.teamStorageReadOnly(team.name),
+        style: TextStyle(
+          fontSize: phone ? 13 : DrawerStyle.caption,
+          color: MacPalette.textSecondary,
+        ),
+      ),
+    );
+  }
 
   /// Moves the add form off a kind the administrator has just disabled.
   void _ensureAllowedKind(List<(String, String)> allowed) {
@@ -563,6 +587,7 @@ class _StorageSettingsViewState extends State<StorageSettingsView> {
             selected: _tab,
             onChanged: (v) => setState(() => _tab = v),
           ),
+        if (_editingBackend == null) _teamNotice(phone: true),
         if (feedback != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),

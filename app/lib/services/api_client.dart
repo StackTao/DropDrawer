@@ -1133,9 +1133,16 @@ class ApiClient {
 
   // ---- Storage Backends ----
 
+  /// When set, storage calls act on this team's backends (`?space=team:<id>`).
+  String? storageTeamId;
+
+  String get _storageSpace => storageTeamId == null
+      ? ''
+      : '?space=${Uri.encodeQueryComponent('team:$storageTeamId')}';
+
   Future<List<StorageBackendSummary>> listStorageBackends() async {
     final resp = await http.get(
-      Uri.parse('$_cleanBase/api/storage'),
+      Uri.parse('$_cleanBase/api/storage$_storageSpace'),
       headers: _headers(),
     );
     return _decodeStorageBackends(resp);
@@ -1147,7 +1154,7 @@ class ApiClient {
     bool isDefault = false,
   }) async {
     final resp = await http.post(
-      Uri.parse('$_cleanBase/api/storage'),
+      Uri.parse('$_cleanBase/api/storage$_storageSpace'),
       headers: _headers(),
       body: jsonEncode({
         'name': name,
@@ -1162,7 +1169,7 @@ class ApiClient {
 
   Future<int?> getStorageCapacity(String id) async {
     final resp = await http.get(
-      Uri.parse('$_cleanBase/api/storage/${Uri.encodeComponent(id)}'),
+      Uri.parse('$_cleanBase/api/storage/${Uri.encodeComponent(id)}$_storageSpace'),
       headers: _headers(),
     );
     _check(resp);
@@ -1175,7 +1182,7 @@ class ApiClient {
     required Map<String, dynamic> config,
   }) async {
     final resp = await http.patch(
-      Uri.parse('$_cleanBase/api/storage/${Uri.encodeComponent(id)}'),
+      Uri.parse('$_cleanBase/api/storage/${Uri.encodeComponent(id)}$_storageSpace'),
       headers: _headers(),
       body: jsonEncode({'name': name, 'config': config}),
     );
@@ -1184,7 +1191,7 @@ class ApiClient {
 
   Future<List<StorageBackendSummary>> setDefaultStorageBackend(String id) async {
     final resp = await http.put(
-      Uri.parse('$_cleanBase/api/storage/${Uri.encodeComponent(id)}/default'),
+      Uri.parse('$_cleanBase/api/storage/${Uri.encodeComponent(id)}/default$_storageSpace'),
       headers: _headers(),
     );
     return _decodeStorageBackends(resp);
@@ -1199,7 +1206,7 @@ class ApiClient {
 
   Future<void> deleteStorageBackend(String id) async {
     final resp = await http.delete(
-      Uri.parse('$_cleanBase/api/storage/$id'),
+      Uri.parse('$_cleanBase/api/storage/${Uri.encodeComponent(id)}$_storageSpace'),
       headers: _headers(),
     );
     _check(resp);
@@ -1207,7 +1214,7 @@ class ApiClient {
 
   Future<(bool, String)> checkStorageHealth(String id) async {
     final resp = await http.post(
-      Uri.parse('$_cleanBase/api/storage/$id/health'),
+      Uri.parse('$_cleanBase/api/storage/${Uri.encodeComponent(id)}/health$_storageSpace'),
       headers: _headers(),
     );
     _check(resp);

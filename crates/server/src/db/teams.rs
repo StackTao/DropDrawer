@@ -57,6 +57,12 @@ pub(super) fn migrate(conn: &Connection) -> rusqlite::Result<()> {
         "CREATE INDEX IF NOT EXISTS idx_drawer_items_team_created ON drawer_items(team_id, created_at DESC)",
         [],
     )?;
+    // A team's own storage backends (`db::backends::team_owner`).
+    let _ = conn.execute(
+        "ALTER TABLE storage_backends ADD COLUMN team_id TEXT REFERENCES teams(id) ON DELETE CASCADE",
+        [],
+    );
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_storage_backends_team ON storage_backends(team_id)", [])?;
     Ok(())
 }
 
@@ -355,6 +361,8 @@ impl Database {
                 params![team_id],
             )?;
             tx.execute("UPDATE teams SET owner_user_id = ?2 WHERE id = ?1", params![team_id, user_id])?;
+            // Team backend rows name the owner for the users foreign key.
+            tx.execute("UPDATE storage_backends SET user_id = ?2 WHERE team_id = ?1", params![team_id, user_id])?;
         }
         tx.execute(
             "UPDATE team_members SET role = ?3 WHERE team_id = ?1 AND user_id = ?2",

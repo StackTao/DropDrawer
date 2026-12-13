@@ -4899,6 +4899,30 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'进行了操作'**
   String get auditOther;
+
+  /// No description provided for @teamStorageNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'团队「{name}」的存储：团队里的文件上传到这里。'**
+  String teamStorageNotice(String name);
+
+  /// No description provided for @teamStorageReadOnly.
+  ///
+  /// In zh, this message translates to:
+  /// **'团队「{name}」的存储：团队里的文件上传到这里。只有团队管理员可以修改。'**
+  String teamStorageReadOnly(String name);
+
+  /// No description provided for @auditStorageCreate.
+  ///
+  /// In zh, this message translates to:
+  /// **'添加了团队存储'**
+  String get auditStorageCreate;
+
+  /// No description provided for @auditStorageDelete.
+  ///
+  /// In zh, this message translates to:
+  /// **'移除了团队存储'**
+  String get auditStorageDelete;
 }
 
 class _AppLocalizationsDelegate

@@ -1,6 +1,10 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "团队「%@」的存储：团队里的文件上传到这里。" : {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Storage of the team “%@”: team files are uploaded here."}}}},
+    "团队「%@」的存储：团队里的文件上传到这里。只有团队管理员可以修改。" : {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Storage of the team “%@”: team files are uploaded here. Only team admins can change it."}}}},
+    "添加了团队存储" : {"localizations":{"en":{"stringUnit":{"state":"translated","value":"added team storage"}}}},
+    "移除了团队存储" : {"localizations":{"en":{"stringUnit":{"state":"translated","value":"removed team storage"}}}},
     "还没有团队。新建一个，或用邀请链接加入。" : {"localizations":{"en":{"stringUnit":{"state":"translated","value":"No teams yet. Create one, or join with an invite link."}}}},
     "%lld 位成员 · %@" : {"localizations":{"en":{"stringUnit":{"state":"translated","value":"%lld member(s) · %@"}}}},
     "团队抽屉里的条目所有成员都能看到、下载和移出。文件占用放入者的云盘和空间。" : {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Everyone in the team can see, download and remove items in its drawer. Files use the storage and quota of whoever added them."}}}},

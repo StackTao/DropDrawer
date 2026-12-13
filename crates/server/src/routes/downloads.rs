@@ -152,7 +152,7 @@ pub(super) async fn get_download_plan(
         let settings = state.runtime_settings();
         let backend = state
             .db
-            .get_storage_backend(backend_id, &item.user_id)
+            .get_item_backend(backend_id, &item)
             .map_err(internal_err)?;
         let backend = match backend {
             Some(b)
@@ -220,7 +220,7 @@ pub(super) async fn download_item_content(
 
     let backend = state
         .db
-        .get_storage_backend(backend_id, &item.user_id)
+        .get_item_backend(backend_id, &item)
         .map_err(internal_err)?
         .ok_or_else(|| (StatusCode::NOT_FOUND, t!("存储策略不存在", "Storage not found").to_string()))?;
     let provider = provider_for(&state, &backend).await?;

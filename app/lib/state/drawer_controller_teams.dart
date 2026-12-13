@@ -30,7 +30,11 @@ extension DrawerTeams on DropDrawerController {
     if (team == teamId) return;
     teamId = team;
     items = [];
+    // Storage settings follow the drawer on screen.
+    _api?.storageTeamId = team;
+    storageBackends = [];
     _changed();
+    unawaited(refreshStorageBackends());
     await manualRefresh();
   }
 

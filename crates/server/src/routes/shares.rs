@@ -348,14 +348,10 @@ pub(super) async fn public_share_meta(
     // A passcode protects the file list too: before unlocking, visitors see only
     // the share's title, item count and total size.
     let visible_items: &[DrawerItemRow] = if locked { &[] } else { &items };
-    // Team items in a share may sit on other members' storage.
-    let mut range_backends = std::collections::HashSet::new();
-    let mut putters: Vec<&str> = visible_items.iter().map(|it| it.user_id.as_str()).collect();
-    putters.sort_unstable();
-    putters.dedup();
-    for putter in putters {
-        range_backends.extend(state.db.range_backends(putter).map_err(internal_err)?);
-    }
+    let range_backends = state
+        .db
+        .range_backends(visible_items.iter().filter_map(|it| it.storage_backend_id.as_deref()))
+        .map_err(internal_err)?;
     let serialized_items: Vec<serde_json::Value> = visible_items
         .iter()
         .map(|it| {
@@ -496,7 +492,7 @@ pub(super) async fn public_share_download(
 
     let backend = state
         .db
-        .get_storage_backend(backend_id, &item.user_id)
+        .get_item_backend(backend_id, &item)
         .map_err(internal_err)?
         .ok_or_else(|| (StatusCode::NOT_FOUND, t!("存储策略不存在", "Storage not found").to_string()))?;
 

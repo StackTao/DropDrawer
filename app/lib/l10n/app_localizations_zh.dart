@@ -2765,4 +2765,20 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get auditOther => '进行了操作';
+
+  @override
+  String teamStorageNotice(String name) {
+    return '团队「$name」的存储：团队里的文件上传到这里。';
+  }
+
+  @override
+  String teamStorageReadOnly(String name) {
+    return '团队「$name」的存储：团队里的文件上传到这里。只有团队管理员可以修改。';
+  }
+
+  @override
+  String get auditStorageCreate => '添加了团队存储';
+
+  @override
+  String get auditStorageDelete => '移除了团队存储';
 }

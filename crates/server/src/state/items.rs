@@ -55,15 +55,14 @@ impl AppState {
         lock.lock_owned().await
     }
 
-    pub(crate) async fn delete_unreferenced_object(
-        &self,
-        user: &str,
-        backend: &str,
-        key: &str,
-    ) -> anyhow::Result<()> {
+    /// Deletes an object the server recorded once nothing refers to it.
+    pub(crate) async fn delete_unreferenced_object(&self, backend: &str, key: &str) -> anyhow::Result<()> {
         let _lock = self.lock_storage_object(backend, key).await;
-        if self.db.count_other_storage_refs(user, backend, key, "")? == 0 {
-            let backend = self.resolve_backend(user, Some(backend))?;
+        if self.db.count_other_storage_refs(backend, key, "")? == 0 {
+            let backend = self
+                .db
+                .get_storage_backend_by_id(backend)?
+                .ok_or_else(|| anyhow::anyhow!("storage backend '{backend}' not found"))?;
             crate::policy::ensure_endpoints_allowed(&self.runtime_settings(), &backend.config)
                 .await?;
             self.build_storage_provider(&backend)?.delete(key).await?;
@@ -95,14 +94,12 @@ impl AppState {
                 .as_deref()
                 .ok_or_else(|| anyhow::anyhow!("missing storage backend for drawer file"))?;
             let _storage_lock = self.lock_storage_object(backend_id, storage_path).await;
-            let other_refs = self.db.count_other_storage_refs(
-                user_id,
-                backend_id,
-                storage_path,
-                item_id,
-            )?;
+            let other_refs = self.db.count_other_storage_refs(backend_id, storage_path, item_id)?;
             if other_refs == 0 {
-                let backend = self.resolve_backend(user_id, Some(backend_id))?;
+                let backend = self
+                    .db
+                    .get_item_backend(backend_id, &item)?
+                    .ok_or_else(|| anyhow::anyhow!("storage backend '{backend_id}' not found"))?;
                 let settings = self.runtime_settings();
                 if let Err(err) =
                     crate::policy::ensure_endpoints_allowed(&settings, &backend.config).await
@@ -203,23 +200,25 @@ impl AppState {
     }
 
     pub(super) fn hydrate_rows(&self, rows: Vec<crate::db::DrawerItemRow>) -> anyhow::Result<Vec<DrawerItem>> {
+        // Keyed by putter and space: a team item may sit on the team's storage
+        // or (from before team storage) on the putter's own.
         type Putter = (Vec<DeviceInfo>, Vec<crate::db::StorageBackendRecord>, Option<String>);
-        let mut putters: std::collections::HashMap<String, Putter> = Default::default();
+        let mut putters: std::collections::HashMap<(String, Option<String>), Putter> = Default::default();
         let mut out = Vec::with_capacity(rows.len());
         for row in rows {
-            if !putters.contains_key(&row.user_id) {
+            let key = (row.user_id.clone(), row.team_id.clone());
+            if !putters.contains_key(&key) {
                 let name = match row.team_id {
                     Some(_) => self.db.find_user_by_id(&row.user_id)?.map(|u| u.username),
                     None => None,
                 };
-                let putter = (
-                    self.list_devices_with_presence(&row.user_id)?,
-                    self.db.list_storage_backends(&row.user_id)?,
-                    name,
-                );
-                putters.insert(row.user_id.clone(), putter);
+                let mut backends = self.db.list_storage_backends(&row.user_id)?;
+                if let Some(team) = &row.team_id {
+                    backends.extend(self.db.list_storage_backends(&crate::db::team_owner(team))?);
+                }
+                putters.insert(key.clone(), (self.list_devices_with_presence(&row.user_id)?, backends, name));
             }
-            let (devices, backends, name) = &putters[&row.user_id];
+            let (devices, backends, name) = &putters[&key];
             let mut item = hydrate_drawer_item(&row, devices, backends);
             if item.team_id.is_some() {
                 item.added_by = name.clone();

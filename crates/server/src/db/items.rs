@@ -12,7 +12,8 @@ impl Database {
                  storage_backend_id, storage_path, cloud_ready, expires_at, created_at,
                  target_device_ids, team_id
              ) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18
-               WHERE ?12 IS NULL OR EXISTS (SELECT 1 FROM storage_backends WHERE id = ?12 AND user_id = ?2)",
+               WHERE ?12 IS NULL OR EXISTS (SELECT 1 FROM storage_backends WHERE id = ?12
+                   AND ((team_id IS NULL AND user_id = ?2) OR team_id = ?18))",
             params![
                 item.id,
                 item.user_id,
@@ -179,9 +180,10 @@ impl Database {
 
     /// Count other drawer items belonging to the same user that still point at
     /// the same `(storage_backend_id, storage_path)` blob.
+    /// Items other than `exclude_item_id` that point at the object, whoever
+    /// put them (a team backend holds several members' files).
     pub fn count_other_storage_refs(
         &self,
-        user_id: &str,
         storage_backend_id: &str,
         storage_path: &str,
         exclude_item_id: &str,
@@ -189,11 +191,10 @@ impl Database {
         let conn = self.lock_conn();
         conn.query_row(
             "SELECT COUNT(*) FROM drawer_items
-             WHERE user_id = ?1
-               AND storage_backend_id = ?2
-               AND storage_path = ?3
-               AND id != ?4",
-            params![user_id, storage_backend_id, storage_path, exclude_item_id],
+             WHERE storage_backend_id = ?1
+               AND storage_path = ?2
+               AND id != ?3",
+            params![storage_backend_id, storage_path, exclude_item_id],
             |row| row.get::<_, i64>(0),
         )
         .map_err(Into::into)

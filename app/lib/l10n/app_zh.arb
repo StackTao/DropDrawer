@@ -1972,5 +1972,23 @@
   "auditItemAdd": "放入了条目",
   "auditItemRemove": "移出了条目",
   "auditShareCreate": "创建了外链",
-  "auditOther": "进行了操作"
+  "auditOther": "进行了操作",
+  "teamStorageNotice": "团队「{name}」的存储：团队里的文件上传到这里。",
+  "@teamStorageNotice": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "teamStorageReadOnly": "团队「{name}」的存储：团队里的文件上传到这里。只有团队管理员可以修改。",
+  "@teamStorageReadOnly": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "auditStorageCreate": "添加了团队存储",
+  "auditStorageDelete": "移除了团队存储"
 }

@@ -365,6 +365,7 @@ public final class APIClient: @unchecked Sendable {
     private let lock = NSLock()
     private var _baseUrl: String
     private var _token: String?
+    private var _storageTeamId: String?
     private let session: URLSession
 
     public init(baseUrl: String, token: String? = nil, session: URLSession? = nil) {
@@ -1125,8 +1126,16 @@ public final class APIClient: @unchecked Sendable {
 
     // MARK: - Storage Backends
 
+    /// When set, storage calls act on this team's backends (`?space=team:<id>`).
+    public var storageTeamId: String? {
+        get { lock.withLock { _storageTeamId } }
+        set { lock.withLock { _storageTeamId = newValue } }
+    }
+
+    private var storageSpace: String { Self.spaceQuery(storageTeamId) }
+
     public func listStorageBackends() async throws -> [StorageBackendSummary] {
-        let req = try makeRequest("/api/storage")
+        let req = try makeRequest("/api/storage\(storageSpace)")
         let data = try await perform(req)
         return try JSONDecoder().decode([StorageBackendSummary].self, from: data)
     }
@@ -1138,7 +1147,7 @@ public final class APIClient: @unchecked Sendable {
     ) async throws -> StorageBackendSummary {
         let rawConfig = config.mapValues(\.foundationValue)
         let req = try makeRequest(
-            "/api/storage",
+            "/api/storage\(storageSpace)",
             method: "POST",
             jsonBody: ["name": name, "config": rawConfig, "is_default": isDefault]
         )
@@ -1147,7 +1156,7 @@ public final class APIClient: @unchecked Sendable {
     }
 
     public func getStorageCapacity(id: String) async throws -> Int? {
-        let request = try makeRequest("/api/storage/\(id)")
+        let request = try makeRequest("/api/storage/\(id)\(storageSpace)")
         let data = try await perform(request)
         struct StorageSettings: Decodable {
             let maxBytes: Int?
@@ -1165,7 +1174,7 @@ public final class APIClient: @unchecked Sendable {
         config: [String: JSONValue]
     ) async throws -> [StorageBackendSummary] {
         let request = try makeRequest(
-            "/api/storage/\(id)",
+            "/api/storage/\(id)\(storageSpace)",
             method: "PATCH",
             jsonBody: ["name": name, "config": config.mapValues(\.foundationValue)]
         )
@@ -1174,18 +1183,18 @@ public final class APIClient: @unchecked Sendable {
     }
 
     public func setDefaultStorageBackend(id: String) async throws -> [StorageBackendSummary] {
-        let request = try makeRequest("/api/storage/\(id)/default", method: "PUT")
+        let request = try makeRequest("/api/storage/\(id)/default\(storageSpace)", method: "PUT")
         let data = try await perform(request)
         return try JSONDecoder().decode([StorageBackendSummary].self, from: data)
     }
 
     public func deleteStorageBackend(id: String) async throws {
-        let req = try makeRequest("/api/storage/\(id)", method: "DELETE")
+        let req = try makeRequest("/api/storage/\(id)\(storageSpace)", method: "DELETE")
         _ = try await perform(req)
     }
 
     public func checkStorageHealth(id: String) async throws -> (Bool, String) {
-        let req = try makeRequest("/api/storage/\(id)/health", method: "POST")
+        let req = try makeRequest("/api/storage/\(id)/health\(storageSpace)", method: "POST")
         let data = try await perform(req)
         struct Resp: Decodable {
             let ok: Bool?

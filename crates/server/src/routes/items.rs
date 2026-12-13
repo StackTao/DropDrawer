@@ -121,7 +121,19 @@ pub(super) async fn create_drawer_item(
         None => checked_targets(&state, &auth.user_id, req.target_device_ids)?,
         Some(_) => Vec::new(),
     };
-    policy::ensure_item_slot(&state, &auth.user_id)?;
+    match &team_id {
+        Some(team) => policy::ensure_team_item_slot(&state, team)?,
+        None => policy::ensure_item_slot(&state, &auth.user_id)?,
+    }
+    // A team item goes to the team's storage; a member's own backend is ignored.
+    let storage_backend_id = match (&team_id, req.storage_backend_id) {
+        (Some(team), Some(id)) => state
+            .db
+            .get_storage_backend(&id, &crate::db::team_owner(team))
+            .map_err(internal_err)?
+            .map(|b| b.id),
+        (_, requested) => requested,
+    };
     let now = Utc::now();
     let expires_at = Some(policy::item_expiry(&state, req.ttl_hours, now));
 
@@ -139,7 +151,7 @@ pub(super) async fn create_drawer_item(
         text_content: req.text_content,
         thumbnail_base64: req.thumbnail_base64,
         transfer_mode: req.transfer_mode,
-        storage_backend_id: req.storage_backend_id,
+        storage_backend_id,
         storage_path: None,
         cloud_ready: is_text,
         expires_at,
@@ -290,7 +302,7 @@ async fn release_replaced_object(state: &AppState, item: &DrawerItemRow, backend
         return;
     }
     if state
-        .delete_unreferenced_object(&item.user_id, old_backend, old_key)
+        .delete_unreferenced_object(old_backend, old_key)
         .await
         .is_err()
     {
@@ -312,7 +324,7 @@ pub(super) async fn request_upload_plan(
         .as_deref()
         .or(item.storage_backend_id.as_deref());
     let backend = state
-        .resolve_backend(&auth.user_id, backend_id)
+        .resolve_upload_backend(&item, backend_id)
         .map_err(internal_err)?;
     policy::ensure_upload_allowed(&state, &auth.user_id, &backend)?;
     let expected_size = req.size.unwrap_or(item.size);
@@ -321,7 +333,7 @@ pub(super) async fn request_upload_plan(
             .map_err(|err| (StatusCode::PAYLOAD_TOO_LARGE, err.to_string()))?;
     }
     let provider = provider_for(&state, &backend).await?;
-    let _pin = pin_upload_backend(&state, &item.id, &auth.user_id, &backend.id)?;
+    let _pin = pin_upload_backend(&state, &item.id, &backend.owner_key(), &backend.id)?;
 
     // Telegram-style instant deduplication: strictly scoped to the same user
     // and same storage backend, verified against physical storage before reuse.
@@ -340,7 +352,7 @@ pub(super) async fn request_upload_plan(
         let _storage_lock = state.lock_storage_object(&backend.id, &reused_path).await;
         let still_referenced = state
             .db
-            .count_other_storage_refs(&auth.user_id, &backend.id, &reused_path, &item.id)
+            .count_other_storage_refs(&backend.id, &reused_path, &item.id)
             .map_err(internal_err)?
             > 0;
         if still_referenced && provider.object_exists(&reused_path).await.unwrap_or(false) {
@@ -369,7 +381,11 @@ pub(super) async fn request_upload_plan(
         }
     }
 
-    let remote_key = item_storage_key(&auth.user_id, &Uuid::new_v4().to_string(), &item.name);
+    let remote_key = item_storage_key(
+        &crate::db::storage_namespace(&backend.owner_key()),
+        &Uuid::new_v4().to_string(),
+        &item.name,
+    );
 
     const DIRECT_UPLOAD_SECONDS: u64 = 1800;
     if let Some(presigned) = provider.presign_upload(&remote_key, DIRECT_UPLOAD_SECONDS) {
@@ -411,8 +427,8 @@ pub(super) async fn stream_upload_item(
     let item = own_item(&state, &auth.user_id, &id)?;
 
     let backend = state
-        .resolve_backend(
-            &auth.user_id,
+        .resolve_upload_backend(
+            &item,
             query
                 .storage_backend_id
                 .as_deref()
@@ -421,7 +437,7 @@ pub(super) async fn stream_upload_item(
         .map_err(internal_err)?;
     policy::ensure_upload_allowed(&state, &auth.user_id, &backend)?;
     let provider = provider_for(&state, &backend).await?;
-    let _pin = pin_upload_backend(&state, &item.id, &auth.user_id, &backend.id)?;
+    let _pin = pin_upload_backend(&state, &item.id, &backend.owner_key(), &backend.id)?;
 
     let content_length = headers
         .get(header::CONTENT_LENGTH)
@@ -429,7 +445,11 @@ pub(super) async fn stream_upload_item(
         .and_then(|s| s.parse::<u64>().ok())
         .or(if item.size > 0 { Some(item.size) } else { None });
 
-    let remote_key = item_storage_key(&auth.user_id, &Uuid::new_v4().to_string(), &item.name);
+    let remote_key = item_storage_key(
+        &crate::db::storage_namespace(&backend.owner_key()),
+        &Uuid::new_v4().to_string(),
+        &item.name,
+    );
 
     use sha2::{Digest, Sha256};
 
@@ -508,7 +528,7 @@ pub(super) async fn confirm_direct_upload(
     let item = own_item(&state, &auth.user_id, &id)?;
     let backend = state
         .db
-        .get_storage_backend(&req.storage_backend_id, &auth.user_id)
+        .get_item_backend(&req.storage_backend_id, &item)
         .map_err(internal_err)?
         .ok_or_else(|| (StatusCode::NOT_FOUND, t!("存储策略不存在", "Storage not found").to_string()))?;
     policy::ensure_upload_allowed(&state, &auth.user_id, &backend)?;
@@ -530,7 +550,7 @@ pub(super) async fn confirm_direct_upload(
             t!("存储策略或文件路径与直传计划不符", "Storage or object key does not match the direct upload plan").to_string(),
         ));
     }
-    let _pin = pin_upload_backend(&state, &id, &auth.user_id, &backend.id)?;
+    let _pin = pin_upload_backend(&state, &id, &backend.owner_key(), &backend.id)?;
     let provider = provider_for(&state, &backend).await?;
     let stored_size = provider.direct_upload_size(&req.remote_key).await.map_err(|_| (
         StatusCode::BAD_GATEWAY,

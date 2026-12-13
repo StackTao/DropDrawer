@@ -192,14 +192,22 @@ impl Database {
         Ok(true)
     }
 
-    pub(crate) fn range_backends(
+    /// Which of `backend_ids` serve byte ranges.
+    pub(crate) fn range_backends<'a>(
         &self,
-        user: &str,
+        backend_ids: impl IntoIterator<Item = &'a str>,
     ) -> anyhow::Result<std::collections::HashSet<String>> {
         let conn = self.lock_conn();
-        let mut stmt = conn.prepare("SELECT id FROM storage_backends WHERE user_id=?1 AND kind IN ('local','google_drive','s3','web_dav')")?;
-        let ids = stmt.query_map([user], |row| row.get(0))?;
-        Ok(ids.collect::<rusqlite::Result<_>>()?)
+        let mut stmt = conn.prepare(
+            "SELECT id FROM storage_backends WHERE id = ?1 AND kind IN ('local','google_drive','s3','web_dav')",
+        )?;
+        let mut out = std::collections::HashSet::new();
+        for id in backend_ids {
+            if let Some(found) = stmt.query_row([id], |row| row.get::<_, String>(0)).optional()? {
+                out.insert(found);
+            }
+        }
+        Ok(out)
     }
 }
 

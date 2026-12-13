@@ -554,8 +554,9 @@ impl AppState {
     }
 
     /// The only directory a user's server-local storage may live in.
-    pub fn user_local_storage_dir(&self, user_id: &str) -> PathBuf {
-        self.default_local_storage_dir.join(user_id)
+    /// Server-local storage of an owner: a user ID or `team:<id>`.
+    pub fn user_local_storage_dir(&self, owner: &str) -> PathBuf {
+        self.default_local_storage_dir.join(crate::db::storage_namespace(owner))
     }
 
     pub fn is_device_online(&self, user_id: &str, device_id: &str) -> bool {
@@ -581,6 +582,27 @@ impl AppState {
         Ok(devices)
     }
 
+    /// Where an upload of `item` goes: the requested backend if the item's
+    /// space owns it, else that space's default. A team item never lands on a
+    /// member's own storage.
+    pub fn resolve_upload_backend(
+        &self,
+        item: &crate::db::DrawerItemRow,
+        requested: Option<&str>,
+    ) -> anyhow::Result<StorageBackendRecord> {
+        let Some(team) = &item.team_id else {
+            return self.resolve_backend(&item.user_id, requested);
+        };
+        let owner = crate::db::team_owner(team);
+        if let Some(id) = requested
+            && let Some(rec) = self.db.get_storage_backend(id, &owner)?
+        {
+            return Ok(rec);
+        }
+        self.resolve_backend(&owner, None)
+    }
+
+    /// `user_id` is a storage owner: a user ID or `team:<id>`.
     pub fn resolve_backend(
         &self,
         user_id: &str,
@@ -622,22 +644,22 @@ impl AppState {
             // every key to the owner's namespace either way.
             let root = normalize_path(Path::new(root_dir));
             let shared = normalize_path(&self.default_local_storage_dir);
-            let own = normalize_path(&self.user_local_storage_dir(&record.user_id));
+            let owner = record.owner_key();
+            let own = normalize_path(&self.user_local_storage_dir(&owner));
             if root != shared && !root.starts_with(&own) {
                 anyhow::bail!("local storage directory is outside the server storage area");
             }
-            let effective_quota =
-                crate::policy::effective_local_quota(self, &record.user_id, *max_bytes);
+            let effective_quota = crate::policy::effective_local_quota(self, &owner, *max_bytes);
             return Ok(Box::new(
                 LocalProvider::new(root, effective_quota)?
                     .with_max_file_bytes(self.local_max_file_bytes())
-                    .restrict_keys_to(record.user_id.clone()),
+                    .restrict_keys_to(crate::db::storage_namespace(&owner)),
             ));
         }
         if let Some(cfg) = crate::storage::baidu::BaiduNetdiskConfig::from_backend(&record.config) {
             // Baidu refresh tokens are single-use: save every rotated pair.
             let db = self.db.clone();
-            let (backend_id, user_id) = (record.id.clone(), record.user_id.clone());
+            let (backend_id, user_id) = (record.id.clone(), record.owner_key());
             let client_secret = cfg.client_secret.trim().to_owned();
             let sink: crate::storage::baidu::BaiduTokenSink = Arc::new(move |previous, tokens| {
                 let mut patch = serde_json::Map::new();

@@ -149,6 +149,17 @@ pub fn ensure_item_slot(state: &AppState, user_id: &str) -> Result<(), PolicyErr
     Ok(())
 }
 
+pub fn ensure_team_item_slot(state: &AppState, team_id: &str) -> Result<(), PolicyError> {
+    let Some(limit) = state.runtime_settings().limits.max_items_per_team else {
+        return Ok(());
+    };
+    if state.db.count_team_items(team_id).map_err(internal)? >= limit {
+        return Err(forbidden(tf!("团队抽屉已达到 {limit} 项的上限，请先清理旧条目", "The team drawer has reached its limit of {limit} items. Remove some old items first"
+        )));
+    }
+    Ok(())
+}
+
 pub fn item_expiry(state: &AppState, requested_hours: Option<u64>, now: DateTime<Utc>) -> DateTime<Utc> {
     let hours = state.runtime_settings().limits.item_ttl_hours(requested_hours);
     now + Duration::hours(hours.min(i64::MAX as u64 / 3600) as i64)
@@ -199,15 +210,15 @@ pub fn ensure_upload_allowed(
     ensure_backend_kind_allowed(&settings.storage_policy, backend.config.kind())
 }
 
-/// Server-local quota for `user_id`: the admin ceiling (per-user override, else
-/// server default) caps whatever the user configured on the backend itself.
-pub fn effective_local_quota(state: &AppState, user_id: &str, backend_max: Option<u64>) -> Option<u64> {
-    let admin_cap = state
-        .db
-        .user_policy(user_id)
-        .ok()
-        .and_then(|p| p.local_quota_bytes)
-        .or_else(|| state.default_user_local_quota_bytes());
+/// Server-local quota for a storage owner (a user ID or `team:<id>`): the admin
+/// ceiling (per-user override, else server default; the team quota for teams)
+/// caps whatever was configured on the backend itself.
+pub fn effective_local_quota(state: &AppState, owner: &str, backend_max: Option<u64>) -> Option<u64> {
+    let admin_cap = match crate::db::owner_team(owner) {
+        Some(_) => state.runtime_settings().limits.team_local_quota_bytes,
+        None => state.db.user_policy(owner).ok().and_then(|p| p.local_quota_bytes),
+    }
+    .or_else(|| state.default_user_local_quota_bytes());
     match (backend_max, admin_cap) {
         (Some(own), Some(cap)) => Some(own.min(cap)),
         (own, cap) => own.or(cap),

@@ -73,6 +73,12 @@ struct StorageSettingsView: View {
                 .pickerStyle(.segmented)
                 .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
                 .listRowBackground(Color.clear)
+            } footer: {
+                if let team = store.currentTeam {
+                    Text(team.canManage
+                        ? String(localized: "团队「\(team.name)」的存储：团队里的文件上传到这里。")
+                        : String(localized: "团队「\(team.name)」的存储：团队里的文件上传到这里。只有团队管理员可以修改。"))
+                }
             }
 
             if let feedback {
@@ -186,6 +192,8 @@ struct StorageSettingsView: View {
     /// Kinds the server still allows adding (admin console storage policy).
     private var allowedKinds: [StorageKindOption] {
         StorageKindOption.allCases.filter { store.isStorageKindAllowed($0.rawValue) }
+            // Google sign-in always connects the account's own Drive.
+            .filter { store.teamId == nil || $0 != .googleDrive }
     }
 
     @ViewBuilder

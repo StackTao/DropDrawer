@@ -1,6 +1,6 @@
 # 团队抽屉设计（路线图 #23）
 
-状态：服务端第 1–3 阶段已实现（`crate::access`、`routes/teams.rs`、团队条目，测试在 `crates/server/tests/teams.rs`）；Flutter 客户端（`ui/teams_view.dart`、`ui/space_bar.dart`、`state/drawer_controller_teams.dart`）和 iOS 客户端（`DropDrawerStore+Teams.swift`、`Views/TeamsView.swift`，`dropdrawer://team` 链接先确认再加入）已实现；第 5 阶段（团队后端与限额）未做。第一版团队条目暂用放入者自己的存储和限额。外链品牌页（#25）和分档收费（#24）的「按团队计费」都建在它上面。
+状态：第 1–5 阶段都已实现。服务端：`crate::access`、`routes/teams.rs`、团队条目、团队存储与限额（测试在 `crates/server/tests/teams.rs`、`team_storage.rs`）。Flutter：`ui/teams_view.dart`、`ui/space_bar.dart`、`state/drawer_controller_teams.dart`。iOS：`DropDrawerStore+Teams.swift`、`Views/TeamsView.swift`，`dropdrawer://team` 链接先确认再加入。外链品牌页（#25）和分档收费（#24）的「按团队计费」都建在它上面。
 
 ## 1. 目标
 
@@ -110,8 +110,11 @@ CREATE INDEX idx_drawer_items_team_created ON drawer_items(team_id, created_at D
 
 ## 7. 限额与存储
 
-- 团队条目用团队默认后端；团队没有后端时用服务端默认存储，按团队计入限额（`policy.rs` 现在按用户合并限额，要加一个按团队的版本）。
-- 条目数、单文件大小、总容量对团队单独设上限，`ClientConfig` 下发当前空间的限额。
+- **归属键**：存储后端属于一个 owner：个人是用户 ID，团队是 `team:<id>`（`db::team_owner`）。`db/backends.rs` 里所有按 owner 的查询都只匹配其中一种，所以个人列表看不到自己恰好拥有的团队后端。团队后端行的 `user_id` 填团队所有者（满足外键），转让所有权时一起改；`team_id` 列外键级联删除。
+- **接口**：现有 `/api/storage…` 加 `?space=team:<id>`：成员可列出，管理员才能新建、修改、删除、设默认、检测，变更写进团队审计（`storage.create` / `storage.delete`）。Google 登录授权只连接个人网盘，团队模式下客户端不提供。
+- **上传**：`AppState::resolve_upload_backend` 决定去向：团队条目只用团队的后端（请求里给的个人后端被忽略），没有就自动建团队的服务器本地存储（目录 `team-<id>`，对象键也以它开头）。读取用 `db.get_item_backend`：团队条目接受团队后端，也接受放入者的个人后端（团队存储上线前的旧条目）。
+- **限额**：`limits.max_items_per_team`（个人条目数不再计入团队条目）和 `limits.team_local_quota_bytes`（团队的服务器本地配额，留空沿用每用户默认配额），在管理端「配额与限制」里设置。
+- **客户端**：「云盘与存储」跟随当前空间，在团队抽屉里显示团队的存储；非管理员只读提示。
 
 ## 8. 客户端
 

@@ -3113,4 +3113,20 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get auditOther => 'did something';
+
+  @override
+  String teamStorageNotice(String name) {
+    return 'Storage of the team “$name”: team files are uploaded here.';
+  }
+
+  @override
+  String teamStorageReadOnly(String name) {
+    return 'Storage of the team “$name”: team files are uploaded here. Only team admins can change it.';
+  }
+
+  @override
+  String get auditStorageCreate => 'added team storage';
+
+  @override
+  String get auditStorageDelete => 'removed team storage';
 }

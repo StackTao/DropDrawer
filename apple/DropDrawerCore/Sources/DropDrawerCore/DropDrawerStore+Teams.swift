@@ -23,6 +23,9 @@ extension DropDrawerStore {
         guard team != teamId else { return }
         teamId = team
         items = []
+        // Storage settings follow the drawer on screen.
+        api?.storageTeamId = team
+        storageBackends = []
         await refreshAll()
     }
 

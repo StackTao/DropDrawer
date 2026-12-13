@@ -475,13 +475,20 @@ impl Database {
         Ok(n.max(0) as u64)
     }
 
+    /// Items in the user's own drawer (team items count for their team).
     pub fn count_drawer_items(&self, user_id: &str) -> anyhow::Result<u64> {
         let conn = self.lock_conn();
         let n: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM drawer_items WHERE user_id = ?1",
+            "SELECT COUNT(*) FROM drawer_items WHERE user_id = ?1 AND team_id IS NULL",
             params![user_id],
             |r| r.get(0),
         )?;
+        Ok(n.max(0) as u64)
+    }
+
+    pub fn count_team_items(&self, team_id: &str) -> anyhow::Result<u64> {
+        let conn = self.lock_conn();
+        let n: i64 = conn.query_row("SELECT COUNT(*) FROM drawer_items WHERE team_id = ?1", params![team_id], |r| r.get(0))?;
         Ok(n.max(0) as u64)
     }
 

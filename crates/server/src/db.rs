@@ -29,6 +29,7 @@ mod items;
 mod shares;
 mod teams;
 
+pub use backends::{owner_team, storage_namespace, team_owner};
 pub use push::PushTokenRecord;
 pub use teams::{JoinOutcome, TeamAuditRow, TeamMemberRow, TeamRole, TeamRow, MAX_TEAMS_PER_USER, MAX_TEAM_MEMBERS};
 pub use reports::{BlockedContentRow, ReportFiled, ShareReportRow};
@@ -119,7 +120,10 @@ pub struct UserRecord {
 #[derive(Debug, Clone)]
 pub struct StorageBackendRecord {
     pub id: String,
+    /// The account that created it; for a team backend, the team's owner.
     pub user_id: String,
+    /// Set for a team's backend.
+    pub team_id: Option<String>,
     pub name: String,
     pub config: StorageBackendConfig,
     pub is_default: bool,
@@ -591,6 +595,14 @@ impl Database {
 }
 
 impl StorageBackendRecord {
+    /// `team:<id>` for a team backend, else the user ID (see `db::backends`).
+    pub fn owner_key(&self) -> String {
+        match &self.team_id {
+            Some(team) => team_owner(team),
+            None => self.user_id.clone(),
+        }
+    }
+
     pub fn to_summary(&self) -> StorageBackendSummary {
         let display_target = match &self.config {
             StorageBackendConfig::Local { root_dir, .. } => root_dir.clone(),

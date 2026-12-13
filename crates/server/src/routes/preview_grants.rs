@@ -226,7 +226,7 @@ pub(super) async fn cloud_copy(
     };
     let backend = state
         .db
-        .get_storage_backend(backend_id, &item.user_id)
+        .get_item_backend(backend_id, &item)
         .map_err(internal_err)?
         .ok_or_else(|| (StatusCode::NOT_FOUND, t!("存储策略不存在", "Storage not found").to_string()))?;
     Ok((provider_for(state, &backend).await?, storage_path.to_owned()))
