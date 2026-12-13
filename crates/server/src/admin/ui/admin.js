@@ -507,6 +507,8 @@
     shareQuery: "",
     shareFilter: "all",
     reports: [],
+    billing: null,
+    billingDraft: null,
     blockedContent: [],
     reportFilter: "open",
     auditQuery: "",
@@ -677,6 +679,7 @@
     mail: { group: t("配置"), label: t("邮件服务"), icon: "mail", title: t("邮件服务"), desc: t("SMTP 发信用于注册验证码与找回密码"), render: renderMail, settings: true },
     users: { group: t("管理"), label: t("用户"), icon: "users", title: t("用户"), desc: t("账号状态、会话、设备、存储与个人策略"), render: renderUsers, count: () => S.users.length },
     reports: { group: t("管理"), label: t("举报"), icon: "shield", title: t("举报与下架"), desc: t("处理访客对外链的举报，下架违规分享并封禁相同内容"), render: renderReports, count: () => S.reports.filter((r) => r.status === "open").length },
+    billing: { group: t("管理"), label: t("套餐与收费"), icon: "wallet", title: t("套餐与收费"), desc: t("设置付费套餐和支付方式，查看订阅和订单"), render: renderBilling },
     shares: { group: t("管理"), label: t("公网外链"), icon: "link", title: t("公网外链"), desc: t("审查全站外链并一键吊销"), render: renderShares, count: () => S.shares.length },
     clients: { group: t("配置"), label: t("客户端与公告"), icon: "megaphone", title: t("客户端与公告"), desc: t("向所有客户端发布公告，查看版本分布并设置最低版本"), render: renderClients, settings: true },
     audit: { group: t("管理"), label: t("审计日志"), icon: "log", title: t("审计日志"), desc: t("管理员的每一次操作都会记录在这里（保留最近 5000 条）"), render: renderAudit },
@@ -684,7 +687,7 @@
     me: { group: null, hidden: true, label: t("我的账号"), icon: "badge", title: t("我的账号"), desc: t("管理通行密钥、两步验证和密码"), render: renderMe },
   };
   // Keep the sidebar grouped: configuration pages first, then management.
-  const NAV_ORDER = ["overview", "access", "features", "preview", "mail", "clients", "users", "shares", "reports", "admins", "audit"];
+  const NAV_ORDER = ["overview", "access", "features", "preview", "mail", "clients", "users", "billing", "shares", "reports", "admins", "audit"];
 
   const isSuper = () => S.session && S.session.role === "super";
   const isReadonly = () => S.session && S.session.role === "viewer";
@@ -750,6 +753,7 @@
     users: () => refreshUsers(),
     shares: () => loadShares(),
     reports: () => loadReports(),
+    billing: () => loadBilling(),
     audit: () => loadAudit(),
     clients: () => loadClients(),
     admins: () => loadAdmins(),
@@ -1620,6 +1624,25 @@
       h, t, S, btn, pill, table, segmented, sectionTitle, fmtDate, api, run, confirmDialog, renderPage,
       readonly: isReadonly(), reload: () => { loadReports(); loadShares(); },
     });
+  }
+
+  // Billing -----------------------------------------------------------------------
+  // The page lives in admin-billing.js.
+  function renderBilling() {
+    setActions(btn(t("刷新"), { iconName: "refresh", onclick: (e) => loadBilling(e.currentTarget, true) }));
+    if (!window.DDBillingAdmin) return h("div", { class: "page" });
+    return window.DDBillingAdmin.render({
+      h, t, S, row, field, btn, pill, table, callout, sectionTitle, switchEl, fmtDate, api, run, renderPage, isSuper,
+      reload: () => loadBilling(null, false),
+    });
+  }
+
+  async function loadBilling(button, resetDraft) {
+    const view = await run(button, () => api("/api/admin/billing"));
+    if (!view) return;
+    S.billing = view;
+    if (resetDraft !== false) S.billingDraft = null;
+    if (S.page === "billing") renderPage({ keepScroll: true });
   }
 
   async function loadReports(button) {

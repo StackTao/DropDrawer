@@ -43,6 +43,14 @@ pub(super) async fn report_transfers(
         state.transfer_metrics.record(report);
     }
     state.db.record_transfers(&batch.reports).map_err(internal_err)?;
+    // Relay traffic per account, counted once (by the sender) for plan usage.
+    let relayed: u64 = batch
+        .reports
+        .iter()
+        .filter(|r| r.path == "p2p_relay" && r.direction == "send" && r.outcome == "ok")
+        .map(|r| r.bytes)
+        .fold(0, u64::saturating_add);
+    state.db.add_relay_usage(&auth.user_id, relayed).map_err(internal_err)?;
     Ok(StatusCode::NO_CONTENT)
 }
 

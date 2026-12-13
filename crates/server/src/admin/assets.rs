@@ -19,6 +19,7 @@ const ADMIN_JS: &str = include_str!("ui/admin.js");
 const ADMIN_I18N_JS: &str = include_str!("ui/admin-i18n.js");
 const ADMIN_PREVIEW_JS: &str = include_str!("ui/admin-preview.js");
 const ADMIN_REPORTS_JS: &str = include_str!("ui/admin-reports.js");
+const ADMIN_BILLING_JS: &str = include_str!("ui/admin-billing.js");
 const LOGO_SVG: &str = include_str!("ui/logo.svg");
 const DISABLED_HTML: &str = include_str!("ui/disabled.html");
 const DISABLED_HTML_EN: &str = include_str!("ui/disabled.en.html");
@@ -64,6 +65,7 @@ pub(super) async fn asset(State(state): State<Arc<AppState>>, Path(file): Path<S
         "admin-i18n.js" if state.admin_enabled => ("text/javascript; charset=utf-8", ADMIN_I18N_JS),
         "admin-preview.js" if state.admin_enabled => ("text/javascript; charset=utf-8", ADMIN_PREVIEW_JS),
         "admin-reports.js" if state.admin_enabled => ("text/javascript; charset=utf-8", ADMIN_REPORTS_JS),
+        "admin-billing.js" if state.admin_enabled => ("text/javascript; charset=utf-8", ADMIN_BILLING_JS),
         _ => return StatusCode::NOT_FOUND.into_response(),
     };
     respond(StatusCode::OK, content_type, body, CSP)

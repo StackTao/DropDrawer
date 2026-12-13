@@ -479,6 +479,9 @@ pub struct RuntimeSettings {
     pub preview: PreviewSettings,
     #[serde(default)]
     pub terms: TermsSettings,
+    /// Plans and payment providers; edited only through `/api/admin/billing`.
+    #[serde(default)]
+    pub billing: crate::billing::BillingSettings,
 }
 
 fn default_true() -> bool {
@@ -507,6 +510,7 @@ impl Default for RuntimeSettings {
             client_policy: ClientPolicy::default(),
             preview: PreviewSettings::default(),
             terms: TermsSettings::default(),
+            billing: Default::default(),
         }
     }
 }

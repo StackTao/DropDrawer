@@ -32,6 +32,7 @@ mod assets;
 pub(crate) mod google;
 mod turnstile;
 mod auth;
+mod billing;
 mod dashboard;
 mod invites;
 pub(crate) mod passkeys;
@@ -93,6 +94,8 @@ pub fn router() -> Router<Arc<AppState>> {
         )
         .route("/api/admin/smtp/test", post(settings::test_smtp))
         .route("/api/admin/preview/test", post(preview::test_provider))
+        .route("/api/admin/billing", get(billing::get).put(billing::update))
+        .route("/api/admin/users/{id}/subscription", put(billing::grant))
         .route("/api/admin/users", get(users::list))
         .route("/api/admin/users/{id}", get(users::detail).delete(users::delete_user))
         .route("/api/admin/users/{id}/disable", post(users::set_disabled))

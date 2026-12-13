@@ -94,6 +94,7 @@ pub fn client_config(state: &AppState, user_id: &str) -> Result<protocol::Client
     let settings = state.runtime_settings();
     let user = state.db.user_policy(user_id).map_err(internal)?;
     let relay = state.db.account_relay(user_id).map_err(internal)?;
+    let plan = crate::billing::for_user(state, user_id).map_err(internal)?;
     let f = &settings.features;
     Ok(protocol::ClientConfig {
         server_version: env!("CARGO_PKG_VERSION").to_string(),
@@ -102,7 +103,7 @@ pub fn client_config(state: &AppState, user_id: &str) -> Result<protocol::Client
             share_create_enabled: f.share_create_enabled && !user.share_blocked,
             cloud_upload_enabled: f.cloud_upload_enabled && !user.upload_blocked,
             share_requires_passcode: settings.share_policy.require_passcode,
-            max_share_expires_hours: settings.share_policy.max_expires_hours,
+            max_share_expires_hours: plan.max_share_expires_hours,
             max_share_downloads: settings.share_policy.max_downloads_cap,
             max_item_ttl_hours: settings.limits.max_item_ttl_hours,
             disabled_storage_kinds: settings.storage_policy.disabled_backend_kinds.clone(),
@@ -114,6 +115,12 @@ pub fn client_config(state: &AppState, user_id: &str) -> Result<protocol::Client
         account_p2p_relay_url: relay,
         terms_outdated: terms_outdated(state, &settings, user_id)?,
         terms: settings.terms.info(),
+        billing: settings.billing.enabled.then(|| protocol::ClientBilling {
+            plan_id: plan.plan_id.clone(),
+            plan_name: plan.plan_name.clone(),
+            until: plan.until,
+            can_upgrade: settings.billing.plans.iter().any(|p| p.sellable()) && !settings.billing.providers().is_empty(),
+        }),
     })
 }
 
@@ -124,7 +131,7 @@ pub fn ensure_device_slot(
     platform: DevicePlatform,
     iroh_node_id: Option<&str>,
 ) -> Result<(), PolicyError> {
-    let Some(limit) = state.runtime_settings().limits.max_devices_per_user else {
+    let Some(limit) = crate::billing::for_user(state, user_id).map_err(internal)?.max_devices else {
         return Ok(());
     };
     let is_new = state
@@ -139,7 +146,7 @@ pub fn ensure_device_slot(
 }
 
 pub fn ensure_item_slot(state: &AppState, user_id: &str) -> Result<(), PolicyError> {
-    let Some(limit) = state.runtime_settings().limits.max_items_per_user else {
+    let Some(limit) = crate::billing::for_user(state, user_id).map_err(internal)?.max_items else {
         return Ok(());
     };
     if state.db.count_drawer_items(user_id).map_err(internal)? >= limit {
@@ -150,7 +157,7 @@ pub fn ensure_item_slot(state: &AppState, user_id: &str) -> Result<(), PolicyErr
 }
 
 pub fn ensure_team_item_slot(state: &AppState, team_id: &str) -> Result<(), PolicyError> {
-    let Some(limit) = state.runtime_settings().limits.max_items_per_team else {
+    let Some(limit) = crate::billing::for_team(state, team_id).map_err(internal)?.max_items_per_team else {
         return Ok(());
     };
     if state.db.count_team_items(team_id).map_err(internal)? >= limit {
@@ -211,12 +218,19 @@ pub fn ensure_upload_allowed(
 }
 
 /// Server-local quota for a storage owner (a user ID or `team:<id>`): the admin
-/// ceiling (per-user override, else server default; the team quota for teams)
-/// caps whatever was configured on the backend itself.
+/// ceiling (per-user override, else the plan's or server default; the owner's
+/// team quota for teams) caps whatever was configured on the backend itself.
 pub fn effective_local_quota(state: &AppState, owner: &str, backend_max: Option<u64>) -> Option<u64> {
     let admin_cap = match crate::db::owner_team(owner) {
-        Some(_) => state.runtime_settings().limits.team_local_quota_bytes,
-        None => state.db.user_policy(owner).ok().and_then(|p| p.local_quota_bytes),
+        Some(team) => crate::billing::for_team(state, team)
+            .map(|e| e.team_local_quota_bytes)
+            .unwrap_or_else(|_| state.runtime_settings().limits.team_local_quota_bytes),
+        None => state
+            .db
+            .user_policy(owner)
+            .ok()
+            .and_then(|p| p.local_quota_bytes)
+            .or_else(|| crate::billing::for_user(state, owner).ok().and_then(|e| e.local_quota_bytes)),
     }
     .or_else(|| state.default_user_local_quota_bytes());
     match (backend_max, admin_cap) {
@@ -386,8 +400,9 @@ pub fn share_terms(
         (None, Some(cap)) => Some(cap),
         (v, None) => v,
     };
+    let max_hours = crate::billing::for_user(state, user_id).map_err(internal)?.max_share_expires_hours;
     Ok(ShareTerms {
-        expires_hours: clamp(expires_hours, policy.max_expires_hours),
+        expires_hours: clamp(expires_hours, max_hours),
         max_downloads: clamp(max_downloads, policy.max_downloads_cap),
     })
 }
@@ -436,6 +451,20 @@ pub fn ensure_share_access(state: &AppState, owner_id: &str) -> Result<(), Polic
         Some(owner) if !owner.disabled => Ok(()),
         _ => Err(forbidden(t!("分享者的账号已停用，外链不可用", "The owner's account is disabled, so this link is unavailable"))),
     }
+}
+
+/// Creating a team: the plan must include teams and leave room for one more.
+pub fn ensure_team_creation(state: &AppState, user_id: &str) -> Result<(), PolicyError> {
+    let plan = crate::billing::for_user(state, user_id).map_err(internal)?;
+    if !plan.teams {
+        return Err(forbidden(t!("当前套餐不含团队功能，升级后可创建团队", "Your plan doesn't include teams. Upgrade to create one")));
+    }
+    if let Some(limit) = plan.max_teams
+        && state.db.count_owned_teams(user_id).map_err(internal)? >= limit
+    {
+        return Err(forbidden(tf!("当前套餐最多可创建 {limit} 个团队", "Your plan allows up to {limit} teams")));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -502,3 +531,4 @@ mod tests {
         assert!(ensure_endpoints_allowed(&settings, &public).await.is_ok());
     }
 }
+

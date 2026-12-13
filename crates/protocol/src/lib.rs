@@ -756,6 +756,22 @@ pub struct ClientConfig {
     /// and send `POST /api/auth/me/terms`.
     #[serde(default)]
     pub terms_outdated: bool,
+    /// The account's plan on a server that sells them; absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub billing: Option<ClientBilling>,
+}
+
+/// Plan summary for clients (`GET /api/billing` has the details).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ClientBilling {
+    pub plan_id: Option<String>,
+    pub plan_name: Option<String>,
+    /// End of the paid period; absent on the free plan.
+    #[serde(default)]
+    pub until: Option<DateTime<Utc>>,
+    /// Paid plans exist and a payment provider is set up.
+    #[serde(default)]
+    pub can_upgrade: bool,
 }
 
 /// Which push services the server is configured for.

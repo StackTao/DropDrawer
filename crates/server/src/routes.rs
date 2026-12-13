@@ -1,5 +1,7 @@
 pub(crate) mod browser_share;
 mod account;
+mod billing;
+mod billing_webhooks;
 mod devices;
 mod downloads;
 mod google_drive_oauth;
@@ -127,6 +129,15 @@ pub fn build_router_with_cors(state: Arc<AppState>, allowed_origins: Option<&[St
             put(register_push_token).delete(delete_push_token),
         )
         .route("/api/client/config", get(client_config))
+        .route("/api/billing", get(billing::overview))
+        .route("/api/billing/checkout", post(billing::checkout))
+        .route("/api/billing/portal", post(billing::portal))
+        .route("/api/billing/orders/{id}", get(billing::order_status))
+        .route("/api/billing/webhooks/stripe", post(billing_webhooks::stripe_webhook))
+        .route("/api/billing/webhooks/alipay", post(billing_webhooks::alipay_webhook))
+        .route("/api/billing/webhooks/wechat", post(billing_webhooks::wechat_webhook))
+        .route("/billing/return", get(billing_webhooks::return_page))
+        .route("/billing/pay/{id}", get(billing_webhooks::wechat_pay_page))
         .route("/api/client/relay", put(set_account_relay))
         // Storage backends & built-in OAuth helpers
         .route(

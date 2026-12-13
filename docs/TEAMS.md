@@ -87,7 +87,7 @@ CREATE INDEX idx_drawer_items_team_created ON drawer_items(team_id, created_at D
 
 | 接口 | 权限 |
 | --- | --- |
-| `POST /api/teams` 创建 | 任何用户（受 `policy` 限额，见 #24） |
+| `POST /api/teams` 创建 | 任何用户；开启计费时要求套餐包含团队功能，并受 `max_teams` 限制（`policy::ensure_team_creation`，见 docs/BILLING.md） |
 | `GET /api/teams` 我所在的团队及角色 | 登录 |
 | `PATCH /api/teams/{id}` 改名 | admin |
 | `DELETE /api/teams/{id}` | owner |

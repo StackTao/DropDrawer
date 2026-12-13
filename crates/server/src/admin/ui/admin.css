@@ -1123,3 +1123,7 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
 }
+
+/* Billing page */
+.stack { display: flex; flex-direction: column; gap: 12px; }
+.stack .card .toolbar { margin-bottom: 10px; }

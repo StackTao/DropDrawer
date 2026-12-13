@@ -133,6 +133,7 @@ pub(super) async fn create_team(
     Json(req): Json<TeamName>,
 ) -> Result<Json<TeamInfo>, (StatusCode, String)> {
     let name = checked_name(&req.name)?;
+    crate::policy::ensure_team_creation(&state, &auth.user_id)?;
     let created = state
         .db
         .create_team(&Uuid::new_v4().to_string(), &name, &auth.user_id)
