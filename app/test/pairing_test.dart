@@ -58,7 +58,7 @@ class _Controller extends DropDrawerController {
   }
 
   @override
-  Future<void> approvePairing(PairTarget target) async =>
+  Future<void> approvePairing(PairTarget target, {String? e2eePublicKey}) async =>
       approved.add(target.toJson());
 }
 

@@ -19,6 +19,7 @@ import '../models/models.dart';
 import '../models/teams.dart';
 import '../services/api_client.dart';
 import '../services/desktop_delivery.dart';
+import '../services/e2ee_key_store.dart';
 import '../services/session_token_store.dart';
 import '../services/drawer_window_service.dart';
 import '../services/app_log.dart';
@@ -26,6 +27,7 @@ import '../services/p2p_ffi.dart';
 import '../services/transfer_reporter.dart';
 import 'app_update_controller.dart';
 import 'clipboard_sync.dart';
+import 'e2ee_session.dart';
 import 'lan_controller.dart';
 import '../l10n/l10n.dart';
 
@@ -39,6 +41,8 @@ part 'drawer_controller_files.dart';
 part 'drawer_controller_settings.dart';
 part 'drawer_controller_teams.dart';
 part 'drawer_controller_billing.dart';
+part 'drawer_controller_e2ee.dart';
+part 'drawer_controller_support.dart';
 
 /// Keep a listener group only while a row or detail view is mounted.
 class _ItemTransferListenable implements Listenable {
@@ -76,6 +80,9 @@ class DropDrawerController extends ChangeNotifier {
 
   final DrawerWindowService windowService = DrawerWindowService();
   final P2pFfiBridge p2p = P2pFfiBridge();
+
+  /// End-to-end encryption keys and state (`drawer_controller_e2ee.dart`).
+  late final E2eeSession e2ee = E2eeSession(p2p, SecureE2eeKeyStore());
 
   /// Sharing with nearby devices, signed in or not.
   late final LanController lan = LanController(
@@ -495,7 +502,13 @@ class DropDrawerController extends ChangeNotifier {
   Future<PairStart> startPairingSignIn(String url) async {
     final api = ApiClient(baseUrl: url.trim().replaceAll(RegExp(r'/+$'), ''));
     _pairingApi = api;
-    return api.startPairing(deviceName: deviceName, platform: _platformName());
+    // A key pair the approving device can hand the encryption key to.
+    e2ee.pairingKeys = p2p.supportsE2ee ? e2ee.newDeviceKeys() : null;
+    return api.startPairing(
+      deviceName: deviceName,
+      platform: _platformName(),
+      e2eePublicKey: e2ee.pairingKeys?.publicKey,
+    );
   }
 
   /// Checks once whether another device approved [start]; signs in if so.
@@ -505,7 +518,15 @@ class DropDrawerController extends ChangeNotifier {
     final session = await api.pollPairing(start);
     if (session == null || !identical(api, _pairingApi)) return false;
     _pairingApi = null;
-    final (tok, profile) = session;
+    final (tok, profile, sealedKey) = session;
+    final pairing = e2ee.pairingKeys;
+    if (pairing != null && sealedKey != null) {
+      try {
+        e2ee.pairingKeys = pairing.withAccountKey(e2ee.open(pairing, sealedKey));
+      } catch (_) {
+        // Not for this key: the device asks for approval after signing in.
+      }
+    }
     await _finishAuthentication(api, tok, profile);
     return true;
   }
@@ -516,10 +537,12 @@ class DropDrawerController extends ChangeNotifier {
     return api.inspectPairing(target);
   }
 
-  Future<void> approvePairing(PairTarget target) async {
+  /// Approves a sign-in; hands over the encryption key when the new device
+  /// sent a public key ([PairInfo.e2eePublicKey]) and this device has it.
+  Future<void> approvePairing(PairTarget target, {String? e2eePublicKey}) async {
     final api = _api;
     if (api == null) throw StateError('signed out');
-    await api.approvePairing(target);
+    await api.approvePairing(target, e2eeSealedKey: _pairingSealedKey(e2eePublicKey));
   }
 
   Future<void>? _recoveringP2p;
@@ -600,13 +623,16 @@ class DropDrawerController extends ChangeNotifier {
     final preview = trimmed.length > 36
         ? '${trimmed.substring(0, 36)}...'
         : trimmed;
+    final sealed = _sealText(trimmed);
     await api.createItem(
       deviceId: deviceId!,
       kind: 'text',
-      name: preview,
-      size: utf8.encode(trimmed).length,
+      // An encrypted text's name must not carry its words.
+      name: sealed.record == null ? preview : l10n.e2eeTextItemName,
+      size: sealed.size,
       mimeType: 'text/plain',
-      textContent: trimmed,
+      textContent: sealed.text,
+      encryption: sealed.record,
       transferMode: 'cloud_cached',
       ttlHours: defaultTtlHours > 0 ? defaultTtlHours : null,
       targetDeviceIds: activeSendTargets,
@@ -762,35 +788,4 @@ class DropDrawerController extends ChangeNotifier {
     if (api == null) throw StateError('Not connected');
     return api.reconnectGoogleDrive(id);
   }
-}
-
-/// A dropped file that has not become a drawer item yet.
-class PendingDrop {
-  final String id;
-  final String name;
-
-  PendingDrop({required this.id, required this.name});
-}
-
-/// User-facing text for an error from [ApiClient] or the controller: drops the
-/// `HttpException:` / `HTTP 4xx:` / `Bad state:` prefixes and keeps the server's message.
-String describeError(Object error) {
-  final message = _serverMessage(error);
-  if (message != null) return message;
-  return error
-      .toString()
-      .replaceFirst('HttpException: ', '')
-      .replaceFirst('Bad state: ', '');
-}
-
-/// Body of an `HttpException('HTTP <code>: <body>')` from [ApiClient], if any.
-String? _serverMessage(Object error) {
-  final text = error.toString();
-  final idx = text.indexOf(RegExp(r'HTTP \d{3}: '));
-  if (idx < 0) return null;
-  final body = text
-      .substring(idx)
-      .replaceFirst(RegExp(r'HTTP \d{3}: '), '')
-      .trim();
-  return body.isEmpty ? null : body;
 }

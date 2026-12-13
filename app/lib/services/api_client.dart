@@ -15,6 +15,7 @@ import '../models/teams.dart';
 import '../l10n/l10n.dart';
 
 part 'api_client_billing.dart';
+part 'api_client_e2ee.dart';
 part 'api_client_teams.dart';
 
 /// Files larger than this skip pure-Dart client-side pre-hashing before
@@ -322,12 +323,20 @@ class ApiClient {
     return (token!, UserProfile.fromJson(data['user'] as Map<String, dynamic>));
   }
 
-  Future<PairStart> startPairing({required String deviceName, required String platform}) async {
+  Future<PairStart> startPairing({
+    required String deviceName,
+    required String platform,
+    String? e2eePublicKey,
+  }) async {
     final response = await http
         .post(
           Uri.parse('$_cleanBase/api/auth/pair/start'),
           headers: _headers(),
-          body: jsonEncode({'device_name': deviceName, 'platform': platform}),
+          body: jsonEncode({
+            'device_name': deviceName,
+            'platform': platform,
+            'e2ee_public_key': ?e2eePublicKey,
+          }),
         )
         .timeout(const Duration(seconds: 10));
     _check(response);
@@ -335,8 +344,9 @@ class ApiClient {
   }
 
   /// `null` while waiting for approval; throws [PairingExpiredException] once
-  /// the request is gone.
-  Future<(String, UserProfile)?> pollPairing(PairStart start) async {
+  /// the request is gone. The third value is the encryption account key
+  /// sealed to this device, when the approver handed it over.
+  Future<(String, UserProfile, String?)?> pollPairing(PairStart start) async {
     final response = await http
         .post(
           Uri.parse('$_cleanBase/api/auth/pair/poll'),
@@ -349,7 +359,11 @@ class ApiClient {
     final data = jsonDecode(response.body) as Map<String, dynamic>?;
     if (data == null) return null;
     token = data['token'] as String;
-    return (token!, UserProfile.fromJson(data['user'] as Map<String, dynamic>));
+    return (
+      token!,
+      UserProfile.fromJson(data['user'] as Map<String, dynamic>),
+      data['e2ee_sealed_key'] as String?,
+    );
   }
 
   Future<PairInfo> inspectPairing(PairTarget target) async {
@@ -365,12 +379,12 @@ class ApiClient {
     return PairInfo.fromJson(jsonDecode(response.body) as Map<String, dynamic>);
   }
 
-  Future<void> approvePairing(PairTarget target) async {
+  Future<void> approvePairing(PairTarget target, {String? e2eeSealedKey}) async {
     final response = await http
         .post(
           Uri.parse('$_cleanBase/api/auth/pair/approve'),
           headers: _headers(),
-          body: jsonEncode(target.toJson()),
+          body: jsonEncode({...target.toJson(), 'e2ee_sealed_key': ?e2eeSealedKey}),
         )
         .timeout(const Duration(seconds: 10));
     if (response.statusCode == 404) throw const PairingExpiredException();
@@ -605,6 +619,7 @@ class ApiClient {
     String? idempotencyKey,
     List<String> targetDeviceIds = const [],
     String? teamId,
+    ItemEncryption? encryption,
   }) async {
     final resp = await http.post(
       Uri.parse('$_cleanBase/api/drawer/items${_spaceQuery(teamId)}'),
@@ -622,6 +637,7 @@ class ApiClient {
         'storage_backend_id': storageBackendId,
         'ttl_hours': ttlHours,
         if (targetDeviceIds.isNotEmpty) 'target_device_ids': targetDeviceIds,
+        'encryption': ?encryption?.toJson(),
       }),
     );
     _check(resp);

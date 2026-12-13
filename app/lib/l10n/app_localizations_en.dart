@@ -3267,4 +3267,101 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get auditBrandingLogo => 'changed the share page logo';
+
+  @override
+  String get e2eeNeedsKey =>
+      'This device doesn\'t have the encryption key yet. Approve it or enter the recovery code in End-to-end encryption.';
+
+  @override
+  String get e2eeTitle => 'End-to-end encryption';
+
+  @override
+  String get e2eeIntro =>
+      'When on, new files, text and thumbnails in your own drawer are encrypted on this device before upload; the server stores only ciphertext. Names, sizes and times stay readable.';
+
+  @override
+  String get e2eeUnavailable =>
+      'This version or server doesn\'t support end-to-end encryption';
+
+  @override
+  String get e2eeOff => 'Off';
+
+  @override
+  String get e2eeOn => 'On';
+
+  @override
+  String get e2eeLocked => 'On; this device doesn\'t have the key yet';
+
+  @override
+  String get e2eeTurnOn => 'Turn on end-to-end encryption';
+
+  @override
+  String get e2eeTurnOnConfirm =>
+      'Turning it on creates a recovery code. If you lose every device and the code, encrypted content can\'t be recovered, not even by the server.';
+
+  @override
+  String get e2eeRecoveryCodeTitle => 'Save your recovery code';
+
+  @override
+  String get e2eeRecoveryCodeBody =>
+      'Write this code down or keep it in a password manager. It\'s shown only this once.';
+
+  @override
+  String get e2eeRecoveryCodeSaved => 'I\'ve saved it';
+
+  @override
+  String get e2eeEnterRecovery => 'Enter recovery code';
+
+  @override
+  String get e2eeRecoveryHint =>
+      '56 letters and digits; spaces and hyphens are fine';
+
+  @override
+  String get e2eeRecoveryWrong => 'That recovery code isn\'t right';
+
+  @override
+  String get e2eeUnlocked => 'This device now has the encryption key';
+
+  @override
+  String get e2eeWaitingDevices => 'Devices waiting for the key';
+
+  @override
+  String get e2eeApprove => 'Approve';
+
+  @override
+  String get e2eeApproveConfirm =>
+      'Approve only your own devices. Once approved, it can open all encrypted content.';
+
+  @override
+  String e2eeApproved(String name) {
+    return 'Handed the key to $name';
+  }
+
+  @override
+  String get e2eeLockedHint =>
+      'Approve this device from End-to-end encryption on a device that has the key, or enter the recovery code.';
+
+  @override
+  String get e2eeLockedItem => 'Encrypted; this device doesn\'t have the key';
+
+  @override
+  String get e2eeTrustNote =>
+      'Share pages can\'t open encrypted items yet, so they can\'t be shared by link. Team drawers aren\'t encrypted yet.';
+
+  @override
+  String e2eePairFingerprint(String code) {
+    return 'Check the security code: $code';
+  }
+
+  @override
+  String get e2eePairFingerprintHint =>
+      'Make sure the new device shows the same code before you approve.';
+
+  @override
+  String e2eeFailed(Object error) {
+    return 'End-to-end encryption failed: $error';
+  }
+
+  @override
+  String get e2eeTextItemName => 'Text';
 }

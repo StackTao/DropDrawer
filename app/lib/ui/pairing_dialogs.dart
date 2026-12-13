@@ -158,6 +158,15 @@ class _PairingSignInDialogState extends State<_PairingSignInDialog> {
                 '${l10n.pairWaiting} · ${l10n.pairExpiresIn(left < 0 ? 0 : left)}',
                 style: TextStyle(fontSize: 11, color: MacPalette.textSecondary),
               ),
+              // The approving device shows the same code before it hands
+              // over the encryption key.
+              if (widget.controller.ownPairingFingerprint case final code?) ...[
+                const SizedBox(height: 8),
+                Text(
+                  l10n.e2eePairFingerprint(code),
+                  style: TextStyle(fontSize: 12, color: MacPalette.textSecondary),
+                ),
+              ],
             ],
           ],
         ),
@@ -247,7 +256,7 @@ class _ApprovePairingDialogState extends State<_ApprovePairingDialog> {
     if (target == null) return;
     setState(() => _busy = true);
     try {
-      await widget.controller.approvePairing(target);
+      await widget.controller.approvePairing(target, e2eePublicKey: _info?.e2eePublicKey);
       widget.controller.setBanner(l10n.pairApproved);
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
@@ -302,6 +311,14 @@ class _ApprovePairingDialogState extends State<_ApprovePairingDialog> {
               Text(info.platform, style: note),
               const SizedBox(height: 10),
               Text(l10n.pairAllowHint, style: note),
+              if (widget.controller.pairingFingerprint(info.e2eePublicKey) case final code?) ...[
+                const SizedBox(height: 10),
+                Text(
+                  l10n.e2eePairFingerprint(code),
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: MacPalette.textPrimary),
+                ),
+                Text(l10n.e2eePairFingerprintHint, style: note),
+              ],
             ],
             if (_error != null) ...[
               const SizedBox(height: 8),

@@ -312,6 +312,7 @@ extension DrawerAccount on DropDrawerController {
     unawaited(_transferReports.flush());
     _transferReports.reset();
 
+    await _forgetE2eeKeys();
     token = null;
     user = null;
     accountInfo = null;
@@ -362,6 +363,8 @@ extension DrawerAccount on DropDrawerController {
     } catch (_) {}
     if (!identical(_api, api)) return;
     unawaited(refreshTeams());
+    await refreshE2ee();
+    if (!identical(_api, api)) return;
     unawaited(_connectWs());
 
     if (windowService.supportsEdgeDrawer) {

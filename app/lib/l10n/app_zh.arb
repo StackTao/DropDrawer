@@ -2066,5 +2066,53 @@
   "brandColorInvalid": "颜色格式应为 #RRGGBB",
   "brandNotInPlan": "团队所有者的套餐不含品牌页，升级后可以设置。",
   "auditBrandingUpdate": "修改了分享页品牌",
-  "auditBrandingLogo": "修改了分享页 Logo"
+  "auditBrandingLogo": "修改了分享页 Logo",
+  "e2eeNeedsKey": "这台设备还没有端到端加密密钥，请先在「端到端加密」里批准或输入恢复码",
+  "e2eeTitle": "端到端加密",
+  "e2eeIntro": "开启后，新放进个人抽屉的文件、文字和缩略图在本机加密后再上传，服务器只存密文。文件名、大小和时间仍是明文。",
+  "e2eeUnavailable": "这个版本或服务器不支持端到端加密",
+  "e2eeOff": "未开启",
+  "e2eeOn": "已开启",
+  "e2eeLocked": "已开启，这台设备还没有密钥",
+  "e2eeTurnOn": "开启端到端加密",
+  "e2eeTurnOnConfirm": "开启后会生成一个恢复码。丢失所有设备又没有恢复码时，加密内容将无法找回，服务器也帮不了你。",
+  "e2eeRecoveryCodeTitle": "保存恢复码",
+  "e2eeRecoveryCodeBody": "把下面的恢复码抄下来或存进密码管理器。它只显示这一次。",
+  "e2eeRecoveryCodeSaved": "我已保存",
+  "e2eeEnterRecovery": "输入恢复码",
+  "e2eeRecoveryHint": "56 位字母和数字，可以带空格或连字符",
+  "e2eeRecoveryWrong": "恢复码不正确",
+  "e2eeUnlocked": "这台设备已拿到加密密钥",
+  "e2eeWaitingDevices": "等待批准的设备",
+  "e2eeApprove": "批准",
+  "e2eeApproveConfirm": "只批准你自己的设备。确认后这台设备可以解开所有加密内容。",
+  "e2eeApproved": "已把密钥交给 {name}",
+  "@e2eeApproved": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "e2eeLockedHint": "在另一台已有密钥的设备上打开「端到端加密」批准这台设备，或输入恢复码。",
+  "e2eeLockedItem": "已加密，这台设备还没有密钥",
+  "e2eeTrustNote": "分享页暂不能打开加密条目，加密条目不能生成外链。团队抽屉暂不加密。",
+  "e2eePairFingerprint": "核对安全码：{code}",
+  "@e2eePairFingerprint": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "e2eePairFingerprintHint": "确认新设备上显示的安全码相同，再批准。",
+  "e2eeFailed": "端到端加密操作失败：{error}",
+  "@e2eeFailed": {
+    "placeholders": {
+      "error": {
+        "type": "Object"
+      }
+    }
+  },
+  "e2eeTextItemName": "文字"
 }

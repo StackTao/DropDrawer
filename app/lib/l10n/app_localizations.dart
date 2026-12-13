@@ -5175,6 +5175,168 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'修改了分享页 Logo'**
   String get auditBrandingLogo;
+
+  /// No description provided for @e2eeNeedsKey.
+  ///
+  /// In zh, this message translates to:
+  /// **'这台设备还没有端到端加密密钥，请先在「端到端加密」里批准或输入恢复码'**
+  String get e2eeNeedsKey;
+
+  /// No description provided for @e2eeTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'端到端加密'**
+  String get e2eeTitle;
+
+  /// No description provided for @e2eeIntro.
+  ///
+  /// In zh, this message translates to:
+  /// **'开启后，新放进个人抽屉的文件、文字和缩略图在本机加密后再上传，服务器只存密文。文件名、大小和时间仍是明文。'**
+  String get e2eeIntro;
+
+  /// No description provided for @e2eeUnavailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'这个版本或服务器不支持端到端加密'**
+  String get e2eeUnavailable;
+
+  /// No description provided for @e2eeOff.
+  ///
+  /// In zh, this message translates to:
+  /// **'未开启'**
+  String get e2eeOff;
+
+  /// No description provided for @e2eeOn.
+  ///
+  /// In zh, this message translates to:
+  /// **'已开启'**
+  String get e2eeOn;
+
+  /// No description provided for @e2eeLocked.
+  ///
+  /// In zh, this message translates to:
+  /// **'已开启，这台设备还没有密钥'**
+  String get e2eeLocked;
+
+  /// No description provided for @e2eeTurnOn.
+  ///
+  /// In zh, this message translates to:
+  /// **'开启端到端加密'**
+  String get e2eeTurnOn;
+
+  /// No description provided for @e2eeTurnOnConfirm.
+  ///
+  /// In zh, this message translates to:
+  /// **'开启后会生成一个恢复码。丢失所有设备又没有恢复码时，加密内容将无法找回，服务器也帮不了你。'**
+  String get e2eeTurnOnConfirm;
+
+  /// No description provided for @e2eeRecoveryCodeTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'保存恢复码'**
+  String get e2eeRecoveryCodeTitle;
+
+  /// No description provided for @e2eeRecoveryCodeBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'把下面的恢复码抄下来或存进密码管理器。它只显示这一次。'**
+  String get e2eeRecoveryCodeBody;
+
+  /// No description provided for @e2eeRecoveryCodeSaved.
+  ///
+  /// In zh, this message translates to:
+  /// **'我已保存'**
+  String get e2eeRecoveryCodeSaved;
+
+  /// No description provided for @e2eeEnterRecovery.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入恢复码'**
+  String get e2eeEnterRecovery;
+
+  /// No description provided for @e2eeRecoveryHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'56 位字母和数字，可以带空格或连字符'**
+  String get e2eeRecoveryHint;
+
+  /// No description provided for @e2eeRecoveryWrong.
+  ///
+  /// In zh, this message translates to:
+  /// **'恢复码不正确'**
+  String get e2eeRecoveryWrong;
+
+  /// No description provided for @e2eeUnlocked.
+  ///
+  /// In zh, this message translates to:
+  /// **'这台设备已拿到加密密钥'**
+  String get e2eeUnlocked;
+
+  /// No description provided for @e2eeWaitingDevices.
+  ///
+  /// In zh, this message translates to:
+  /// **'等待批准的设备'**
+  String get e2eeWaitingDevices;
+
+  /// No description provided for @e2eeApprove.
+  ///
+  /// In zh, this message translates to:
+  /// **'批准'**
+  String get e2eeApprove;
+
+  /// No description provided for @e2eeApproveConfirm.
+  ///
+  /// In zh, this message translates to:
+  /// **'只批准你自己的设备。确认后这台设备可以解开所有加密内容。'**
+  String get e2eeApproveConfirm;
+
+  /// No description provided for @e2eeApproved.
+  ///
+  /// In zh, this message translates to:
+  /// **'已把密钥交给 {name}'**
+  String e2eeApproved(String name);
+
+  /// No description provided for @e2eeLockedHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'在另一台已有密钥的设备上打开「端到端加密」批准这台设备，或输入恢复码。'**
+  String get e2eeLockedHint;
+
+  /// No description provided for @e2eeLockedItem.
+  ///
+  /// In zh, this message translates to:
+  /// **'已加密，这台设备还没有密钥'**
+  String get e2eeLockedItem;
+
+  /// No description provided for @e2eeTrustNote.
+  ///
+  /// In zh, this message translates to:
+  /// **'分享页暂不能打开加密条目，加密条目不能生成外链。团队抽屉暂不加密。'**
+  String get e2eeTrustNote;
+
+  /// No description provided for @e2eePairFingerprint.
+  ///
+  /// In zh, this message translates to:
+  /// **'核对安全码：{code}'**
+  String e2eePairFingerprint(String code);
+
+  /// No description provided for @e2eePairFingerprintHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'确认新设备上显示的安全码相同，再批准。'**
+  String get e2eePairFingerprintHint;
+
+  /// No description provided for @e2eeFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'端到端加密操作失败：{error}'**
+  String e2eeFailed(Object error);
+
+  /// No description provided for @e2eeTextItemName.
+  ///
+  /// In zh, this message translates to:
+  /// **'文字'**
+  String get e2eeTextItemName;
 }
 
 class _AppLocalizationsDelegate

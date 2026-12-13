@@ -242,13 +242,16 @@ extension DrawerSocket on DropDrawerController {
         // The snapshot carries the account's own drawer only.
         if (teamId == null) {
           items = (pMap['items'] as List<dynamic>)
-              .map((e) => DrawerItem.fromJson(e as Map<String, dynamic>))
+              .map((e) => e2ee.readable(DrawerItem.fromJson(e as Map<String, dynamic>)))
               .toList();
         }
         _resumePendingCloudUploads();
         break;
       case 'teams_changed':
         unawaited(refreshTeams());
+        break;
+      case 'e2ee_changed':
+        unawaited(refreshE2ee());
         break;
       case 'device_updated':
         _deviceRevision++;
@@ -287,11 +290,15 @@ extension DrawerSocket on DropDrawerController {
             targetDeviceIds: it.targetDeviceIds,
             teamId: it.teamId,
             addedBy: it.addedBy,
+            encryption: it.encryption,
+            storedSize: it.storedSize,
+            sealedText: it.sealedText,
+            sealedThumbnail: it.sealedThumbnail,
           );
         }).toList();
         break;
       case 'item_added':
-        final item = DrawerItem.fromJson(payload as Map<String, dynamic>);
+        final item = e2ee.readable(DrawerItem.fromJson(payload as Map<String, dynamic>));
         if (item.teamId != teamId) break;
         final isNew = items.every((e) => e.id != item.id);
         items.removeWhere((e) => e.id == item.id);
@@ -299,7 +306,7 @@ extension DrawerSocket on DropDrawerController {
         if (isNew) _notifyNewItem(item);
         break;
       case 'item_updated':
-        final item = DrawerItem.fromJson(payload as Map<String, dynamic>);
+        final item = e2ee.readable(DrawerItem.fromJson(payload as Map<String, dynamic>));
         if (item.teamId != teamId) break;
         final idx = items.indexWhere((e) => e.id == item.id);
         if (idx >= 0) {

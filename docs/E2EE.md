@@ -1,6 +1,6 @@
 # 云端端到端加密设计（路线图 #22）
 
-状态：第一阶段（加密内核 `crates/p2p-core/src/e2ee.rs`）已实现。第二阶段的服务端已实现：`crate::e2ee`（格式校验）、`db/e2ee.rs`、`routes/e2ee.rs`、配对带密钥、条目的 `encryption` 字段（测试在 `crates/server/tests/e2ee.rs`）。
+状态：第一阶段（加密内核 `crates/p2p-core/src/e2ee.rs`）已实现。第二阶段的服务端已实现：`crate::e2ee`（格式校验）、`db/e2ee.rs`、`routes/e2ee.rs`、配对带密钥、条目的 `encryption` 字段（测试在 `crates/server/tests/e2ee.rs`）。Flutter 客户端已接入（见第 5 节）。
 
 ## 1. 目标与范围
 
@@ -114,6 +114,7 @@ ALTER TABLE share_links ADD COLUMN encrypted INTEGER NOT NULL DEFAULT 0;
 - 去重：`UploadPlan::AlreadyCached` 现在按 `content_sha256` 判断。加密后每次 CK 不同，密文不同，自然不会和明文或其他加密条目命中，不用特殊处理；`content_sha256` 一律是密文的摘要。
 - `blake3_hash`（P2P 副本匹配用）对加密条目改成「用 AK 派生的键做 keyed BLAKE3」，同账号设备仍能匹配副本，服务端看不出两个条目内容相同。P2P 本身传明文（链路已加密），接收方按明文 BLAKE3 校验，这个值由发送方在令牌里给。
 - `text_content`、`thumbnail_base64` 对加密条目存 `DDE1` 密文的 base64。服务端的文字长度限额按密文算。
+- 加密条目的上传大小必须等于条目的 `size`（`routes/items.rs::encrypted_size_matches`，流式上传、直传计划和直传确认都查）：客户端出错把明文传上来时被拒绝，不会存进别的设备要解密的条目。
 - 推送（4b）对加密条目不变：只含设备名和文件名；第三阶段加密文件名后，推送改成「一个文件」。
 
 ### 4.4 外链分享
@@ -129,14 +130,20 @@ ALTER TABLE share_links ADD COLUMN encrypted INTEGER NOT NULL DEFAULT 0;
 
 - **Rust 内核**：`e2ee.rs` 提供分块加解密、CK/AK 封装、X25519 封装、恢复码编解码，经一个 FFI 入口 `dropdrawer_p2p_e2ee(req_json)` 导出（`ffi/e2ee.rs`，按 `op` 分派：`new_account`、`device_keypair`、`seal`、`open`、`recover`、`new_content_key`、`unwrap_content_key`、`encrypt_file`、`decrypt_file`、`encrypt_bytes`、`decrypt_bytes`、`encrypted_len`、`fingerprint`；密钥和小段数据用 base64）。新增操作不用新增符号。Flutter 和 iOS 都调它，不各写一份。
 - **大文件**：FFI 按文件路径加密到临时文件（同卷），不经 Dart/Swift 内存；上传完删临时文件。解密也是写同卷临时文件再原子改名（沿用第 7 条）。
-- **Flutter**：`api_client.dart` 上传前加密、下载后解密；AK 和设备私钥存 `flutter_secure_storage`（macOS Keychain、Windows DPAPI、Linux libsecret，没有时拒绝开启加密）。
+- **Flutter**（已完成）：
+  - `state/e2ee_session.dart` 持有本设备的密钥和账号状态，所有密码学操作都经 `P2pFfiBridge.e2ee`（大文件在后台 isolate 里跑）；`drawer_controller_e2ee.dart` 负责和服务端交互：`refreshE2ee`（登录后和收到 `e2ee_changed` 时运行，登记本设备公钥、取回别的设备交来的 AK）、`enableE2ee`（先存 AK 再通知服务端，返回只显示一次的恢复码）、`recoverE2ee`、`approveE2eeDevice`。
+  - AK 和设备私钥存 `flutter_secure_storage`（`services/e2ee_key_store.dart`，按服务器和账号分开，写入后读回核对）；退出登录时删除。
+  - 状态就绪且在个人抽屉时，新文字、文件和缩略图都加密；加密文字的条目名统一叫「文字」，不带内容。上传时先把文件加密到应用支持目录再传，传完删除；云端下载先落到目标目录里的隐藏文件，解密到另一个隐藏文件再 `rename` 到目标路径（第 7 条）。P2P 仍传明文。
+  - 条目到达时（列表、WebSocket、新建）用 AK 解开文字和缩略图；没有 AK 时显示「已加密，这台设备还没有密钥」，大小显示 `plain_size`。
+  - 扫码配对时新设备在 `start` 里带公钥，等待页显示它的安全码；批准的设备显示同一个安全码，确认后把 AK 封装给它。
+  - 设置页「端到端加密」（`ui/e2ee_view.dart`）：开启、输入恢复码、批准等待中的设备（显示安全码）。
 - **iOS**：`APIClient.swift`；AK 存 Keychain，访问组用 App Group 让分享扩展也能加密上传。
 - **设置**：「端到端加密」开关、显示 / 重新生成恢复码、「移除设备并轮换密钥」。开启后新条目默认加密；已有条目不自动重加密，提供手动「加密已有云端文件」。
 
 ## 6. 分阶段
 
 1. **内核**（已完成）：`e2ee.rs` + 单元测试 + 固定测试向量（`crates/p2p-core/tests/e2ee_vectors.json`，用 `node:crypto` 独立生成；`e2ee_vectors.test.mjs` 用 WebCrypto 解密同一组向量）。FFI 导出留到第二阶段和客户端一起做。
-2. **账号与条目**：数据表、接口、配对带密钥（服务端已完成）；Flutter/iOS 上传下载加密；文字和缩略图加密。
+2. **账号与条目**：数据表、接口、配对带密钥（服务端已完成）；Flutter 上传下载加密、文字和缩略图加密（已完成）；iOS。
 3. **分享页**：`e2ee.mjs`、分享密钥、下载与内置预览；`public_share_preview.test.mjs` 加加密分享用例。
 4. **元数据与剪贴板**：文件名加密、剪贴板同步加密、轮换密钥。
 

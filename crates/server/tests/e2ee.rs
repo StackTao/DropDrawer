@@ -165,6 +165,28 @@ async fn encrypted_items_must_fit_the_account_and_cannot_be_shared_yet() {
 
     // Share pages can't decrypt yet, so no links for encrypted items.
     let id = created["id"].as_str().unwrap();
+
+    // Only the ciphertext the item was made for can be uploaded: a plaintext
+    // upload has a different size.
+    let upload = |bytes: usize| {
+        Request::builder()
+            .method("PUT")
+            .uri(format!("/api/drawer/items/{id}/upload"))
+            .header(header::AUTHORIZATION, format!("Bearer {alice}"))
+            .body(Body::from(vec![0u8; bytes]))
+            .unwrap()
+    };
+    let status = app.clone().oneshot(upload(plain as usize)).await.unwrap().status();
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let plan = json!({"size": plain});
+    let (status, _) = call(&app, "POST", &format!("/api/drawer/items/{id}/upload-plan"), Some(&alice), Some(plan)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (_, listed) = call(&app, "GET", "/api/drawer/items", Some(&alice), None).await;
+    let stored = listed.as_array().unwrap().iter().find(|i| i["id"] == id).unwrap();
+    assert_eq!(stored["cloud_ready"], false);
+    let status = app.clone().oneshot(upload(size as usize)).await.unwrap().status();
+    assert_eq!(status, StatusCode::OK);
+
     let (status, _) = call(&app, "POST", &format!("/api/drawer/items/{id}/share"), Some(&alice), Some(json!({}))).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 

@@ -69,7 +69,7 @@ class _DrawerItemTileState extends State<_DrawerItemTile> {
             if (hasDevice) cleanDeviceName,
           ];
     final textPreview = isMobile && item.kind == 'text'
-        ? (item.textContent ?? '').trim()
+        ? (item.isLocked ? l10n.e2eeLockedItem : (item.textContent ?? '').trim())
         : '';
     final actionBox = isMobile ? 34.0 : 26.0;
     return MouseRegion(
@@ -731,8 +731,9 @@ class _PhoneItemRow extends StatelessWidget {
       if (item.kind == 'file' && !c.canDownloadP2p(item) && !item.cloudReady)
         c.unavailableSourceLabel(item),
     ];
-    final textPreview =
-        item.kind == 'text' ? (item.textContent ?? '').trim() : '';
+    final textPreview = item.kind != 'text'
+        ? ''
+        : (item.isLocked ? l10n.e2eeLockedItem : (item.textContent ?? '').trim());
     final action = selectionMode ? null : _trailingAction();
     final leadInset = selectionMode ? 34.0 : 0.0;
     return InkWell(

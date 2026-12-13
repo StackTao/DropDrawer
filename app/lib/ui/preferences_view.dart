@@ -4,6 +4,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../models/models.dart';
 import '../state/drawer_controller.dart';
 import 'phone_page.dart';
 import 'theme.dart';
@@ -24,12 +25,14 @@ class PreferencesView extends StatefulWidget {
 
   /// Opens the plan page; shown only on servers that sell plans.
   final VoidCallback? onOpenBilling;
+  final VoidCallback? onOpenE2ee;
 
   const PreferencesView({
     super.key,
     required this.controller,
     required this.onBack,
     this.onOpenBilling,
+    this.onOpenE2ee,
   });
 
   @override
@@ -384,6 +387,12 @@ class _PreferencesViewState extends State<PreferencesView> {
                   value: c.billing?.planName ?? l10n.billingNoPlan,
                   onTap: widget.onOpenBilling,
                 ),
+              if (c.e2ee.supported && widget.onOpenE2ee != null)
+                PhoneRow(
+                  title: l10n.e2eeTitle,
+                  value: _e2eeLabel(),
+                  onTap: widget.onOpenE2ee,
+                ),
               PhoneRow(
                 title: hasPassword ? l10n.changePassword : l10n.setPassword,
                 subtitle: hasPassword
@@ -511,6 +520,12 @@ class _PreferencesViewState extends State<PreferencesView> {
       ],
     );
   }
+
+  String _e2eeLabel() => switch (widget.controller.e2ee.status) {
+    E2eeStatus.ready => l10n.e2eeOn,
+    E2eeStatus.locked => l10n.e2eeLocked,
+    _ => l10n.e2eeOff,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -1336,6 +1351,15 @@ class _PreferencesViewState extends State<PreferencesView> {
                         subtitle: c.billing?.planName ?? l10n.billingNoPlan,
                         buttonLabel: l10n.billingView,
                         onPressed: widget.onOpenBilling!,
+                      ),
+                    ],
+                    if (c.e2ee.supported && widget.onOpenE2ee != null) ...[
+                      const GroupDivider(),
+                      _AccountActionRow(
+                        title: l10n.e2eeTitle,
+                        subtitle: _e2eeLabel(),
+                        buttonLabel: l10n.billingView,
+                        onPressed: widget.onOpenE2ee!,
                       ),
                     ],
                     const GroupDivider(),

@@ -221,7 +221,7 @@ class ItemPreviewView extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.all(16),
             child: SelectableText(
-              item.textContent ?? item.name,
+              item.isLocked ? l10n.e2eeLockedItem : (item.textContent ?? item.name),
               style: TextStyle(
                 fontSize: material ? 16 : 17,
                 height: 1.45,

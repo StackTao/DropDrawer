@@ -2916,4 +2916,93 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get auditBrandingLogo => '修改了分享页 Logo';
+
+  @override
+  String get e2eeNeedsKey => '这台设备还没有端到端加密密钥，请先在「端到端加密」里批准或输入恢复码';
+
+  @override
+  String get e2eeTitle => '端到端加密';
+
+  @override
+  String get e2eeIntro =>
+      '开启后，新放进个人抽屉的文件、文字和缩略图在本机加密后再上传，服务器只存密文。文件名、大小和时间仍是明文。';
+
+  @override
+  String get e2eeUnavailable => '这个版本或服务器不支持端到端加密';
+
+  @override
+  String get e2eeOff => '未开启';
+
+  @override
+  String get e2eeOn => '已开启';
+
+  @override
+  String get e2eeLocked => '已开启，这台设备还没有密钥';
+
+  @override
+  String get e2eeTurnOn => '开启端到端加密';
+
+  @override
+  String get e2eeTurnOnConfirm =>
+      '开启后会生成一个恢复码。丢失所有设备又没有恢复码时，加密内容将无法找回，服务器也帮不了你。';
+
+  @override
+  String get e2eeRecoveryCodeTitle => '保存恢复码';
+
+  @override
+  String get e2eeRecoveryCodeBody => '把下面的恢复码抄下来或存进密码管理器。它只显示这一次。';
+
+  @override
+  String get e2eeRecoveryCodeSaved => '我已保存';
+
+  @override
+  String get e2eeEnterRecovery => '输入恢复码';
+
+  @override
+  String get e2eeRecoveryHint => '56 位字母和数字，可以带空格或连字符';
+
+  @override
+  String get e2eeRecoveryWrong => '恢复码不正确';
+
+  @override
+  String get e2eeUnlocked => '这台设备已拿到加密密钥';
+
+  @override
+  String get e2eeWaitingDevices => '等待批准的设备';
+
+  @override
+  String get e2eeApprove => '批准';
+
+  @override
+  String get e2eeApproveConfirm => '只批准你自己的设备。确认后这台设备可以解开所有加密内容。';
+
+  @override
+  String e2eeApproved(String name) {
+    return '已把密钥交给 $name';
+  }
+
+  @override
+  String get e2eeLockedHint => '在另一台已有密钥的设备上打开「端到端加密」批准这台设备，或输入恢复码。';
+
+  @override
+  String get e2eeLockedItem => '已加密，这台设备还没有密钥';
+
+  @override
+  String get e2eeTrustNote => '分享页暂不能打开加密条目，加密条目不能生成外链。团队抽屉暂不加密。';
+
+  @override
+  String e2eePairFingerprint(String code) {
+    return '核对安全码：$code';
+  }
+
+  @override
+  String get e2eePairFingerprintHint => '确认新设备上显示的安全码相同，再批准。';
+
+  @override
+  String e2eeFailed(Object error) {
+    return '端到端加密操作失败：$error';
+  }
+
+  @override
+  String get e2eeTextItemName => '文字';
 }

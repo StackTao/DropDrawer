@@ -193,10 +193,13 @@ extension DrawerTransfers on DropDrawerController {
     _syncPlatformTransferState();
     _changed();
 
+    File? upload;
     try {
+      // Encrypted items upload an encrypted copy.
+      upload = await _uploadCopy(itemId, file);
       await api.uploadItemFile(
         itemId: itemId,
-        file: file,
+        file: upload,
         storageBackendId: storageBackendId,
         cancelToken: cancelToken,
         onProgress: (sent, tot) {
@@ -282,6 +285,9 @@ extension DrawerTransfers on DropDrawerController {
       );
       statusBanner = l10n.cloudUploadFailed(e);
     } finally {
+      if (upload != null && upload.path != file.path) {
+        unawaited(upload.delete().then((_) {}, onError: (Object _) {}));
+      }
       if (identical(_activeCancelTokens[itemId], cancelToken)) {
         _activeCancelTokens.remove(itemId);
       }
@@ -404,10 +410,11 @@ extension DrawerTransfers on DropDrawerController {
       if (plan.cloud != null) {
         await _downloadViaCloud(
           item.id,
-          item.size,
+          item.storedSize,
           plan.cloud!,
           destPath,
           cancel,
+          encryption: item.encryption,
         );
         return;
       }
@@ -438,9 +445,15 @@ extension DrawerTransfers on DropDrawerController {
     int expectedSize,
     CloudDownloadInfo cloud,
     String destPath,
-    TransferCancelToken cancelToken,
-  ) async {
+    TransferCancelToken cancelToken, {
+    ItemEncryption? encryption,
+  }) async {
     final sw = Stopwatch()..start();
+    // Encrypted content lands beside the destination first, then is
+    // decrypted into place.
+    final fetchPath = encryption == null
+        ? destPath
+        : p.join(p.dirname(destPath), '.${p.basename(destPath)}.$itemId.dde1');
     var lastNotifyMs = 0;
     final reportKey = 'cloud:$itemId';
     _transferReports.begin(reportKey);
@@ -457,9 +470,9 @@ extension DrawerTransfers on DropDrawerController {
     _changed();
 
     try {
-      final saved = await _api!.downloadFromCloud(
+      var saved = await _api!.downloadFromCloud(
         cloud: cloud,
-        destPath: destPath,
+        destPath: fetchPath,
         cancelToken: cancelToken,
         onProgress: (rec, tot) {
           if (cancelToken.isCancelled ||
@@ -487,6 +500,14 @@ extension DrawerTransfers on DropDrawerController {
         },
       );
 
+      if (encryption != null) {
+        try {
+          await _openDownload(encryption, saved, destPath);
+        } finally {
+          unawaited(File(saved).delete().then((_) {}, onError: (Object _) {}));
+        }
+        saved = destPath;
+      }
       if (_activeCancelTokens[itemId] != cancelToken) return;
       localFilePaths[itemId] = saved;
       if (p2pReady) {

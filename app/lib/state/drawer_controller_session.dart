@@ -134,7 +134,7 @@ extension DrawerSession on DropDrawerController {
       final space = teamId;
       final fetched = await api.listItems(deviceId: deviceId, teamId: space);
       if (identical(_api, api) && space == teamId) {
-        items = fetched.where((i) => i.isForDevice(deviceId)).toList();
+        items = fetched.where((i) => i.isForDevice(deviceId)).map(e2ee.readable).toList();
         _resumePendingCloudUploads();
         await refreshStorageBackends();
         if (identical(_api, api)) _changed();

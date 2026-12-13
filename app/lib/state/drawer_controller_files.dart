@@ -165,18 +165,20 @@ extension DrawerFiles on DropDrawerController {
         filePath = await windowService.retainAndroidImport(filePath);
         if (!identical(_api, api)) return;
       }
-      final created = await api.createItem(
+      final sealed = _sealFileItem(size, thumbBase64);
+      final created = e2ee.readable(await api.createItem(
         deviceId: device,
         kind: 'file',
         name: name,
-        size: size,
+        size: sealed.size,
         mimeType: mime,
-        thumbnailBase64: thumbBase64,
+        thumbnailBase64: sealed.thumbnail,
+        encryption: sealed.record,
         transferMode: mode,
         ttlHours: defaultTtlHours > 0 ? defaultTtlHours : null,
         targetDeviceIds: activeSendTargets,
         teamId: teamId,
-      );
+      ));
 
       if (!identical(_api, api)) return;
       localFilePaths[created.id] = filePath;

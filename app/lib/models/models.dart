@@ -1,5 +1,10 @@
 import '../l10n/l10n.dart';
 import 'billing.dart';
+import 'e2ee.dart';
+
+export 'e2ee.dart';
+export 'pairing.dart';
+
 class UserProfile {
   final String id;
   final String username;
@@ -89,90 +94,6 @@ class TermsInfo {
     if (url.startsWith('https://') || url.startsWith('http://')) return url;
     return serverUrl.trim().replaceFirst(RegExp(r'/+$'), '') + url;
   }
-}
-
-/// A sign-in request opened by a new device, shown as a QR code and a
-/// 6-digit code for a signed-in device to approve.
-class PairStart {
-  final String id;
-  final String pollKey;
-  final String approveKey;
-  final String code;
-  final int expiresIn;
-
-  const PairStart({
-    required this.id,
-    required this.pollKey,
-    required this.approveKey,
-    required this.code,
-    required this.expiresIn,
-  });
-
-  factory PairStart.fromJson(Map<String, dynamic> json) => PairStart(
-        id: json['id'] as String,
-        pollKey: json['poll_key'] as String,
-        approveKey: json['approve_key'] as String,
-        code: json['code'] as String,
-        expiresIn: (json['expires_in'] as num?)?.toInt() ?? 120,
-      );
-
-  /// What the QR code holds: the server too, so the scanner knows where to approve.
-  String link(String serverUrl) => Uri(
-        scheme: 'dropdrawer',
-        host: 'pair',
-        queryParameters: {
-          'server': serverUrl.trim().replaceFirst(RegExp(r'/+$'), ''),
-          'id': id,
-          's': approveKey,
-        },
-      ).toString();
-}
-
-/// The device asking to sign in, shown before approving it.
-class PairInfo {
-  final String deviceName;
-  final String platform;
-  final int expiresIn;
-
-  const PairInfo({required this.deviceName, required this.platform, required this.expiresIn});
-
-  factory PairInfo.fromJson(Map<String, dynamic> json) => PairInfo(
-        deviceName: json['device_name'] as String? ?? '',
-        platform: json['platform'] as String? ?? '',
-        expiresIn: (json['expires_in'] as num?)?.toInt() ?? 0,
-      );
-}
-
-/// Which request to approve: from a scanned link or a typed code.
-class PairTarget {
-  final String? id;
-  final String? approveKey;
-  final String? code;
-
-  /// Server named in a scanned link.
-  final String? server;
-
-  const PairTarget._({this.id, this.approveKey, this.code, this.server});
-
-  factory PairTarget.code(String code) =>
-      PairTarget._(code: code.replaceAll(RegExp(r'\D'), ''));
-
-  static PairTarget? parseLink(String raw) {
-    final uri = Uri.tryParse(raw.trim());
-    if (uri == null || uri.scheme != 'dropdrawer' || uri.host != 'pair') return null;
-    final id = uri.queryParameters['id'];
-    final key = uri.queryParameters['s'];
-    if (id == null || id.isEmpty || key == null || key.isEmpty) return null;
-    return PairTarget._(id: id, approveKey: key, server: uri.queryParameters['server']);
-  }
-
-  Map<String, String> toJson() =>
-      code != null ? {'code': code!} : {'id': id!, 'approve_key': approveKey!};
-}
-
-/// The pairing request expired or was already used.
-class PairingExpiredException implements Exception {
-  const PairingExpiredException();
 }
 
 class AuthPublicConfig {
@@ -445,6 +366,20 @@ class DrawerItem {
   /// For team items, the member who put it there.
   final String? addedBy;
 
+  /// End-to-end encrypted content. [size] is then the plaintext size and
+  /// [storedSize] what the server holds.
+  final ItemEncryption? encryption;
+  final int storedSize;
+
+  /// Encrypted text and thumbnail as the server sent them, kept until this
+  /// device opens them into [textContent] and [thumbnailBase64].
+  final String? sealedText;
+  final String? sealedThumbnail;
+
+  /// Encrypted, and this device hasn't opened the text or thumbnail.
+  bool get isLocked =>
+      encryption != null && (sealedText != null || sealedThumbnail != null);
+
   DrawerItem({
     required this.id,
     required this.userId,
@@ -470,9 +405,49 @@ class DrawerItem {
     this.targetDeviceIds = const [],
     this.teamId,
     this.addedBy,
-  });
+    this.encryption,
+    int? storedSize,
+    this.sealedText,
+    this.sealedThumbnail,
+  }) : storedSize = storedSize ?? size;
 
-  factory DrawerItem.fromJson(Map<String, dynamic> json) => DrawerItem(
+  /// A copy with the decrypted text and thumbnail.
+  DrawerItem opened({String? text, String? thumbnail}) => DrawerItem(
+        id: id,
+        userId: userId,
+        ownerDeviceId: ownerDeviceId,
+        ownerDeviceName: ownerDeviceName,
+        ownerOnline: ownerOnline,
+        ownerIrohNodeId: ownerIrohNodeId,
+        ownerIrohRelayUrl: ownerIrohRelayUrl,
+        ownerDirectAddrs: ownerDirectAddrs,
+        kind: kind,
+        name: name,
+        size: size,
+        mimeType: mimeType,
+        blake3Hash: blake3Hash,
+        textContent: text,
+        thumbnailBase64: thumbnail,
+        transferMode: transferMode,
+        storageBackendId: storageBackendId,
+        storageBackendName: storageBackendName,
+        cloudReady: cloudReady,
+        expiresAt: expiresAt,
+        createdAt: createdAt,
+        targetDeviceIds: targetDeviceIds,
+        teamId: teamId,
+        addedBy: addedBy,
+        encryption: encryption,
+        storedSize: storedSize,
+      );
+
+  factory DrawerItem.fromJson(Map<String, dynamic> json) {
+    final encryption = json['encryption'] is Map<String, dynamic>
+        ? ItemEncryption.fromJson(json['encryption'] as Map<String, dynamic>)
+        : null;
+    final stored = (json['size'] as num?)?.toInt() ?? 0;
+    final sealed = encryption != null;
+    return DrawerItem(
         id: json['id'] as String,
         userId: json['user_id'] as String,
         ownerDeviceId: json['owner_device_id'] as String,
@@ -485,11 +460,15 @@ class DrawerItem {
             .toList(),
         kind: json['kind'] as String? ?? 'file',
         name: json['name'] as String,
-        size: (json['size'] as num?)?.toInt() ?? 0,
+        size: encryption?.plainSize ?? stored,
+        storedSize: stored,
+        encryption: encryption,
+        sealedText: sealed ? json['text_content'] as String? : null,
+        sealedThumbnail: sealed ? json['thumbnail_base64'] as String? : null,
         mimeType: json['mime_type'] as String?,
         blake3Hash: json['blake3_hash'] as String?,
-        textContent: json['text_content'] as String?,
-        thumbnailBase64: json['thumbnail_base64'] as String?,
+        textContent: sealed ? null : json['text_content'] as String?,
+        thumbnailBase64: sealed ? null : json['thumbnail_base64'] as String?,
         transferMode: json['transfer_mode'] as String? ?? 'p2p_only',
         storageBackendId: json['storage_backend_id'] as String?,
         storageBackendName: json['storage_backend_name'] as String?,
@@ -505,6 +484,7 @@ class DrawerItem {
         teamId: json['team_id'] as String?,
         addedBy: json['added_by'] as String?,
       );
+  }
 
   /// Whether [deviceId] should show it: every device when untargeted,
   /// otherwise the sender and the chosen devices.

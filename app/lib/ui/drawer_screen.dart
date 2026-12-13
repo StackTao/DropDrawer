@@ -18,6 +18,7 @@ import 'pairing_dialogs.dart';
 import 'send_target.dart';
 import 'space_bar.dart';
 import 'billing_view.dart';
+import 'e2ee_view.dart';
 import 'teams_view.dart';
 import 'phone_page.dart';
 import 'preferences_view.dart';
@@ -35,7 +36,7 @@ part 'drawer_screen_desktop.dart';
 part 'drawer_screen_phone.dart';
 part 'drawer_screen_widgets.dart';
 
-enum _DrawerPage { drawer, storage, devices, share, preview, preferences, teams, billing }
+enum _DrawerPage { drawer, storage, devices, share, preview, preferences, teams, billing, e2ee }
 
 class DrawerScreen extends StatefulWidget {
   final DropDrawerController controller;
@@ -669,10 +670,14 @@ class _DrawerScreenState extends State<DrawerScreen>
         controller: c,
         onBack: back,
         onOpenBilling: () => _switchPage(_DrawerPage.billing),
+        onOpenE2ee: () => _switchPage(_DrawerPage.e2ee),
       );
     }
     if (_page == _DrawerPage.billing) {
       return BillingView(controller: c, onBack: () => _switchPage(_DrawerPage.preferences));
+    }
+    if (_page == _DrawerPage.e2ee) {
+      return E2eeView(controller: c, onBack: () => _switchPage(_DrawerPage.preferences));
     }
     if (_page == _DrawerPage.teams) {
       return TeamsView(controller: c, onBack: back);

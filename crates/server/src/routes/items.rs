@@ -366,6 +366,7 @@ pub(super) async fn request_upload_plan(
         .map_err(internal_err)?;
     policy::ensure_upload_allowed(&state, &auth.user_id, &backend)?;
     let expected_size = req.size.unwrap_or(item.size);
+    encrypted_size_matches(&item, expected_size)?;
     if matches!(&backend.config, StorageBackendConfig::Local { .. }) {
         LocalUploadTooLarge::check(state.local_max_file_bytes(), item.size.max(expected_size))
             .map_err(|err| (StatusCode::PAYLOAD_TOO_LARGE, err.to_string()))?;
@@ -453,6 +454,19 @@ pub(super) struct UploadQuery {
     storage_backend_id: Option<String>,
 }
 
+/// An encrypted item's content is exactly the ciphertext it was created
+/// for: a different size means a plaintext (or foreign) upload, which must
+/// not be stored under an item other devices will try to decrypt.
+fn encrypted_size_matches(item: &DrawerItemRow, size: u64) -> Result<(), (StatusCode, String)> {
+    if item.encryption.is_some() && size != item.size {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            t!("加密条目的上传大小与密文大小不符", "The upload size doesn't match the encrypted item's size").to_string(),
+        ));
+    }
+    Ok(())
+}
+
 pub(super) async fn stream_upload_item(
     auth: AuthUser,
     State(state): State<Arc<AppState>>,
@@ -515,6 +529,10 @@ pub(super) async fn stream_upload_item(
         .lock()
         .ok()
         .map(|h| hex::encode(h.clone().finalize()));
+    if let Err(err) = encrypted_size_matches(&item, put_res.bytes_written) {
+        let _ = provider.delete(&put_res.stored_key).await;
+        return Err(err);
+    }
 
     state
         .db
@@ -597,6 +615,7 @@ pub(super) async fn confirm_direct_upload(
     let Some(stored_size) = stored_size else {
         return Err((StatusCode::CONFLICT, t!("云端尚未找到已上传的文件", "The uploaded file was not found in storage").to_string()));
     };
+    encrypted_size_matches(&item, stored_size)?;
     if stored_size != req.size.unwrap_or(item.size) {
         return Err((StatusCode::CONFLICT, t!("云端文件大小与上传大小不符", "Stored file size does not match the upload size").to_string()));
     }

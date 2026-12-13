@@ -37,9 +37,12 @@ extension _PhoneLayout on _DrawerScreenState {
             controller: c,
             onBack: back,
             onOpenBilling: () => _switchPage(_DrawerPage.billing),
+            onOpenE2ee: () => _switchPage(_DrawerPage.e2ee),
           );
         case _DrawerPage.billing:
           return BillingView(controller: c, onBack: back);
+        case _DrawerPage.e2ee:
+          return E2eeView(controller: c, onBack: back);
         case _DrawerPage.teams:
           return TeamsView(controller: c, onBack: back);
         case _DrawerPage.preview:

@@ -1,0 +1,149 @@
+import 'dart:convert';
+
+import '../models/models.dart';
+import '../services/e2ee_key_store.dart';
+import '../services/p2p_ffi.dart';
+
+/// Chunk size new encrypted items use (`DEFAULT_CHUNK` in `e2ee.rs`).
+const e2eeChunkSize = 1024 * 1024;
+
+/// A new item's content key and the record that goes to the server.
+typedef SealedContent = ({String contentKey, ItemEncryption record});
+
+/// This device's end-to-end encryption keys and the account's state, and the
+/// crypto done with them (all of it in the native library, docs/E2EE.md §5).
+/// The controller (`drawer_controller_e2ee.dart`) talks to the server.
+class E2eeSession {
+  E2eeSession(this._bridge, this.store);
+
+  final P2pFfiBridge _bridge;
+  E2eeKeyStore store;
+
+  E2eeState state = const E2eeState();
+
+  /// This device's keys for the signed-in account.
+  E2eeKeys? keys;
+
+  /// False when the server has no `/api/e2ee` (an older server).
+  bool serverSupports = true;
+
+  /// Keys made for a pairing sign-in, before the account is known.
+  E2eeKeys? pairingKeys;
+
+  bool get supported => _bridge.supportsE2ee && serverSupports;
+  String? get accountKey => keys?.accountKey;
+
+  E2eeStatus get status {
+    if (!supported) return E2eeStatus.unavailable;
+    if (!state.enabled) return E2eeStatus.off;
+    return accountKey == null ? E2eeStatus.locked : E2eeStatus.ready;
+  }
+
+  /// Devices waiting for the account key, other than this one.
+  List<E2eeDeviceKey> waitingDevices(String? thisDevice) =>
+      state.devices.where((d) => d.waiting && d.deviceId != thisDevice).toList();
+
+  void reset() {
+    state = const E2eeState();
+    keys = null;
+    pairingKeys = null;
+    serverSupports = true;
+  }
+
+  Map<String, dynamic> _call(Map<String, dynamic> request) => _bridge.e2ee(request);
+
+  E2eeKeys newDeviceKeys() {
+    final k = _call({'op': 'device_keypair'});
+    return E2eeKeys(secretKey: k['secret_key'] as String, publicKey: k['public_key'] as String);
+  }
+
+  /// A new account key, the recovery code to show once, and the recovery
+  /// copy for the server.
+  ({String accountKey, String recoveryCode, String recoveryWrappedKey}) newAccount(String userId) {
+    final a = _call({'op': 'new_account', 'user_id': userId});
+    return (
+      accountKey: a['account_key'] as String,
+      recoveryCode: a['recovery_code'] as String,
+      recoveryWrappedKey: a['recovery_wrapped_key'] as String,
+    );
+  }
+
+  String recover(String userId, String code, String recoveryWrappedKey) => _call({
+    'op': 'recover',
+    'user_id': userId,
+    'recovery_code': code,
+    'recovery_wrapped_key': recoveryWrappedKey,
+  })['account_key'] as String;
+
+  /// [accountKey] sealed to a device's [publicKey].
+  String seal(String publicKey, String accountKey) =>
+      _call({'op': 'seal', 'public_key': publicKey, 'account_key': accountKey})['sealed'] as String;
+
+  String open(E2eeKeys own, String sealed) =>
+      _call({'op': 'open', 'secret_key': own.secretKey, 'sealed': sealed})['account_key'] as String;
+
+  /// Eight digits both devices show while pairing.
+  String fingerprint(String publicKey) =>
+      _call({'op': 'fingerprint', 'public_key': publicKey})['fingerprint'] as String;
+
+  /// A content key for a new item of [plainSize] bytes. Needs the account key.
+  SealedContent newContent(int plainSize) {
+    final ck = _call({'op': 'new_content_key', 'account_key': accountKey!});
+    return (
+      contentKey: ck['content_key'] as String,
+      record: ItemEncryption(
+        chunkSize: e2eeChunkSize,
+        keyEpoch: state.keyEpoch,
+        wrappedKey: ck['wrapped_key'] as String,
+        keyId: ck['key_id'] as String,
+        plainSize: plainSize,
+      ),
+    );
+  }
+
+  int storedSize(int plainSize) =>
+      (_call({'op': 'encrypted_len', 'plain_size': plainSize, 'chunk_size': e2eeChunkSize})['stored_size']
+              as num)
+          .toInt();
+
+  String contentKeyFor(ItemEncryption record) => _call({
+    'op': 'unwrap_content_key',
+    'account_key': accountKey!,
+    'key_id': record.keyId,
+    'wrapped_key': record.wrappedKey,
+  })['content_key'] as String;
+
+  /// base64 `DDE1` ciphertext of [plain].
+  String sealBytes(String contentKey, List<int> plain) =>
+      _call({'op': 'encrypt_bytes', 'content_key': contentKey, 'data': base64Encode(plain)})['data'] as String;
+
+  List<int> openBytes(String contentKey, String sealed) =>
+      base64Decode(_call({'op': 'decrypt_bytes', 'content_key': contentKey, 'data': sealed})['data'] as String);
+
+  /// Encrypts a file into [output] (which must not exist) off the UI isolate.
+  Future<void> sealFile(String contentKey, String input, String output) => _bridge.e2eeInWorker({
+    'op': 'encrypt_file',
+    'content_key': contentKey,
+    'input': input,
+    'output': output,
+    'chunk_size': e2eeChunkSize,
+  });
+
+  Future<void> openFile(String contentKey, String input, String output) =>
+      _bridge.e2eeInWorker({'op': 'decrypt_file', 'content_key': contentKey, 'input': input, 'output': output});
+
+  /// [item] with its text and thumbnail decrypted, when this device can.
+  /// Unchanged otherwise (it stays [DrawerItem.isLocked]).
+  DrawerItem readable(DrawerItem item) {
+    final record = item.encryption;
+    if (record == null || !item.isLocked || accountKey == null) return item;
+    try {
+      final ck = contentKeyFor(record);
+      final text = item.sealedText == null ? null : utf8.decode(openBytes(ck, item.sealedText!));
+      final thumb = item.sealedThumbnail == null ? null : base64Encode(openBytes(ck, item.sealedThumbnail!));
+      return item.opened(text: text, thumbnail: thumb);
+    } catch (_) {
+      return item;
+    }
+  }
+}
