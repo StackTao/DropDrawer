@@ -28,9 +28,11 @@ targets:
     sources:
       - path: DropDrawerIOS/Sources
       - path: DropDrawerIOS/Resources
+      - path: Shared
     dependencies:
       - package: DropDrawerCore
       - target: DropDrawerShareExtension
+      - target: DropDrawerWidgets
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.dropdrawer.ios
@@ -73,6 +75,8 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         NSPhotoLibraryAddUsageDescription: "用于将收到的图片或视频保存到系统相册。"
         NSLocalNetworkUsageDescription: "用于局域网设备间 P2P 直连传输文件。"
+        NSCameraUsageDescription: "用于扫描新设备上的登录二维码。"
+        NSSupportsLiveActivities: true
         NSBonjourServices:
           - _dropdrawer._udp
         UILaunchScreen: {}
@@ -118,6 +122,28 @@ targets:
               NSExtensionActivationSupportsMovieWithMaxCount: 10
               NSExtensionActivationSupportsText: true
               NSExtensionActivationSupportsWebURLWithMaxCount: 5
+
+  DropDrawerWidgets:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "16.2"
+    sources:
+      - path: DropDrawerWidgets/Sources
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.dropdrawer.ios.Widgets
+        CODE_SIGN_ENTITLEMENTS: DropDrawerShareExtension/DropDrawerShareExtension.entitlements
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SKIP_INSTALL: YES
+    info:
+      path: DropDrawerWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: DropDrawer
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
 
 schemes:
   DropDrawerIOS:
