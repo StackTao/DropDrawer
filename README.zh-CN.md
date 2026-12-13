@@ -215,7 +215,7 @@ cargo build --release -p p2p-core
 (cd apple && xcodegen generate)
 ```
 
-在 Xcode 中打开生成的 `apple/DropDrawer.xcodeproj`，选择 `DropDrawerIOS` Scheme 即可在模拟器或配置签名后的真机运行（含系统「分享 → DropDrawer」扩展）。
+在 Xcode 中打开生成的 `apple/DropDrawer.xcodeproj`，选择 `DropDrawerIOS` Scheme 即可在模拟器（arm64 或 x86_64）或配置签名后的真机运行。主应用、分享扩展与小组件扩展均需配置 App Group `group.com.dropdrawer.shared`。
 
 > 如需旧版 Flutter iOS 兼容构建，仍可使用 `./scripts/build_ios_p2p.sh` 与 `app/ios/`。
 

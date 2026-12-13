@@ -217,7 +217,7 @@ Run `./scripts/build_linux_release.sh` to create `dist/DropDrawer-Linux-<arch>.A
 (cd apple && xcodegen generate)
 ```
 
-Open the generated `apple/DropDrawer.xcodeproj` in Xcode and run the `DropDrawerIOS` scheme on Simulator or a signed physical device (includes the Share Extension).
+Open the generated `apple/DropDrawer.xcodeproj` in Xcode and run the `DropDrawerIOS` scheme on Simulator (arm64 or x86_64) or a signed physical device. The app, Share Extension and Widget extension all need the `group.com.dropdrawer.shared` App Group.
 
 > Legacy Flutter iOS build scripts remain available via `./scripts/build_ios_p2p.sh` and `app/ios/`.
 

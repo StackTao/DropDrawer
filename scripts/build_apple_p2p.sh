@@ -22,16 +22,18 @@ done
 IOS_MIN_VERSION=16.2
 IOS_TARGET_DIR="$ROOT_DIR/target/native-ios-$IOS_MIN_VERSION"
 IOS_DEV_LIB="$IOS_TARGET_DIR/aarch64-apple-ios/release/libdropdrawer_p2p.a"
-IOS_SIM_LIB="$IOS_TARGET_DIR/aarch64-apple-ios-sim/release/libdropdrawer_p2p.a"
+IOS_SIM_ARM_LIB="$IOS_TARGET_DIR/aarch64-apple-ios-sim/release/libdropdrawer_p2p.a"
+IOS_SIM_INTEL_LIB="$IOS_TARGET_DIR/x86_64-apple-ios/release/libdropdrawer_p2p.a"
+IOS_SIM_LIB="$IOS_TARGET_DIR/universal-simulator/libdropdrawer_p2p.a"
 MAC_LIB="$ROOT_DIR/target/aarch64-apple-darwin/release/libdropdrawer_p2p.a"
 HOST_MAC_LIB="$ROOT_DIR/target/release/libdropdrawer_p2p.a"
 
 if [[ "$SKIP_CARGO" -eq 0 ]]; then
   echo "[1/4] Ensuring Apple Rust targets are installed..."
   if [[ "$SIM_ONLY" -eq 1 ]]; then
-    rustup target add aarch64-apple-ios-sim aarch64-apple-darwin >/dev/null
+    rustup target add aarch64-apple-ios-sim x86_64-apple-ios aarch64-apple-darwin >/dev/null
   else
-    rustup target add aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-darwin >/dev/null
+    rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios aarch64-apple-darwin >/dev/null
   fi
 
   if [[ "$SIM_ONLY" -eq 0 ]]; then
@@ -39,14 +41,26 @@ if [[ "$SKIP_CARGO" -eq 0 ]]; then
     IPHONEOS_DEPLOYMENT_TARGET="$IOS_MIN_VERSION" cargo build --target-dir "$IOS_TARGET_DIR" --locked --release -p p2p-core --target aarch64-apple-ios
   fi
 
-  echo "[3/4] Building p2p-core staticlib for iOS Simulator & macOS Apple Silicon..."
-  IPHONEOS_DEPLOYMENT_TARGET="$IOS_MIN_VERSION" cargo build --target-dir "$IOS_TARGET_DIR" --locked --release -p p2p-core --target aarch64-apple-ios-sim
+  echo "[3/4] Building p2p-core staticlib for iOS Simulator (arm64 + x86_64) & macOS Apple Silicon..."
+  IPHONEOS_DEPLOYMENT_TARGET="$IOS_MIN_VERSION" cargo build --target-dir "$IOS_TARGET_DIR" --locked --release -p p2p-core --target aarch64-apple-ios-sim --target x86_64-apple-ios
   MACOSX_DEPLOYMENT_TARGET=15.0 cargo build --locked --release -p p2p-core --target aarch64-apple-darwin
 fi
 
 if [[ ! -f "$MAC_LIB" && -f "$HOST_MAC_LIB" ]]; then
   MAC_LIB="$HOST_MAC_LIB"
 fi
+
+# XCFrameworks take one library per platform variant. Merge only simulator
+# slices, keeping device arm64 separate from simulator arm64.
+mkdir -p "$(dirname "$IOS_SIM_LIB")"
+xcrun lipo -create "$IOS_SIM_ARM_LIB" "$IOS_SIM_INTEL_LIB" -output "$IOS_SIM_LIB"
+SIM_ARCHS="$(xcrun lipo -archs "$IOS_SIM_LIB")"
+for arch in arm64 x86_64; do
+  if [[ " $SIM_ARCHS " != *" $arch "* ]]; then
+    echo "Missing iOS simulator architecture: $arch" >&2
+    exit 1
+  fi
+done
 
 OUT_DIR="$ROOT_DIR/apple/Frameworks"
 HEADERS_DIR="$ROOT_DIR/target/apple_p2p_headers"
