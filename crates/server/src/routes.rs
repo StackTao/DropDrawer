@@ -2,6 +2,7 @@ pub(crate) mod browser_share;
 mod account;
 mod billing;
 mod branding;
+mod e2ee;
 mod billing_webhooks;
 mod devices;
 mod downloads;
@@ -221,6 +222,9 @@ pub fn build_router_with_cors(state: Arc<AppState>, allowed_origins: Option<&[St
         .route("/api/teams/{id}/branding", get(branding::get_branding).put(branding::put_branding))
         .route("/api/teams/{id}/branding/logo", put(branding::put_logo).delete(branding::delete_logo))
         .route("/api/branding/{team}/logo", get(branding::public_logo))
+        .route("/api/e2ee/state", get(e2ee::get_state))
+        .route("/api/e2ee/enable", post(e2ee::enable))
+        .route("/api/e2ee/devices/{id}", put(e2ee::put_device_key))
         // Real-time WebSocket
         .route("/ws", get(ws_upgrade))
         .layer(cors)

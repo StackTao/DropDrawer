@@ -385,6 +385,25 @@ pub struct CreateDrawerItemRequest {
     /// Devices of the same account to deliver to; empty means every device.
     #[serde(default)]
     pub target_device_ids: Vec<String>,
+    /// Present when the content is end-to-end encrypted (docs/E2EE.md). `size`
+    /// is then the stored (encrypted) size.
+    #[serde(default)]
+    pub encryption: Option<ItemEncryption>,
+}
+
+/// How an item's content is encrypted (docs/E2EE.md §4.1). The server only
+/// stores it; it never holds a key that opens `wrapped_key`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ItemEncryption {
+    /// `dde1`.
+    pub scheme: String,
+    pub chunk_size: u32,
+    /// Which account key wraps the content key.
+    pub key_epoch: i64,
+    /// base64 of the content key wrapped by the account key.
+    pub wrapped_key: String,
+    /// The size before encryption, for display.
+    pub plain_size: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -421,6 +440,9 @@ pub struct DrawerItem {
     /// For team items, the username of the member who put it there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub added_by: Option<String>,
+    /// End-to-end encrypted content; clients without the key can't open it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub encryption: Option<ItemEncryption>,
 }
 
 impl DrawerItem {
@@ -566,6 +588,9 @@ pub enum WsEvent {
     /// This account joined, left or was removed from a team, or a team it is
     /// in changed; clients refetch `GET /api/teams`.
     TeamsChanged,
+    /// The account's end-to-end encryption keys changed (turned on, a device
+    /// asks for or got the key); clients refetch `GET /api/e2ee/state`.
+    E2eeChanged,
     /// Sent by server to source device to pre-authorize an incoming P2P pull token.
     AuthorizeP2pToken {
         item_id: String,

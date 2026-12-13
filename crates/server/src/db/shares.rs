@@ -59,7 +59,7 @@ impl Database {
         let mut stmt = conn.prepare(
             "SELECT d.id, d.user_id, d.owner_device_id, d.kind, d.name, d.size, d.mime_type,
                     d.blake3_hash, d.text_content, d.thumbnail_base64, d.transfer_mode,
-                    d.storage_backend_id, d.storage_path, d.cloud_ready, d.expires_at, d.created_at, d.target_device_ids, d.team_id
+                    d.storage_backend_id, d.storage_path, d.cloud_ready, d.expires_at, d.created_at, d.target_device_ids, d.team_id, d.encryption
              FROM share_link_items si
              JOIN drawer_items d ON d.id = si.item_id
              WHERE si.share_code = ?1
@@ -76,7 +76,7 @@ impl Database {
             .query_row(
                 "SELECT id, user_id, owner_device_id, kind, name, size, mime_type,
                         blake3_hash, text_content, thumbnail_base64, transfer_mode,
-                        storage_backend_id, storage_path, cloud_ready, expires_at, created_at, target_device_ids, team_id
+                        storage_backend_id, storage_path, cloud_ready, expires_at, created_at, target_device_ids, team_id, encryption
                  FROM drawer_items WHERE id = ?1",
                 params![fallback_item_id],
                 Self::map_item_row,
@@ -96,7 +96,7 @@ impl Database {
         conn.query_row(
             "SELECT id, user_id, owner_device_id, kind, name, size, mime_type,
                     blake3_hash, text_content, thumbnail_base64, transfer_mode,
-                    storage_backend_id, storage_path, cloud_ready, expires_at, created_at, target_device_ids, team_id
+                    storage_backend_id, storage_path, cloud_ready, expires_at, created_at, target_device_ids, team_id, encryption
              FROM drawer_items WHERE id = ?1",
             params![item_id],
             Self::map_item_row,

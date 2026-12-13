@@ -10,8 +10,8 @@ impl Database {
                  id, user_id, owner_device_id, kind, name, size, mime_type,
                  blake3_hash, text_content, thumbnail_base64, transfer_mode,
                  storage_backend_id, storage_path, cloud_ready, expires_at, created_at,
-                 target_device_ids, team_id
-             ) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18
+                 target_device_ids, team_id, encryption
+             ) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19
                WHERE ?12 IS NULL OR EXISTS (SELECT 1 FROM storage_backends WHERE id = ?12
                    AND ((team_id IS NULL AND user_id = ?2) OR team_id = ?18))",
             params![
@@ -35,6 +35,7 @@ impl Database {
                     .then(|| serde_json::to_string(&item.target_device_ids))
                     .transpose()?,
                 item.team_id,
+                item.encryption,
             ],
         )?;
         Ok(inserted > 0)
@@ -243,7 +244,7 @@ impl Database {
         conn.query_row(
             "SELECT id, user_id, owner_device_id, kind, name, size, mime_type,
                     blake3_hash, text_content, thumbnail_base64, transfer_mode,
-                    storage_backend_id, storage_path, cloud_ready, expires_at, created_at, target_device_ids, team_id
+                    storage_backend_id, storage_path, cloud_ready, expires_at, created_at, target_device_ids, team_id, encryption
              FROM drawer_items WHERE id = ?1 AND user_id = ?2",
             params![item_id, user_id],
             Self::map_item_row,
@@ -288,7 +289,7 @@ impl Database {
         let mut stmt = conn.prepare(&format!(
             "SELECT id, user_id, owner_device_id, kind, name, size, mime_type,
                     blake3_hash, text_content, thumbnail_base64, transfer_mode,
-                    storage_backend_id, storage_path, cloud_ready, expires_at, created_at, target_device_ids, team_id
+                    storage_backend_id, storage_path, cloud_ready, expires_at, created_at, target_device_ids, team_id, encryption
              FROM drawer_items WHERE {filter}
                AND (?2 < 0 OR expires_at IS NULL OR julianday(expires_at) > julianday('now'))
              ORDER BY created_at DESC LIMIT ?2"
@@ -315,7 +316,7 @@ impl Database {
         let mut stmt = conn.prepare(
             "SELECT id, user_id, owner_device_id, kind, name, size, mime_type,
                     blake3_hash, text_content, thumbnail_base64, transfer_mode,
-                    storage_backend_id, storage_path, cloud_ready, expires_at, created_at, target_device_ids, team_id
+                    storage_backend_id, storage_path, cloud_ready, expires_at, created_at, target_device_ids, team_id, encryption
              FROM drawer_items WHERE expires_at IS NOT NULL AND expires_at <= ?1",
         )?;
         let rows = stmt.query_map(params![now.to_rfc3339()], Self::map_item_row)?;
@@ -335,6 +336,7 @@ impl Database {
         let targets: Option<String> = row.get(16)?;
         Ok(DrawerItemRow {
             team_id: row.get(17)?,
+            encryption: row.get(18)?,
             target_device_ids: targets
                 .and_then(|t| serde_json::from_str(&t).ok())
                 .unwrap_or_default(),

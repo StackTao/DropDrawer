@@ -30,10 +30,12 @@ mod shares;
 mod teams;
 mod billing;
 mod branding;
+mod e2ee;
 
 pub use backends::{owner_team, storage_namespace, team_owner};
 pub use billing::{BillingOrder, PaymentOutcome, SubscriptionRow};
 pub use branding::{BrandingSaved, BrandingUpdate, TeamBranding};
+pub use e2ee::{DeviceKeySaved, E2eeAccount, E2eeDeviceKey};
 pub use push::PushTokenRecord;
 pub use teams::{JoinOutcome, TeamAuditRow, TeamMemberRow, TeamRole, TeamRow, MAX_TEAMS_PER_USER, MAX_TEAM_MEMBERS};
 pub use reports::{BlockedContentRow, ReportFiled, ShareReportRow};
@@ -157,6 +159,8 @@ pub struct DrawerItemRow {
     /// The team whose drawer holds it; `None` is `user_id`'s personal drawer.
     /// `user_id` is then whoever put it there.
     pub team_id: Option<String>,
+    /// JSON of [`protocol::ItemEncryption`]; `None` for plaintext items.
+    pub encryption: Option<String>,
 }
 
 impl DrawerItemRow {
@@ -488,6 +492,7 @@ impl Database {
         teams::migrate(&conn)?;
         billing::migrate(&conn)?;
         branding::migrate(&conn)?;
+        e2ee::migrate(&conn)?;
         // The backend kind gets its own column so statistics never need to read
         // the (encrypted) configuration. Backfill it while configs are still plaintext.
         let _ = conn.execute("ALTER TABLE storage_backends ADD COLUMN kind TEXT", []);
@@ -690,6 +695,7 @@ pub fn hydrate_drawer_item(
         target_device_ids: row.target_device_ids.clone(),
         team_id: row.team_id.clone(),
         added_by: None,
+        encryption: row.encryption.as_deref().and_then(|e| serde_json::from_str(e).ok()),
     }
 }
 

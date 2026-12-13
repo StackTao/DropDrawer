@@ -311,6 +311,7 @@ mod reconnect_tests {
         db.create_storage_backend("drive", "owner", "Original", &config, true).unwrap();
         db.create_drawer_item(&DrawerItemRow {
             team_id: None,
+            encryption: None,
             id: "item".into(), user_id: "owner".into(), owner_device_id: "desktop".into(),
             kind: DrawerItemKind::File, name: "file".into(), size: 1, mime_type: None,
             blake3_hash: None, text_content: None, thumbnail_base64: None,

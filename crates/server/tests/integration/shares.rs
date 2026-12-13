@@ -228,6 +228,7 @@ async fn test_public_share_link_passcode_limit_and_revoke() {
             storage_backend_id: None,
             ttl_hours: Some(24),
             target_device_ids: Vec::new(),
+            encryption: None,
         })
         .unwrap()),
     )
@@ -441,6 +442,7 @@ async fn test_public_share_link_passcode_limit_and_revoke() {
             storage_backend_id: None,
             ttl_hours: None,
             target_device_ids: Vec::new(),
+            encryption: None,
         })
         .unwrap()),
     )
@@ -542,6 +544,7 @@ async fn limited_text_share_counts_when_its_text_is_shown() {
             storage_backend_id: None,
             ttl_hours: None,
             target_device_ids: Vec::new(),
+            encryption: None,
         })
         .unwrap()),
     )

@@ -86,6 +86,13 @@ pub(super) async fn create_share_for_items(
             .filter(|item| !item.is_expired(Utc::now()))
             .ok_or_else(|| (StatusCode::NOT_FOUND, t!("抽屉条目不存在", "Drawer item not found").to_string()))?;
 
+        // Share pages can't decrypt yet (docs/E2EE.md §6, phase 3).
+        if item.encryption.is_some() {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                t!("端到端加密的条目暂时不能生成外链", "End-to-end encrypted items can't be shared by link yet").to_string(),
+            ));
+        }
         items.push(item);
     }
     if state.db.items_blocked(user_id, &unique_ids).map_err(internal_err)? {

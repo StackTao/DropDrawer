@@ -13,6 +13,10 @@ const PLATFORMS: [&str; 7] = ["macos", "windows", "linux", "android", "ios", "we
 pub(super) struct StartPair {
     device_name: String,
     platform: String,
+    /// The new device's X25519 public key, so the approving device can hand
+    /// it the end-to-end encryption account key (docs/E2EE.md §3).
+    #[serde(default)]
+    e2ee_public_key: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -33,6 +37,9 @@ pub(super) struct PairTarget {
     approve_key: Option<String>,
     #[serde(default)]
     code: Option<String>,
+    /// On approval: the account key sealed to the new device's public key.
+    #[serde(default)]
+    e2ee_sealed_key: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -40,6 +47,17 @@ pub(super) struct PairInfoResponse {
     device_name: String,
     platform: String,
     expires_in: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    e2ee_public_key: Option<String>,
+}
+
+/// The session, plus the sealed account key when the approver sent one.
+#[derive(Serialize)]
+struct PairedSession {
+    #[serde(flatten)]
+    auth: AuthResponse,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    e2ee_sealed_key: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -85,6 +103,10 @@ pub(super) async fn start(
             t!("设备名称无效", "Invalid device name").to_string(),
         ));
     }
+    let e2ee_key = req.e2ee_public_key.as_deref();
+    if e2ee_key.is_some_and(|k| !crate::e2ee::is_key(k, crate::e2ee::PUBLIC_KEY_LEN)) {
+        return Err((StatusCode::BAD_REQUEST, t!("密钥格式不正确", "The key has the wrong format").to_string()));
+    }
     if !PLATFORMS.contains(&req.platform.as_str()) {
         return Err((
             StatusCode::BAD_REQUEST,
@@ -97,7 +119,7 @@ pub(super) async fn start(
     state.pair_starts.record_failure(&ip);
     let started = state
         .pairing
-        .start(name, &req.platform)
+        .start(name, &req.platform, e2ee_key)
         .ok_or_else(too_many)?;
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
@@ -168,6 +190,7 @@ pub(super) async fn inspect(
             device_name: info.device_name,
             platform: info.platform,
             expires_in: info.expires_in.as_secs(),
+            e2ee_public_key: info.e2ee_public_key,
         })),
         None => {
             record_miss(&state, keys);
@@ -182,8 +205,12 @@ pub(super) async fn approve(
     ClientIp(ip): ClientIp,
     Json(req): Json<PairTarget>,
 ) -> Result<StatusCode, (StatusCode, String)> {
+    let sealed = req.e2ee_sealed_key.as_deref();
+    if sealed.is_some_and(|k| !crate::e2ee::is_key(k, crate::e2ee::SEALED_KEY_LEN)) {
+        return Err((StatusCode::BAD_REQUEST, t!("密钥格式不正确", "The key has the wrong format").to_string()));
+    }
     let (target, keys) = target(&state, &req, &auth.user_id, &ip)?;
-    if state.pairing.approve(&target, &auth.user_id) {
+    if state.pairing.approve(&target, &auth.user_id, sealed) {
         tracing::info!(user = %auth.user_id, "approved a device sign-in by pairing");
         Ok(StatusCode::NO_CONTENT)
     } else {
@@ -196,7 +223,7 @@ pub(super) async fn poll(
     State(state): State<Arc<AppState>>,
     Json(req): Json<PollPair>,
 ) -> Result<Response, (StatusCode, String)> {
-    let user_id = match state.pairing.poll(req.id, &req.poll_key) {
+    let (user_id, e2ee_sealed_key) = match state.pairing.poll(req.id, &req.poll_key) {
         Poll::Pending => {
             return Ok(([(header::CACHE_CONTROL, "no-store")], Json(Value::Null)).into_response());
         }
@@ -210,7 +237,7 @@ pub(super) async fn poll(
                 .to_string(),
             ));
         }
-        Poll::Approved(user_id) => user_id,
+        Poll::Approved(user_id, sealed) => (user_id, sealed),
     };
     let user = state
         .db
@@ -228,14 +255,17 @@ pub(super) async fn poll(
     let _ = state.db.touch_last_login(&user.id);
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
-        Json(AuthResponse {
-            token,
-            user: protocol::UserProfile {
-                id: user.id,
-                username: user.username,
-                email: user.email,
-                created_at: user.created_at,
+        Json(PairedSession {
+            auth: AuthResponse {
+                token,
+                user: protocol::UserProfile {
+                    id: user.id,
+                    username: user.username,
+                    email: user.email,
+                    created_at: user.created_at,
+                },
             },
+            e2ee_sealed_key,
         }),
     )
         .into_response())

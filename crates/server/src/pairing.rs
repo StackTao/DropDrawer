@@ -36,13 +36,16 @@ pub struct PairInfo {
     pub device_name: String,
     pub platform: String,
     pub expires_in: Duration,
+    /// The new device's end-to-end encryption public key, if it sent one.
+    pub e2ee_public_key: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Poll {
     Pending,
-    /// The approving account; the request is gone after this.
-    Approved(String),
+    /// The approving account and, if it handed one over, the account key
+    /// sealed to the new device's public key. The request is gone after this.
+    Approved(String, Option<String>),
     Gone,
 }
 
@@ -54,6 +57,8 @@ struct Request {
     platform: String,
     started: Instant,
     approved_by: Option<String>,
+    e2ee_public_key: Option<String>,
+    sealed_key: Option<String>,
 }
 
 pub struct PairingStore {
@@ -93,7 +98,7 @@ impl PairingStore {
     }
 
     /// Opens a request; `None` when too many are pending.
-    pub fn start(&self, device_name: &str, platform: &str) -> Option<Started> {
+    pub fn start(&self, device_name: &str, platform: &str, e2ee_public_key: Option<&str>) -> Option<Started> {
         let mut map = self.lock();
         if map.len() >= MAX_PENDING {
             return None;
@@ -117,6 +122,8 @@ impl PairingStore {
                 platform: platform.to_string(),
                 started: Instant::now(),
                 approved_by: None,
+                e2ee_public_key: e2ee_public_key.map(str::to_owned),
+                sealed_key: None,
             },
         );
         Some(Started {
@@ -147,16 +154,21 @@ impl PairingStore {
             device_name: r.device_name.clone(),
             platform: r.platform.clone(),
             expires_in: lifetime.saturating_sub(r.started.elapsed()),
+            e2ee_public_key: r.e2ee_public_key.clone(),
         })
     }
 
     /// Lets the new device into `user_id`'s account. `false` when there is no
-    /// open request (unknown, expired, or already approved).
-    pub fn approve(&self, target: &Target, user_id: &str) -> bool {
+    /// open request (unknown, expired, or already approved). A sealed key is
+    /// kept only when the new device sent a public key to seal it to.
+    pub fn approve(&self, target: &Target, user_id: &str, sealed_key: Option<&str>) -> bool {
         let mut map = self.lock();
         match Self::find(&mut map, target) {
             Some(request) => {
                 request.approved_by = Some(user_id.to_string());
+                if request.e2ee_public_key.is_some() {
+                    request.sealed_key = sealed_key.map(str::to_owned);
+                }
                 true
             }
             None => false,
@@ -171,8 +183,8 @@ impl PairingStore {
         match request.approved_by.clone() {
             None => Poll::Pending,
             Some(user) => {
-                map.remove(&id);
-                Poll::Approved(user)
+                let sealed = map.remove(&id).and_then(|r| r.sealed_key);
+                Poll::Approved(user, sealed)
             }
         }
     }
@@ -187,19 +199,30 @@ mod tests {
         let store = PairingStore::default();
         let mut codes = std::collections::HashSet::new();
         for _ in 0..MAX_PENDING {
-            assert!(codes.insert(store.start("d", "ios").unwrap().code));
+            assert!(codes.insert(store.start("d", "ios", None).unwrap().code));
         }
-        assert!(store.start("d", "ios").is_none());
+        assert!(store.start("d", "ios", None).is_none());
     }
 
     #[test]
     fn a_session_is_collected_once() {
         let store = PairingStore::default();
-        let s = store.start("Mac", "macos").unwrap();
+        let s = store.start("Mac", "macos", None).unwrap();
         assert_eq!(store.poll(s.id, &s.poll_key), Poll::Pending);
-        assert!(store.approve(&Target::Code(&s.code), "u1"));
+        // Without a public key there is nothing to seal to: the key is dropped.
+        assert!(store.approve(&Target::Code(&s.code), "u1", Some("sealed")));
         assert_eq!(store.poll(s.id, "wrong"), Poll::Gone);
-        assert_eq!(store.poll(s.id, &s.poll_key), Poll::Approved("u1".into()));
+        assert_eq!(store.poll(s.id, &s.poll_key), Poll::Approved("u1".into(), None));
         assert_eq!(store.poll(s.id, &s.poll_key), Poll::Gone);
+    }
+
+    #[test]
+    fn the_account_key_reaches_the_device_that_asked() {
+        let store = PairingStore::default();
+        let s = store.start("Phone", "ios", Some("pub")).unwrap();
+        let info = store.inspect(&Target::Code(&s.code)).unwrap();
+        assert_eq!(info.e2ee_public_key.as_deref(), Some("pub"));
+        assert!(store.approve(&Target::Code(&s.code), "u1", Some("sealed")));
+        assert_eq!(store.poll(s.id, &s.poll_key), Poll::Approved("u1".into(), Some("sealed".into())));
     }
 }

@@ -92,6 +92,7 @@ pub(super) async fn create_drawer_item(
     let space = crate::access::Space::parse(space.space.as_deref())?;
     crate::access::require_writable(&state.db, &space, &auth.user_id)?;
     let team_id = space.team_id().map(str::to_owned);
+    let encryption = checked_encryption(&state, &auth.user_id, team_id.is_some(), &req)?;
     // The share extension retries queued entries after a lost response. Give one
     // queue entry a stable UUID within this account/device, before checking quota.
     let (id, _retry_lock) = if let Some(key) = headers.get("idempotency-key") {
@@ -140,6 +141,7 @@ pub(super) async fn create_drawer_item(
     let is_text = req.kind == protocol::DrawerItemKind::Text;
     let row = DrawerItemRow {
         team_id: team_id.clone(),
+        encryption,
         id: id.clone(),
         user_id: auth.user_id.clone(),
         owner_device_id: req.device_id,
@@ -173,6 +175,42 @@ pub(super) async fn create_drawer_item(
         audit_item(&state, team_id, &auth.user_id, "item.add", &hydrated.id, &hydrated);
     }
     Ok(Json(hydrated))
+}
+
+/// The item's encryption record as stored, after checking it fits the
+/// account's keys and the item's size (docs/E2EE.md §4.3).
+fn checked_encryption(
+    state: &AppState,
+    user_id: &str,
+    team: bool,
+    req: &CreateDrawerItemRequest,
+) -> Result<Option<String>, (StatusCode, String)> {
+    let Some(enc) = &req.encryption else {
+        return Ok(None);
+    };
+    if team {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            t!("团队抽屉暂不支持端到端加密", "Team drawers don't support end-to-end encryption yet").into(),
+        ));
+    }
+    let epoch = state.db.e2ee_account(user_id).map_err(internal_err)?.map(|a| a.key_epoch);
+    let text = req.text_content.as_deref();
+    match crate::e2ee::check_item(enc, epoch, req.size, text, req.thumbnail_base64.as_deref()) {
+        Ok(()) => Ok(Some(serde_json::to_string(enc).map_err(internal_err)?)),
+        Err(crate::e2ee::Invalid::NotEnabled) => Err((
+            StatusCode::CONFLICT,
+            t!("这个账号还没有开启端到端加密", "End-to-end encryption isn't on for this account").into(),
+        )),
+        Err(crate::e2ee::Invalid::StaleEpoch) => Err((
+            StatusCode::CONFLICT,
+            t!("加密密钥已更换，请刷新后重试", "The encryption key changed. Refresh and try again.").into(),
+        )),
+        Err(crate::e2ee::Invalid::Malformed) => Err((
+            StatusCode::BAD_REQUEST,
+            t!("加密信息不正确", "The encryption details are invalid").into(),
+        )),
+    }
 }
 
 /// Records a team item action; text items are named only by kind (4b).

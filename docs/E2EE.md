@@ -1,6 +1,6 @@
 # 云端端到端加密设计（路线图 #22）
 
-状态：第一阶段（加密内核 `crates/p2p-core/src/e2ee.rs`）已实现并有测试；FFI、服务端和客户端尚未接入。
+状态：第一阶段（加密内核 `crates/p2p-core/src/e2ee.rs`）已实现。第二阶段的服务端已实现：`crate::e2ee`（格式校验）、`db/e2ee.rs`、`routes/e2ee.rs`、配对带密钥、条目的 `encryption` 字段（测试在 `crates/server/tests/e2ee.rs`）。
 
 ## 1. 目标与范围
 
@@ -88,26 +88,29 @@ ALTER TABLE drawer_items ADD COLUMN encryption TEXT;  -- JSON，空表示明文
 ALTER TABLE share_links ADD COLUMN encrypted INTEGER NOT NULL DEFAULT 0;
 ```
 
-`drawer_items.encryption` 的 JSON：
+`drawer_items.encryption` 的 JSON（`protocol::ItemEncryption`）：
 
 ```json
 { "scheme": "dde1", "chunk_size": 1048576, "key_epoch": 3,
-  "wrapped_key": "<base64: nonce ‖ 密文 ‖ 标签>" }
+  "wrapped_key": "<base64: nonce ‖ 密文 ‖ 标签>", "plain_size": 12345 }
 ```
+
+`share_links.encrypted` 留到第三阶段（分享页解密）再加；在那之前加密条目不能生成外链（`400`）。
 
 封装后的 AK 和 CK 本身就是密文，不需要再经 `secret_box`（4a 只针对服务端自己的凭据）。
 
 ### 4.2 接口
 
-- `GET /api/e2ee/state`：本账号是否开启、`key_epoch`、本设备那份封装的 AK。
-- `POST /api/e2ee/enable`：首次开启，提交本设备公钥、封装的 AK、恢复码封装的 AK。已开启时返回 409。
-- `PUT /api/e2ee/devices/{id}`：已有设备为另一台设备上传封装的 AK（配对之外的手动批准）。
-- `POST /api/e2ee/rotate`：提交新的 `key_epoch`、每台留下设备的新封装 AK、所有条目重新封装的 CK（分批，带 `expected_epoch` 防并发）。
-- 配对：`pair/start` 加可选 `e2ee_public_key`；`approve` 加可选 `wrapped_account_key`；`poll` 原样带回。字段都可选，旧客户端不受影响。
+- `GET /api/e2ee/state`：`enabled`、`key_epoch`、`recovery_wrapped_key`，以及 `devices`（每台登记过公钥的设备：`device_id`、`device_name`、`public_key`、`wrapped_account_key`，后者为空表示等待批准）。
+- `POST /api/e2ee/enable`：首次开启，提交 `device_id`、本设备公钥、封装给本设备的 AK（`wrapped_account_key`，80 字节）、恢复码封装的 AK（`recovery_wrapped_key`，60 字节）。已开启时返回 409，设备不是本账号的返回 404。
+- `PUT /api/e2ee/devices/{id}`：`{public_key, wrapped_account_key?}`。只带公钥是这台设备登记自己、等待批准（换了公钥会清掉旧的那份 AK）；带 `wrapped_account_key` 是另一台设备批准它，或它自己用恢复码解开后写回。批准时公钥必须和登记的一致，否则 409（设备期间换了密钥）。账号未开启时带 AK 返回 409。
+- 每次变化给本账号所有设备发 `e2ee_changed`，客户端重新取 `state`。
+- `POST /api/e2ee/rotate`（第四阶段）：提交新的 `key_epoch`、每台留下设备的新封装 AK、所有条目重新封装的 CK（分批，带 `expected_epoch` 防并发）。
+- 配对：`pair/start` 加可选 `e2ee_public_key`，`inspect` 原样返回给批准方；`approve` 加可选 `e2ee_sealed_key`（只在请求带了公钥时保存）；`poll` 的会话里带回 `e2ee_sealed_key`。字段都可选，旧客户端不受影响。批准方应在界面上显示公钥的短指纹，让用户和新设备上显示的核对，防止服务端换掉公钥。
 
 ### 4.3 条目与上传
 
-- `CreateItemRequest` 加可选 `encryption`。有它时 `size` 填**明文大小**（界面展示用），另加 `stored_size`（密文大小，用于限额、上传计划和 Range 校验）。
+- `CreateDrawerItemRequest` 加可选 `encryption`。有它时 `size` 是**密文大小**（服务端的上传校验、限额和 Range 都按它算，不用改），明文大小放在 `encryption.plain_size`，界面显示它。服务端检查 `size` 恰好等于 `plain_size` 按 `chunk_size` 加密后的大小、`key_epoch` 是账号当前的、`wrapped_key` 是 60 字节，文字和缩略图是 `DDE1` 开头的 base64。团队抽屉暂不接受加密条目（TEAMS.md 第 9 节）。
 - 去重：`UploadPlan::AlreadyCached` 现在按 `content_sha256` 判断。加密后每次 CK 不同，密文不同，自然不会和明文或其他加密条目命中，不用特殊处理；`content_sha256` 一律是密文的摘要。
 - `blake3_hash`（P2P 副本匹配用）对加密条目改成「用 AK 派生的键做 keyed BLAKE3」，同账号设备仍能匹配副本，服务端看不出两个条目内容相同。P2P 本身传明文（链路已加密），接收方按明文 BLAKE3 校验，这个值由发送方在令牌里给。
 - `text_content`、`thumbnail_base64` 对加密条目存 `DDE1` 密文的 base64。服务端的文字长度限额按密文算。
@@ -133,7 +136,7 @@ ALTER TABLE share_links ADD COLUMN encrypted INTEGER NOT NULL DEFAULT 0;
 ## 6. 分阶段
 
 1. **内核**（已完成）：`e2ee.rs` + 单元测试 + 固定测试向量（`crates/p2p-core/tests/e2ee_vectors.json`，用 `node:crypto` 独立生成；`e2ee_vectors.test.mjs` 用 WebCrypto 解密同一组向量）。FFI 导出留到第二阶段和客户端一起做。
-2. **账号与条目**：数据表、接口、配对带密钥；Flutter/iOS 上传下载加密；文字和缩略图加密。
+2. **账号与条目**：数据表、接口、配对带密钥（服务端已完成）；Flutter/iOS 上传下载加密；文字和缩略图加密。
 3. **分享页**：`e2ee.mjs`、分享密钥、下载与内置预览；`public_share_preview.test.mjs` 加加密分享用例。
 4. **元数据与剪贴板**：文件名加密、剪贴板同步加密、轮换密钥。
 
