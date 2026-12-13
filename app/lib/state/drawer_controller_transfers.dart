@@ -51,11 +51,16 @@ extension DrawerTransfers on DropDrawerController {
     activeTransfers.remove(item.id);
     _changed();
     if (prev?.channel == 'upload') {
-      final path = localFilePaths[item.id];
+      final pending = _pendingCloudUploads[item.id];
+      final path = pending?.path ?? localFilePaths[item.id];
       if (path != null) {
-        await cacheItemToCloud(item.id, path);
-        return;
+        await cacheItemToCloud(
+          item.id,
+          path,
+          storageBackendId: pending?.storageBackendId,
+        );
       }
+      return;
     }
     await downloadItem(item);
   }
@@ -269,37 +274,36 @@ extension DrawerTransfers on DropDrawerController {
         TransferOutcome.ok,
         total,
       );
-    } on TransferCancelledException {
-      _reportCloud(
-        reportKey,
-        TransferDirection.send,
-        TransferOutcome.cancelled,
-        0,
-      );
-      if (!identical(_api, api)) return;
-      _pendingCloudUploads.remove(itemId);
-      unawaited(_persistPendingCloudUploads());
-      activeTransfers.remove(itemId);
-      statusBanner = l10n.uploadCanceled;
     } catch (e) {
+      if (!identical(_api, api) || _activeCancelTokens[itemId] != cancelToken) {
+        return;
+      }
+      final cancelled =
+          e is TransferCancelledException || cancelToken.isCancelled;
       _reportCloud(
         reportKey,
         TransferDirection.send,
-        TransferOutcome.failed,
+        cancelled ? TransferOutcome.cancelled : TransferOutcome.failed,
         0,
         e,
       );
-      if (!identical(_api, api)) return;
-      activeTransfers[itemId] = TransferProgress(
-        itemId: itemId,
-        transferred: 0,
-        total: total,
-        speedBps: 0,
-        channel: 'upload',
-        finished: true,
-        error: e.toString(),
-      );
-      statusBanner = l10n.cloudUploadFailed(e);
+      if (cancelled) {
+        _pendingCloudUploads.remove(itemId);
+        unawaited(_persistPendingCloudUploads());
+        activeTransfers.remove(itemId);
+        statusBanner = l10n.uploadCanceled;
+      } else {
+        activeTransfers[itemId] = TransferProgress(
+          itemId: itemId,
+          transferred: 0,
+          total: total,
+          speedBps: 0,
+          channel: 'upload',
+          finished: true,
+          error: e.toString(),
+        );
+        statusBanner = l10n.cloudUploadFailed(e);
+      }
     } finally {
       if (upload != null && upload.path != file.path) {
         unawaited(upload.delete().then((_) {}, onError: (Object _) {}));
@@ -558,38 +562,32 @@ extension DrawerTransfers on DropDrawerController {
         TransferOutcome.ok,
         expectedSize,
       );
-    } on TransferCancelledException {
-      _reportCloud(
-        reportKey,
-        TransferDirection.receive,
-        TransferOutcome.cancelled,
-        0,
-      );
-      if (_activeCancelTokens[itemId] == cancelToken) {
-        activeTransfers.remove(itemId);
-        statusBanner = l10n.downloadCanceled;
-      }
     } catch (e) {
+      if (_activeCancelTokens[itemId] != cancelToken) return;
+      final cancelled =
+          e is TransferCancelledException || cancelToken.isCancelled;
       _reportCloud(
         reportKey,
         TransferDirection.receive,
-        cancelToken.isCancelled
-            ? TransferOutcome.cancelled
-            : TransferOutcome.failed,
+        cancelled ? TransferOutcome.cancelled : TransferOutcome.failed,
         0,
         e,
       );
-      if (cancelToken.isCancelled) return;
-      activeTransfers[itemId] = TransferProgress(
-        itemId: itemId,
-        transferred: 0,
-        total: expectedSize,
-        speedBps: 0,
-        channel: 'cloud',
-        finished: true,
-        error: e.toString(),
-      );
-      statusBanner = l10n.cloudDownloadFailed(e);
+      if (cancelled) {
+        activeTransfers.remove(itemId);
+        statusBanner = l10n.downloadCanceled;
+      } else {
+        activeTransfers[itemId] = TransferProgress(
+          itemId: itemId,
+          transferred: 0,
+          total: expectedSize,
+          speedBps: 0,
+          channel: 'cloud',
+          finished: true,
+          error: e.toString(),
+        );
+        statusBanner = l10n.cloudDownloadFailed(e);
+      }
     }
     _syncPlatformTransferState();
     _changed();
@@ -597,6 +595,8 @@ extension DrawerTransfers on DropDrawerController {
 
   /// Batch downloads the given file items (or all downloadable files in drawer).
   Future<void> batchDownloadItems(List<DrawerItem> targets) async {
+    final api = _api;
+    if (api == null || deviceId == null) return;
     final files = targets.where((item) {
       if (item.kind != 'file' || !(canDownloadP2p(item) || item.cloudReady)) {
         return false;
@@ -614,12 +614,15 @@ extension DrawerTransfers on DropDrawerController {
     _changed();
     var okCount = 0;
     for (final item in files) {
-      try {
-        await downloadItem(item);
-        okCount++;
-      } catch (_) {}
+      final before = activeTransfers[item.id];
+      await downloadItem(item);
+      if (!identical(_api, api)) return;
+      final after = activeTransfers[item.id];
+      if (after != null && after != before && after.error == null) okCount++;
     }
+    if (okCount == 0) return; // Keep the failure or cancellation message.
     final dir = await _resolveDownloadDir();
+    if (!identical(_api, api)) return;
     statusBanner = l10n.downloadsStartedTo(okCount, dir);
     _changed();
   }
@@ -647,15 +650,28 @@ extension DrawerTransfers on DropDrawerController {
       defaultStorageBackendName,
     );
     _changed();
+    var saved = 0;
     for (final item in eligible) {
       if (!identical(_api, api)) return;
       final path = localFilePaths[item.id];
-      if (path != null) {
-        await cacheItemToCloud(item.id, path);
+      if (path == null || !File(path).existsSync()) {
+        statusBanner = l10n.fileOnlyOnSourceDevice(item.name);
+        _changed();
+        continue;
+      }
+      final before = activeTransfers[item.id];
+      await cacheItemToCloud(item.id, path);
+      final after = activeTransfers[item.id];
+      if (after != null &&
+          after != before &&
+          after.channel == 'upload' &&
+          after.finished &&
+          after.error == null) {
+        saved++;
       }
     }
-    if (!identical(_api, api)) return;
-    statusBanner = l10n.savedFilesToCloud(eligible.length);
+    if (!identical(_api, api) || saved == 0) return;
+    statusBanner = l10n.savedFilesToCloud(saved);
     _changed();
   }
 
