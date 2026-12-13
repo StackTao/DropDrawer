@@ -40,6 +40,8 @@
 
 ### 自建中继按节点计量
 
+在仓库根目录执行 `sh deploy/relay/test-metered.sh` 可在本机验证。脚本和镜像共用同一个补丁脚本，在回环地址的临时端口启动中继，两个客户端互发数据，再通过临时账号验证用量和去重，全程不依赖 Docker。
+
 在 `deploy/relay` 中使用 `compose.baota.yml` 和 `compose.metered.yml`。覆盖文件从校验过 SHA-256 的 iroh-relay 1.5.0 源码构建镜像，在认证后的入站数据报计数点按来源节点累计字节，包括协议开销和重传。每个实例使用独立的持久目录，只有中继进程能写入。将该目录以只读方式挂载给 DropDrawer 服务端，设置其 `DROPDRAWER_RELAY_USAGE_DIR` 为挂载点，并将 `DROPDRAWER_P2P_RELAY_URL` 指向该中继。
 
 ```sh

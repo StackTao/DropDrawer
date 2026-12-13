@@ -17,26 +17,34 @@ static PENDING: OnceLock<Mutex<Pending>> = OnceLock::new();
 
 pub(super) fn record(node: EndpointId, bytes: u64) {
     let pending = PENDING.get_or_init(|| {
-        std::thread::spawn(|| loop {
-            std::thread::sleep(Duration::from_secs(10));
-            let mut batch = {
-                let mut guard = PENDING.get().unwrap().lock().unwrap_or_else(|e| e.into_inner());
-                std::mem::take(&mut *guard)
-            };
-            while let Some(&(year, month, _)) = batch.keys().next() {
-                let mut delta = BTreeMap::new();
-                batch.retain(|&(y, m, node), n| {
-                    if (y, m) == (year, month) {
-                        delta.insert(node.to_string(), *n);
-                        false
-                    } else {
-                        true
+        std::thread::spawn(|| {
+            loop {
+                std::thread::sleep(Duration::from_secs(10));
+                let mut batch = {
+                    let mut guard = PENDING
+                        .get()
+                        .unwrap()
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner());
+                    std::mem::take(&mut *guard)
+                };
+                while let Some(&(year, month, _)) = batch.keys().next() {
+                    let mut delta = BTreeMap::new();
+                    batch.retain(|&(y, m, node), n| {
+                        if (y, m) == (year, month) {
+                            delta.insert(node.to_string(), *n);
+                            false
+                        } else {
+                            true
+                        }
+                    });
+                    let root = std::env::var_os("DROPDRAWER_RELAY_USAGE_DIR")
+                        .unwrap_or_else(|| "/usage".into());
+                    let name = Path::new(&root).join(format!("{year}-{month:02}.json"));
+                    while let Err(err) = flush(&name, &delta) {
+                        tracing::warn!("cannot write relay counters: {err}");
+                        std::thread::sleep(Duration::from_secs(10));
                     }
-                });
-                let name = format!("/usage/{year}-{month:02}.json");
-                while let Err(err) = flush(Path::new(&name), &delta) {
-                    tracing::warn!("cannot write relay counters: {err}");
-                    std::thread::sleep(Duration::from_secs(10));
                 }
             }
         });

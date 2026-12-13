@@ -1,13 +1,8 @@
 FROM rust:1.95-bookworm AS build
 WORKDIR /relay
-RUN curl -fsSL https://static.crates.io/crates/iroh-relay/iroh-relay-1.5.0.crate -o relay.crate && \
-    echo 'aef6e9c979c78b0dadf6a2aac4ff629c4ffb91ec34586275673524248dc72f55  relay.crate' | sha256sum -c - && \
-    tar xzf relay.crate --strip-components=1
-COPY meter.rs src/server/meter.rs
-RUN test "$(grep -c 'self.metrics.bytes_recv.inc_by(packet_len as u64);' src/server/client.rs)" = 1 && \
-    sed -i '/self.metrics.bytes_recv.inc_by(packet_len as u64);/a\                super::meter::record(self.guard.endpoint_id(), packet_len as u64);' src/server/client.rs && \
-    echo 'mod meter;' >> src/server.rs && \
-    cargo build -j2 --locked --release --features server --bin iroh-relay
+COPY meter.rs prepare-metered.sh /build/
+RUN sh /build/prepare-metered.sh && \
+    cargo build -j1 --locked --release --features server --bin iroh-relay
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY --from=build /relay/target/release/iroh-relay /usr/local/bin/iroh-relay
