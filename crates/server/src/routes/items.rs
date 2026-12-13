@@ -3,13 +3,13 @@
 
 use super::*;
 
-/// Most items a client may send to chosen devices at once.
-const MAX_TARGETS: usize = 32;
+/// Maximum devices selected for a single delivery.
+pub(super) const MAX_TARGETS: usize = 32;
 
 #[derive(Debug, Deserialize)]
 pub(super) struct ListItemsQuery {
     /// The asking device; items sent to other devices are left out. Older
-    /// clients omit it and see everything (tokens are per account anyway).
+    /// clients omit it and see only untargeted items.
     #[serde(default)]
     device_id: Option<String>,
     /// `personal` (the default) or `team:<id>`.

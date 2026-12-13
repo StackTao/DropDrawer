@@ -375,5 +375,7 @@ async fn share_traffic_and_optional_takedown_actions() {
     assert_eq!(call(&app, "POST", &path, Some(&admin), Some(action.clone())).await.0, StatusCode::OK);
     assert!(state.db.is_user_disabled_or_missing(&id).unwrap());
     assert!(state.db.get_drawer_item(&item.id, &id).unwrap().is_none());
+    let reports = state.db.list_share_reports(Some("actioned")).unwrap();
+    assert_eq!(reports[0].item_ids, [item.id]);
     assert_eq!(call(&app, "POST", &path, Some(&admin), Some(action)).await.0, StatusCode::NOT_FOUND);
 }

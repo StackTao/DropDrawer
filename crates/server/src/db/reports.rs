@@ -50,6 +50,9 @@ pub(super) fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     if !conn.prepare("SELECT 1 FROM pragma_table_info('blocked_content') WHERE name='reason'")?.exists([])? {
         conn.execute("ALTER TABLE blocked_content ADD COLUMN reason TEXT", [])?;
     }
+    if !conn.prepare("SELECT 1 FROM pragma_table_info('share_reports') WHERE name='item_ids'")?.exists([])? {
+        conn.execute("ALTER TABLE share_reports ADD COLUMN item_ids TEXT", [])?;
+    }
     let has_column = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM pragma_table_info('share_links') WHERE name = 'taken_down_at')",
         [],
@@ -67,6 +70,7 @@ pub(super) fn migrate(conn: &Connection) -> rusqlite::Result<()> {
 pub struct ShareReportRow {
     pub id: String,
     pub share_code: String,
+    pub item_ids: Vec<String>,
     pub reason: String,
     pub detail: Option<String>,
     pub contact: Option<String>,
@@ -149,8 +153,12 @@ impl Database {
         }
         let inserted = conn.execute(
             "INSERT OR IGNORE INTO share_reports
-                 (id, share_code, reason, detail, contact, reporter, status, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'open', ?7)",
+                 (id, share_code, reason, detail, contact, reporter, status, created_at, item_ids)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'open', ?7,
+                     (SELECT json_group_array(item_id) FROM (
+                         SELECT item_id FROM share_links WHERE code = ?2
+                         UNION SELECT item_id FROM share_link_items WHERE share_code = ?2
+                     )))",
             params![
                 Uuid::new_v4().to_string(),
                 share_code,
@@ -178,7 +186,7 @@ impl Database {
                     (SELECT json_group_array(d.name) FROM drawer_items d
                       WHERE d.id = s.item_id
                          OR d.id IN (SELECT item_id FROM share_link_items WHERE share_code = s.code)),
-                    s.taken_down_at IS NOT NULL
+                    s.taken_down_at IS NOT NULL, r.item_ids
              FROM share_reports r
              LEFT JOIN share_links s ON s.code = r.share_code
              LEFT JOIN users u ON u.id = s.user_id
@@ -205,6 +213,8 @@ impl Database {
                     .and_then(|n| serde_json::from_str(&n).ok())
                     .unwrap_or_default(),
                 taken_down: row.get::<_, Option<bool>>(13)?.unwrap_or(false),
+                item_ids: row.get::<_, Option<String>>(14)?
+                    .and_then(|ids| serde_json::from_str(&ids).ok()).unwrap_or_default(),
             })
         })?;
         rows.collect::<Result<_, _>>().map_err(Into::into)

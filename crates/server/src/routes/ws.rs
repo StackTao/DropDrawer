@@ -180,7 +180,7 @@ pub(super) async fn handle_ws(socket: WebSocket, state: Arc<AppState>, claims: C
                     if !is_current() {
                         break;
                     }
-                    if !target_device_ids.is_empty() {
+                    if (1..=super::items::MAX_TARGETS).contains(&target_device_ids.len()) {
                         crate::clipboard::relay_to(&state, &user_id, &device_id, &text, sealed, &target_device_ids);
                     }
                 }
