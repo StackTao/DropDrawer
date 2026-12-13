@@ -7,4 +7,7 @@
     <string name="share_text_chooser">Share text</string>
     <string name="push_channel_name">New in your drawer</string>
     <string name="push_channel_description">Tells you when another device puts a file or text in your drawer</string>
+    <string name="open_drawer">Open drawer</string>
+    <string name="scan_sign_in">Scan sign-in QR code</string>
+    <string name="scan_failed">Scan unavailable. Enter the six-digit pairing code.</string>
 </resources>

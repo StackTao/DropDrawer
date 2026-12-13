@@ -7,4 +7,7 @@
     <string name="share_text_chooser">分享文本</string>
     <string name="push_channel_name">抽屉新内容</string>
     <string name="push_channel_description">其他设备往抽屉里放入文件或文字时通知你</string>
+    <string name="open_drawer">打开抽屉</string>
+    <string name="scan_sign_in">扫描登录二维码</string>
+    <string name="scan_failed">无法扫码，请输入 6 位配对码。</string>
 </resources>

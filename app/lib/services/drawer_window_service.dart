@@ -366,6 +366,8 @@ class DrawerWindowService {
   }
 
   /// The pairing link the app was opened with, if it has not been taken yet.
+  Future<void> scanPairCode() => _mobileChannel.invokeMethod<void>('scanPairCode');
+
   Future<String?> consumePairLink() async {
     if (!isMobile) return null;
     try {

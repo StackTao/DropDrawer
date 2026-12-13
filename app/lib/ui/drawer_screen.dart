@@ -741,6 +741,13 @@ class _DrawerScreenState extends State<DrawerScreen>
   }
 
   List<PhoneMenuEntry> _phoneAddEntries() => [
+        if (Platform.isAndroid)
+          PhoneMenuEntry(
+            label: l10n.scanPairCode,
+            icon: CupertinoIcons.qrcode_viewfinder,
+            materialIcon: Icons.qr_code_scanner,
+            onSelected: widget.controller.windowService.scanPairCode,
+          ),
         PhoneMenuEntry(
           label: l10n.chooseFiles,
           icon: CupertinoIcons.doc,

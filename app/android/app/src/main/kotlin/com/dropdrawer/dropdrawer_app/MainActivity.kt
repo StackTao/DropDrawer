@@ -49,6 +49,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        publishDrawerShortcuts()
         handleShareIntent(intent, pushLive = false)
     }
 
@@ -94,6 +95,10 @@ class MainActivity : FlutterActivity() {
             "setLanMulticast" -> {
                 setLanMulticast(call.argument<Boolean>("enabled") == true)
                 result.success(true)
+            }
+            "scanPairCode" -> {
+                startPairScan()
+                result.success(null)
             }
             "consumePairLink" -> {
                 result.success(pendingPairLink)
@@ -267,9 +272,20 @@ class MainActivity : FlutterActivity() {
         super.onActivityResult(requestCode, resultCode, data)
     }
 
+    private fun startPairScan() {
+        scanPairCode { link ->
+            handleShareIntent(Intent(Intent.ACTION_VIEW, Uri.parse(link)), pushLive = true)
+        }
+    }
+
     private fun handleShareIntent(intent: Intent?, pushLive: Boolean) {
         if (intent == null) return
         val action = intent.action ?: return
+        if (action == SCAN_PAIR) {
+            intent.action = Intent.ACTION_MAIN
+            startPairScan()
+            return
+        }
         val data = intent.data
         // Sign-in QR codes (pair) and self-hosted server QR codes (server).
         if (action == Intent.ACTION_VIEW && data?.scheme == "dropdrawer" && (data.host == "pair" || data.host == "server")) {
