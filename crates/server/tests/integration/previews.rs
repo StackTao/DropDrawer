@@ -15,6 +15,10 @@ async fn public_preview_browser_smoke() {
         has_secret: false, extensions: vec![ext.into()], max_bytes: 1024 * 1024, open_mode: String::new(),
     };
     let mut settings = state.runtime_settings();
+    // Exercise all viewers, including advanced formats disabled on fresh installs.
+    for format in &mut settings.preview.builtin {
+        format.enabled = true;
+    }
     settings.preview.interactive_html.enabled = true;
     // Same server under another host name: a separate origin for page scripts.
     let preview_origin = origin.replace("127.0.0.1", "localhost");
