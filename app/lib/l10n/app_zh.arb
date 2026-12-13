@@ -1990,5 +1990,61 @@
     }
   },
   "auditStorageCreate": "添加了团队存储",
-  "auditStorageDelete": "移除了团队存储"
+  "auditStorageDelete": "移除了团队存储",
+  "billingTitle": "套餐与用量",
+  "billingCurrentPlan": "当前套餐",
+  "billingNoPlan": "未开通套餐",
+  "billingValidUntil": "有效期至 {date}",
+  "@billingValidUntil": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "billingEndsOn": "不再续费，{date} 结束",
+  "@billingEndsOn": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "billingManage": "管理订阅",
+  "billingUsage": "用量",
+  "billingUsedOf": "{used} / {max}",
+  "@billingUsedOf": {
+    "placeholders": {
+      "used": {
+        "type": "String"
+      },
+      "max": {
+        "type": "String"
+      }
+    }
+  },
+  "billingCloudStorage": "云端存储",
+  "billingItems": "抽屉条目",
+  "billingDevices": "设备",
+  "billingOwnedTeams": "创建的团队",
+  "billingRelayTraffic": "本月中继流量",
+  "billingUpgrade": "升级",
+  "billingPrice": "{price} / {days} 天",
+  "@billingPrice": {
+    "placeholders": {
+      "price": {
+        "type": "String"
+      },
+      "days": {
+        "type": "String"
+      }
+    }
+  },
+  "billingPayWith": "选择付款方式",
+  "billingProviderCard": "银行卡（Stripe）",
+  "billingProviderAlipay": "支付宝",
+  "billingProviderWechat": "微信支付",
+  "billingFinishInBrowser": "请在浏览器里完成付款，付款后套餐会自动生效",
+  "billingManageOnWeb": "套餐只能在网页端购买和管理。",
+  "billingView": "查看"
 }

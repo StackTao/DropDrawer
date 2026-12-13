@@ -4923,6 +4923,138 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'移除了团队存储'**
   String get auditStorageDelete;
+
+  /// No description provided for @billingTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'套餐与用量'**
+  String get billingTitle;
+
+  /// No description provided for @billingCurrentPlan.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前套餐'**
+  String get billingCurrentPlan;
+
+  /// No description provided for @billingNoPlan.
+  ///
+  /// In zh, this message translates to:
+  /// **'未开通套餐'**
+  String get billingNoPlan;
+
+  /// No description provided for @billingValidUntil.
+  ///
+  /// In zh, this message translates to:
+  /// **'有效期至 {date}'**
+  String billingValidUntil(String date);
+
+  /// No description provided for @billingEndsOn.
+  ///
+  /// In zh, this message translates to:
+  /// **'不再续费，{date} 结束'**
+  String billingEndsOn(String date);
+
+  /// No description provided for @billingManage.
+  ///
+  /// In zh, this message translates to:
+  /// **'管理订阅'**
+  String get billingManage;
+
+  /// No description provided for @billingUsage.
+  ///
+  /// In zh, this message translates to:
+  /// **'用量'**
+  String get billingUsage;
+
+  /// No description provided for @billingUsedOf.
+  ///
+  /// In zh, this message translates to:
+  /// **'{used} / {max}'**
+  String billingUsedOf(String used, String max);
+
+  /// No description provided for @billingCloudStorage.
+  ///
+  /// In zh, this message translates to:
+  /// **'云端存储'**
+  String get billingCloudStorage;
+
+  /// No description provided for @billingItems.
+  ///
+  /// In zh, this message translates to:
+  /// **'抽屉条目'**
+  String get billingItems;
+
+  /// No description provided for @billingDevices.
+  ///
+  /// In zh, this message translates to:
+  /// **'设备'**
+  String get billingDevices;
+
+  /// No description provided for @billingOwnedTeams.
+  ///
+  /// In zh, this message translates to:
+  /// **'创建的团队'**
+  String get billingOwnedTeams;
+
+  /// No description provided for @billingRelayTraffic.
+  ///
+  /// In zh, this message translates to:
+  /// **'本月中继流量'**
+  String get billingRelayTraffic;
+
+  /// No description provided for @billingUpgrade.
+  ///
+  /// In zh, this message translates to:
+  /// **'升级'**
+  String get billingUpgrade;
+
+  /// No description provided for @billingPrice.
+  ///
+  /// In zh, this message translates to:
+  /// **'{price} / {days} 天'**
+  String billingPrice(String price, String days);
+
+  /// No description provided for @billingPayWith.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择付款方式'**
+  String get billingPayWith;
+
+  /// No description provided for @billingProviderCard.
+  ///
+  /// In zh, this message translates to:
+  /// **'银行卡（Stripe）'**
+  String get billingProviderCard;
+
+  /// No description provided for @billingProviderAlipay.
+  ///
+  /// In zh, this message translates to:
+  /// **'支付宝'**
+  String get billingProviderAlipay;
+
+  /// No description provided for @billingProviderWechat.
+  ///
+  /// In zh, this message translates to:
+  /// **'微信支付'**
+  String get billingProviderWechat;
+
+  /// No description provided for @billingFinishInBrowser.
+  ///
+  /// In zh, this message translates to:
+  /// **'请在浏览器里完成付款，付款后套餐会自动生效'**
+  String get billingFinishInBrowser;
+
+  /// No description provided for @billingManageOnWeb.
+  ///
+  /// In zh, this message translates to:
+  /// **'套餐只能在网页端购买和管理。'**
+  String get billingManageOnWeb;
+
+  /// No description provided for @billingView.
+  ///
+  /// In zh, this message translates to:
+  /// **'查看'**
+  String get billingView;
 }
 
 class _AppLocalizationsDelegate

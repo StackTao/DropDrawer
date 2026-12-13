@@ -1,4 +1,5 @@
 import '../l10n/l10n.dart';
+import 'billing.dart';
 class UserProfile {
   final String id;
   final String username;
@@ -333,7 +334,11 @@ class ClientConfig {
   final TermsInfo? terms;
   final bool termsOutdated;
 
+  /// The account's plan, on servers that sell them.
+  final ClientBilling? billing;
+
   const ClientConfig({
+    this.billing,
     this.terms,
     this.termsOutdated = false,
     this.serverVersion = '',
@@ -364,6 +369,9 @@ class ClientConfig {
             : null,
         terms: TermsInfo.fromJson(json['terms']),
         termsOutdated: json['terms_outdated'] == true,
+        billing: json['billing'] is Map<String, dynamic>
+            ? ClientBilling.fromJson(json['billing'] as Map<String, dynamic>)
+            : null,
       );
 }
 

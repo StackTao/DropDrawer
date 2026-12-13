@@ -3129,4 +3129,80 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get auditStorageDelete => 'removed team storage';
+
+  @override
+  String get billingTitle => 'Plan & usage';
+
+  @override
+  String get billingCurrentPlan => 'Current plan';
+
+  @override
+  String get billingNoPlan => 'No plan';
+
+  @override
+  String billingValidUntil(String date) {
+    return 'Active until $date';
+  }
+
+  @override
+  String billingEndsOn(String date) {
+    return 'Won\'t renew, ends $date';
+  }
+
+  @override
+  String get billingManage => 'Manage subscription';
+
+  @override
+  String get billingUsage => 'Usage';
+
+  @override
+  String billingUsedOf(String used, String max) {
+    return '$used of $max';
+  }
+
+  @override
+  String get billingCloudStorage => 'Cloud storage';
+
+  @override
+  String get billingItems => 'Drawer items';
+
+  @override
+  String get billingDevices => 'Devices';
+
+  @override
+  String get billingOwnedTeams => 'Teams you own';
+
+  @override
+  String get billingRelayTraffic => 'Relay traffic this month';
+
+  @override
+  String get billingUpgrade => 'Upgrade';
+
+  @override
+  String billingPrice(String price, String days) {
+    return '$price per $days days';
+  }
+
+  @override
+  String get billingPayWith => 'Choose how to pay';
+
+  @override
+  String get billingProviderCard => 'Card (Stripe)';
+
+  @override
+  String get billingProviderAlipay => 'Alipay';
+
+  @override
+  String get billingProviderWechat => 'WeChat Pay';
+
+  @override
+  String get billingFinishInBrowser =>
+      'Finish paying in your browser. Your plan takes effect once the payment goes through';
+
+  @override
+  String get billingManageOnWeb =>
+      'Plans can only be bought and managed on the web.';
+
+  @override
+  String get billingView => 'View';
 }

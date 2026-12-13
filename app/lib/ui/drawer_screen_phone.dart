@@ -33,7 +33,13 @@ extension _PhoneLayout on _DrawerScreenState {
             onBack: back,
           );
         case _DrawerPage.preferences:
-          return PreferencesView(controller: c, onBack: back);
+          return PreferencesView(
+            controller: c,
+            onBack: back,
+            onOpenBilling: () => _switchPage(_DrawerPage.billing),
+          );
+        case _DrawerPage.billing:
+          return BillingView(controller: c, onBack: back);
         case _DrawerPage.teams:
           return TeamsView(controller: c, onBack: back);
         case _DrawerPage.preview:

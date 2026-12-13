@@ -927,8 +927,11 @@ public struct ClientConfig: Codable, Sendable, Equatable {
     /// The server's current terms, and whether this account has yet to accept them.
     public var terms: TermsInfo?
     public var termsOutdated: Bool = false
+    /// The account's plan, on servers that sell them.
+    public var billing: ClientBilling?
 
     enum CodingKeys: String, CodingKey {
+        case billing
         case terms
         case termsOutdated = "terms_outdated"
         case serverVersion = "server_version"
@@ -967,6 +970,7 @@ public struct ClientConfig: Codable, Sendable, Equatable {
         p2pRelayUrl = try? c.decodeIfPresent(String.self, forKey: .p2pRelayUrl)
         terms = try? c.decodeIfPresent(TermsInfo.self, forKey: .terms)
         termsOutdated = (try? c.decodeIfPresent(Bool.self, forKey: .termsOutdated)) ?? false
+        billing = try? c.decodeIfPresent(ClientBilling.self, forKey: .billing)
     }
 }
 

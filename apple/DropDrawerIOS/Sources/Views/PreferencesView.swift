@@ -102,6 +102,22 @@ struct PreferencesView: View {
                     }
                 }
 
+                if let billing = store.billing {
+                    NavigationLink {
+                        BillingView(store: store)
+                    } label: {
+                        LabeledContent {
+                            Text(billing.planName ?? String(localized: "未开通套餐"))
+                        } label: {
+                            Label {
+                                Text(String(localized: "套餐与用量"))
+                            } icon: {
+                                SettingsIconBadge(systemImage: "star.circle.fill", color: .orange)
+                            }
+                        }
+                    }
+                }
+
                 NavigationLink {
                     StorageSettingsView(store: store)
                 } label: {

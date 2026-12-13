@@ -14,6 +14,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+import '../models/billing.dart';
 import '../models/models.dart';
 import '../models/teams.dart';
 import '../services/api_client.dart';
@@ -37,6 +38,7 @@ part 'drawer_controller_transfers.dart';
 part 'drawer_controller_files.dart';
 part 'drawer_controller_settings.dart';
 part 'drawer_controller_teams.dart';
+part 'drawer_controller_billing.dart';
 
 /// Keep a listener group only while a row or detail view is mounted.
 class _ItemTransferListenable implements Listenable {

@@ -10,9 +10,11 @@ import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../models/models.dart';
+import '../models/billing.dart';
 import '../models/teams.dart';
 import '../l10n/l10n.dart';
 
+part 'api_client_billing.dart';
 part 'api_client_teams.dart';
 
 /// Files larger than this skip pure-Dart client-side pre-hashing before

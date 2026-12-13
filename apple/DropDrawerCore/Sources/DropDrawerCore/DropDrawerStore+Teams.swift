@@ -117,7 +117,7 @@ extension DropDrawerStore {
     }
 
     /// Runs a team request; a failure shows the server's message and returns nil.
-    private func teamAction<T>(_ run: (APIClient) async throws -> T) async -> T? {
+    func teamAction<T>(_ run: (APIClient) async throws -> T) async -> T? {
         guard let api else { return nil }
         do {
             return try await run(api)

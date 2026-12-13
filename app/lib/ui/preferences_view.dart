@@ -22,10 +22,14 @@ class PreferencesView extends StatefulWidget {
   final DropDrawerController controller;
   final VoidCallback onBack;
 
+  /// Opens the plan page; shown only on servers that sell plans.
+  final VoidCallback? onOpenBilling;
+
   const PreferencesView({
     super.key,
     required this.controller,
     required this.onBack,
+    this.onOpenBilling,
   });
 
   @override
@@ -374,6 +378,12 @@ class _PreferencesViewState extends State<PreferencesView> {
                 chevron: emailBindingAvailable,
                 onTap: emailBindingAvailable ? _openBindEmailDialog : null,
               ),
+              if (c.billing != null && widget.onOpenBilling != null)
+                PhoneRow(
+                  title: l10n.billingTitle,
+                  value: c.billing?.planName ?? l10n.billingNoPlan,
+                  onTap: widget.onOpenBilling,
+                ),
               PhoneRow(
                 title: hasPassword ? l10n.changePassword : l10n.setPassword,
                 subtitle: hasPassword
@@ -1319,6 +1329,15 @@ class _PreferencesViewState extends State<PreferencesView> {
                         ],
                       ),
                     ),
+                    if (c.billing != null && widget.onOpenBilling != null) ...[
+                      const GroupDivider(),
+                      _AccountActionRow(
+                        title: l10n.billingTitle,
+                        subtitle: c.billing?.planName ?? l10n.billingNoPlan,
+                        buttonLabel: l10n.billingView,
+                        onPressed: widget.onOpenBilling!,
+                      ),
+                    ],
                     const GroupDivider(),
                     _AccountActionRow(
                       title: hasPassword

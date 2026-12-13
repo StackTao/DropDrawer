@@ -2781,4 +2781,78 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get auditStorageDelete => '移除了团队存储';
+
+  @override
+  String get billingTitle => '套餐与用量';
+
+  @override
+  String get billingCurrentPlan => '当前套餐';
+
+  @override
+  String get billingNoPlan => '未开通套餐';
+
+  @override
+  String billingValidUntil(String date) {
+    return '有效期至 $date';
+  }
+
+  @override
+  String billingEndsOn(String date) {
+    return '不再续费，$date 结束';
+  }
+
+  @override
+  String get billingManage => '管理订阅';
+
+  @override
+  String get billingUsage => '用量';
+
+  @override
+  String billingUsedOf(String used, String max) {
+    return '$used / $max';
+  }
+
+  @override
+  String get billingCloudStorage => '云端存储';
+
+  @override
+  String get billingItems => '抽屉条目';
+
+  @override
+  String get billingDevices => '设备';
+
+  @override
+  String get billingOwnedTeams => '创建的团队';
+
+  @override
+  String get billingRelayTraffic => '本月中继流量';
+
+  @override
+  String get billingUpgrade => '升级';
+
+  @override
+  String billingPrice(String price, String days) {
+    return '$price / $days 天';
+  }
+
+  @override
+  String get billingPayWith => '选择付款方式';
+
+  @override
+  String get billingProviderCard => '银行卡（Stripe）';
+
+  @override
+  String get billingProviderAlipay => '支付宝';
+
+  @override
+  String get billingProviderWechat => '微信支付';
+
+  @override
+  String get billingFinishInBrowser => '请在浏览器里完成付款，付款后套餐会自动生效';
+
+  @override
+  String get billingManageOnWeb => '套餐只能在网页端购买和管理。';
+
+  @override
+  String get billingView => '查看';
 }
