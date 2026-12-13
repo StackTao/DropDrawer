@@ -597,6 +597,7 @@ class MainActivity : FlutterActivity() {
 
     @Suppress("DEPRECATION")
     private fun installUpdate(path: String): String {
+        if (!BuildConfig.DIRECT_INSTALL) return "unavailable"
         return try {
             val root = File(cacheDir, "dropdrawer-updates").canonicalFile
             val apk = File(path).canonicalFile

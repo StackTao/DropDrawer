@@ -1,3 +1,5 @@
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -15,7 +17,20 @@ require(hasReleaseSigning || releaseSigning.all { it.isNullOrBlank() }) {
     "Configure all four DropDrawer Android signing variables together."
 }
 
+// Flutter passes the same base64-encoded defines to Gradle and Dart.
+val distributionChannel = providers.gradleProperty("dart-defines").orNull.orEmpty()
+    .split(",").filter(String::isNotEmpty)
+    .map { Base64.getDecoder().decode(it).toString(Charsets.UTF_8) }
+    .lastOrNull { it.startsWith("DROPDRAWER_CHANNEL=") }
+    ?.substringAfter('=') ?: "direct"
+val directInstall = distributionChannel == "direct"
+
 android {
+    buildFeatures { buildConfig = true }
+    if (directInstall) {
+        sourceSets.getByName("release").manifest.srcFile("src/direct/AndroidManifest.xml")
+    }
+
     namespace = "com.dropdrawer.dropdrawer_app"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
@@ -31,6 +46,7 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        buildConfigField("boolean", "DIRECT_INSTALL", directInstall.toString())
     }
 
     packaging {
@@ -66,6 +82,7 @@ flutter {
 }
 
 dependencies {
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
     // Push notifications. Firebase is initialized at runtime with the options the
     // server provides, so no google-services.json or Gradle plugin is needed.
     implementation("com.google.firebase:firebase-messaging:24.1.0")
