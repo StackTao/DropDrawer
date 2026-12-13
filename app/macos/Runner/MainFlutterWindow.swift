@@ -35,6 +35,7 @@ class MainFlutterWindow: NSWindow {
   var dartListening = false
   /// Files handed over (Services) before Dart was listening.
   var pendingOpenFiles: [String] = []
+  var pendingOpenTexts: [String] = []
   var dragMonitorTimer: Timer?
   var globalClickMonitor: Any?
   var eventTap: CFMachPort?
@@ -586,8 +587,9 @@ class MainFlutterWindow: NSWindow {
     }
   }
 
-  /// Opens the drawer (or the window) without closing it when it's open.
-  func showFromNotification() {
+  /// Opens the drawer (or the window) without closing it when it's open:
+  /// a notification click and the Shortcuts action.
+  func revealDrawer() {
     if AppDelegate.loginVisible || !isEdgeMode {
       showRegularWindow()
     } else if mode != .expanded {
@@ -606,8 +608,18 @@ class MainFlutterWindow: NSWindow {
       return
     }
     channel.invokeMethod("onOpenFiles", arguments: paths)
-    openedByDrag = false
-    transitionTo(.expanded, animated: true, activateFocus: true)
+    revealDrawer()
+  }
+
+  /// Text from the Shortcuts action goes into the drawer as a text item.
+  func openText(_ text: String) {
+    guard !text.isEmpty else { return }
+    guard dartListening, let channel else {
+      pendingOpenTexts.append(text)
+      return
+    }
+    channel.invokeMethod("onOpenText", arguments: text)
+    revealDrawer()
   }
 
   func notifyDrawerState() {

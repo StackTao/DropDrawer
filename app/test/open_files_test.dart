@@ -33,18 +33,31 @@ void main() {
     () async {
       final service = DrawerWindowService();
       List<String>? received;
-      service.onSharedPayload = (files, texts) => received = files;
+      List<String>? receivedTexts;
+      service.onSharedPayload = (files, texts) {
+        received = files;
+        receivedTexts = texts;
+      };
       if (!service.hasDesktopChannel) return;
       const codec = StandardMethodCodec();
-      await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      Future<void> send(MethodCall call) => TestDefaultBinaryMessengerBinding
+          .instance.defaultBinaryMessenger
           .handlePlatformMessage(
             'com.dropdrawer/drawer_window',
-            codec.encodeMethodCall(
-              const MethodCall('onOpenFiles', ['/tmp/a.txt', '']),
-            ),
+            codec.encodeMethodCall(call),
             (_) {},
           );
+      await send(const MethodCall('onOpenFiles', ['/tmp/a.txt', '']));
       expect(received, ['/tmp/a.txt']);
+      expect(receivedTexts, isEmpty);
+
+      // The macOS Shortcuts action sends text the same way.
+      await send(const MethodCall('onOpenText', 'meeting notes'));
+      expect(received, isEmpty);
+      expect(receivedTexts, ['meeting notes']);
+      received = null;
+      await send(const MethodCall('onOpenText', '  '));
+      expect(received, isNull, reason: 'blank text is not added');
     },
   );
 }

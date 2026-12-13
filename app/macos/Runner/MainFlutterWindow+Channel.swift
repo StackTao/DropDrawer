@@ -24,6 +24,9 @@ extension MainFlutterWindow {
           self.pendingOpenFiles = []
           self.openFiles(files)
         }
+        let texts = self.pendingOpenTexts
+        self.pendingOpenTexts = []
+        texts.forEach { self.openText($0) }
       }
       switch call.method {
       case "setLoginVisible":

@@ -102,6 +102,10 @@ class DrawerWindowService {
               .where((e) => e.isNotEmpty)
               .toList();
           if (files.isNotEmpty) onSharedPayload?.call(files, const []);
+        } else if (call.method == 'onOpenText' && call.arguments is String) {
+          // The macOS Shortcuts action "Send Text to DropDrawer".
+          final text = call.arguments as String;
+          if (text.trim().isNotEmpty) onSharedPayload?.call(const [], [text]);
         }
       });
     }

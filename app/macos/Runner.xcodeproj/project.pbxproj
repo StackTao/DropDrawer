@@ -34,6 +34,9 @@
 		98AFD59AFBE6572B6C2E349C /* MainFlutterWindow+Panels.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDEB14E49978A23B93B929CE /* MainFlutterWindow+Panels.swift */; };
 		4ACEE6DB7CA748E88460513C /* MainFlutterWindow+Transition.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42A5A819BA34AF88BBA3AFBF /* MainFlutterWindow+Transition.swift */; };
 		3C78D416A65AE7AEBFDBCB48 /* UpdateInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA4DFD1EF67B8855225FBF65 /* UpdateInstaller.swift */; };
+		97D0F8B7B6D79CCA54DB02C7 /* DrawerIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = C41D57F869697911FC787F2A /* DrawerIntents.swift */; };
+		79217E183E1EAFE335A6D4AF /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 80F2EF2B541B37471B88F18D /* Localizable.xcstrings */; };
+		097FF763A98DC489EEFA2348 /* AppShortcuts.strings in Resources */ = {isa = PBXBuildFile; fileRef = 61BAAA93A7ABEDDB3C5E4158 /* AppShortcuts.strings */; };
 		4793CFF3E77D326EDBA313A9 /* Pods_RunnerTests.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 8E9B894D82554192E47768E8 /* Pods_RunnerTests.framework */; };
 		78A318202AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage in Frameworks */ = {isa = PBXBuildFile; productRef = 78A3181F2AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage */; };
 		BCB92154805828BFBA6DC360 /* Pods_Runner.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E10BEC8899D2898743A36C10 /* Pods_Runner.framework */; };
@@ -88,6 +91,10 @@
 		DDEB14E49978A23B93B929CE /* MainFlutterWindow+Panels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MainFlutterWindow+Panels.swift"; sourceTree = "<group>"; };
 		42A5A819BA34AF88BBA3AFBF /* MainFlutterWindow+Transition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MainFlutterWindow+Transition.swift"; sourceTree = "<group>"; };
 		EA4DFD1EF67B8855225FBF65 /* UpdateInstaller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "UpdateInstaller.swift"; sourceTree = "<group>"; };
+		C41D57F869697911FC787F2A /* DrawerIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawerIntents.swift; sourceTree = "<group>"; };
+		80F2EF2B541B37471B88F18D /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		F57B7C4BCBEFB3921C4DB517 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/AppShortcuts.strings; sourceTree = "<group>"; };
+		5311BCBC24E9ABDBA79BE20B /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/AppShortcuts.strings"; sourceTree = "<group>"; };
 		33CEB47222A05771004F2AC0 /* Flutter-Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = "Flutter-Debug.xcconfig"; sourceTree = "<group>"; };
 		33CEB47422A05771004F2AC0 /* Flutter-Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = "Flutter-Release.xcconfig"; sourceTree = "<group>"; };
 		33CEB47722A0578A004F2AC0 /* Flutter-Generated.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = "Flutter-Generated.xcconfig"; path = "ephemeral/Flutter-Generated.xcconfig"; sourceTree = "<group>"; };
@@ -202,6 +209,9 @@
 				DDEB14E49978A23B93B929CE /* MainFlutterWindow+Panels.swift */,
 				42A5A819BA34AF88BBA3AFBF /* MainFlutterWindow+Transition.swift */,
 				EA4DFD1EF67B8855225FBF65 /* UpdateInstaller.swift */,
+				C41D57F869697911FC787F2A /* DrawerIntents.swift */,
+				80F2EF2B541B37471B88F18D /* Localizable.xcstrings */,
+				61BAAA93A7ABEDDB3C5E4158 /* AppShortcuts.strings */,
 				33E51913231747F40026EE4D /* DebugProfile.entitlements */,
 				33E51914231749380026EE4D /* Release.entitlements */,
 				33CC11242044D66E0003C045 /* Resources */,
@@ -350,6 +360,8 @@
 			files = (
 				33CC10F32044A3C60003C045 /* Assets.xcassets in Resources */,
 				33CC10F62044A3C60003C045 /* MainMenu.xib in Resources */,
+				79217E183E1EAFE335A6D4AF /* Localizable.xcstrings in Resources */,
+				097FF763A98DC489EEFA2348 /* AppShortcuts.strings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -495,6 +507,7 @@
 				98AFD59AFBE6572B6C2E349C /* MainFlutterWindow+Panels.swift in Sources */,
 				4ACEE6DB7CA748E88460513C /* MainFlutterWindow+Transition.swift in Sources */,
 				3C78D416A65AE7AEBFDBCB48 /* UpdateInstaller.swift in Sources */,
+				97D0F8B7B6D79CCA54DB02C7 /* DrawerIntents.swift in Sources */,
 				33CC10F12044A3C60003C045 /* AppDelegate.swift in Sources */,
 				335BBD1B22A9A15E00E9071D /* GeneratedPluginRegistrant.swift in Sources */,
 			);
@@ -516,6 +529,15 @@
 /* End PBXTargetDependency section */
 
 /* Begin PBXVariantGroup section */
+		61BAAA93A7ABEDDB3C5E4158 /* AppShortcuts.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				F57B7C4BCBEFB3921C4DB517 /* en */,
+				5311BCBC24E9ABDBA79BE20B /* zh-Hans */,
+			);
+			name = AppShortcuts.strings;
+			sourceTree = "<group>";
+		};
 		33CC10F42044A3C60003C045 /* MainMenu.xib */ = {
 			isa = PBXVariantGroup;
 			children = (
@@ -632,6 +654,11 @@
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				INFOPLIST_FILE = Runner/Info.plist;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-weak_framework",
+					AppIntents,
+				);
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
@@ -764,6 +791,11 @@
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				INFOPLIST_FILE = Runner/Info.plist;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-weak_framework",
+					AppIntents,
+				);
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
@@ -784,6 +816,11 @@
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				INFOPLIST_FILE = Runner/Info.plist;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-weak_framework",
+					AppIntents,
+				);
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",

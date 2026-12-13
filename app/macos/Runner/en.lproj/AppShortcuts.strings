@@ -1,0 +1,4 @@
+/* Spotlight and Siri phrases for the Shortcuts actions (DrawerIntents.swift). */
+"Open ${applicationName}" = "Open ${applicationName}";
+"Add files to ${applicationName}" = "Add files to ${applicationName}";
+"Send text to ${applicationName}" = "Send text to ${applicationName}";

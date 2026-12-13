@@ -205,7 +205,7 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
     withCompletionHandler completionHandler: @escaping () -> Void
   ) {
     DispatchQueue.main.async {
-      MainFlutterWindow.sharedInstance?.showFromNotification()
+      MainFlutterWindow.sharedInstance?.revealDrawer()
       completionHandler()
     }
   }
