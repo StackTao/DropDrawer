@@ -72,7 +72,7 @@ endif()
 set(INSTALL_BUNDLE_DATA_DIR "${CMAKE_INSTALL_PREFIX}/data")
 set(INSTALL_BUNDLE_LIB_DIR "${CMAKE_INSTALL_PREFIX}")
 
-add_library(dropdrawer_explorer SHARED explorer_command.cpp)
+add_library(dropdrawer_explorer SHARED explorer_command.cpp explorer_command.def)
 target_compile_features(dropdrawer_explorer PRIVATE cxx_std_17)
 target_compile_options(dropdrawer_explorer PRIVATE /EHsc)
 target_link_libraries(dropdrawer_explorer PRIVATE ole32 shlwapi runtimeobject)

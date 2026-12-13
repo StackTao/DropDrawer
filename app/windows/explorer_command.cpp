@@ -88,11 +88,11 @@ class __declspec(uuid("49BB4F2C-6E83-4E42-B3C3-7C4D0EE7B75A")) DrawerCommand fin
 
 CoCreatableClass(DrawerCommand);
 
-extern "C" __declspec(dllexport) HRESULT WINAPI DllGetClassObject(
+STDAPI DllGetClassObject(
     REFCLSID clsid, REFIID iid, void** object) {
   return Module<InProc>::GetModule().GetClassObject(clsid, iid, object);
 }
 
-extern "C" __declspec(dllexport) HRESULT WINAPI DllCanUnloadNow() {
+STDAPI DllCanUnloadNow() {
   return Module<InProc>::GetModule().Terminate() ? S_OK : S_FALSE;
 }
