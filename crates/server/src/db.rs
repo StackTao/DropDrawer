@@ -15,7 +15,7 @@ mod admin;
 mod admins;
 pub(crate) mod admin_passkeys;
 mod preview;
-pub(crate) use preview::PreviewKey;
+pub(crate) use preview::{network as client_network, PreviewKey};
 mod push;
 mod reports;
 mod terms;

@@ -36,6 +36,10 @@ pub(super) fn migrate(conn: &Connection) -> rusqlite::Result<()> {
              ON share_reports(status, created_at DESC);
          CREATE UNIQUE INDEX IF NOT EXISTS idx_share_reports_once
              ON share_reports(share_code, reporter) WHERE status = 'open';
+         CREATE TABLE IF NOT EXISTS share_traffic (
+             user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+             bytes INTEGER NOT NULL
+         );
          CREATE TABLE IF NOT EXISTS blocked_content (
              hash TEXT PRIMARY KEY,
              share_code TEXT,
@@ -43,6 +47,9 @@ pub(super) fn migrate(conn: &Connection) -> rusqlite::Result<()> {
              created_by TEXT NOT NULL
          );",
     )?;
+    if !conn.prepare("SELECT 1 FROM pragma_table_info('blocked_content') WHERE name='reason'")?.exists([])? {
+        conn.execute("ALTER TABLE blocked_content ADD COLUMN reason TEXT", [])?;
+    }
     let has_column = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM pragma_table_info('share_links') WHERE name = 'taken_down_at')",
         [],
@@ -78,6 +85,7 @@ pub struct ShareReportRow {
 #[derive(Debug, Clone, Serialize)]
 pub struct BlockedContentRow {
     pub hash: String,
+    pub reason: Option<String>,
     pub share_code: Option<String>,
     pub created_at: DateTime<Utc>,
     pub created_by: String,
@@ -95,9 +103,33 @@ pub enum ReportFiled {
 
 /// Matches drawer items whose content is on the blocked list.
 const ITEM_BLOCKED: &str = "EXISTS(SELECT 1 FROM blocked_content b
-     WHERE b.hash IN ('sha256:' || d.content_sha256, 'blake3:' || d.blake3_hash))";
+     WHERE b.hash COLLATE NOCASE IN ('sha256:' || d.content_sha256, 'blake3:' || d.blake3_hash))";
 
 impl Database {
+    pub fn record_share_bytes(&self, code: &str, bytes: u64) -> anyhow::Result<()> {
+        self.lock_conn().execute(
+            "INSERT INTO share_traffic(user_id, bytes)
+             SELECT user_id, ?2 FROM share_links WHERE code = ?1
+             ON CONFLICT(user_id) DO UPDATE SET bytes = bytes + excluded.bytes",
+            params![code, bytes],
+        )?;
+        Ok(())
+    }
+
+    pub fn share_download_bytes(&self, user_id: &str) -> anyhow::Result<u64> {
+        Ok(self.lock_conn().query_row(
+            "SELECT bytes FROM share_traffic WHERE user_id = ?1", [user_id], |r| r.get(0),
+        ).optional()?.unwrap_or(0))
+    }
+
+    pub(crate) fn content_blocked(&self, blake3: Option<&str>, sha256: Option<&str>) -> anyhow::Result<bool> {
+        let conn = self.lock_conn();
+        let mut stmt = conn.prepare(
+            "SELECT 1 FROM blocked_content WHERE hash COLLATE NOCASE IN ('blake3:' || ?1, 'sha256:' || ?2)"
+        )?;
+        Ok(stmt.exists(params![blake3, sha256])?)
+    }
+
     pub fn file_share_report(
         &self,
         share_code: &str,
@@ -219,7 +251,7 @@ impl Database {
     /// Share code of a report, if it exists.
     pub fn share_report_code(&self, id: &str) -> anyhow::Result<Option<String>> {
         let conn = self.lock_conn();
-        conn.query_row("SELECT share_code FROM share_reports WHERE id = ?1", params![id], |r| r.get(0))
+        conn.query_row("SELECT share_code FROM share_reports WHERE id = ?1 AND status = 'open'", params![id], |r| r.get(0))
             .optional()
             .map_err(Into::into)
     }
@@ -243,7 +275,7 @@ impl Database {
 
     /// Adds the content hashes of every item in the share to the blocked list.
     /// Returns how many new hashes were blocked.
-    pub fn block_share_content(&self, code: &str, by: &str) -> anyhow::Result<usize> {
+    pub fn block_share_content(&self, code: &str, by: &str, report_id: &str) -> anyhow::Result<usize> {
         let conn = self.lock_conn();
         let mut stmt = conn.prepare(
             "SELECT 'sha256:' || d.content_sha256, 'blake3:' || d.blake3_hash
@@ -263,9 +295,9 @@ impl Database {
         let mut added = 0;
         for hash in hashes {
             added += conn.execute(
-                "INSERT OR IGNORE INTO blocked_content (hash, share_code, created_at, created_by)
-                 VALUES (?1, ?2, ?3, ?4)",
-                params![hash, code, now, by],
+                "INSERT OR IGNORE INTO blocked_content (hash, share_code, created_at, created_by, reason)
+                 VALUES (lower(?1), ?2, ?3, ?4, (SELECT reason FROM share_reports WHERE id=?5))",
+                params![hash, code, now, by, report_id],
             )?;
         }
         Ok(added)
@@ -274,12 +306,13 @@ impl Database {
     pub fn list_blocked_content(&self) -> anyhow::Result<Vec<BlockedContentRow>> {
         let conn = self.lock_conn();
         let mut stmt = conn.prepare(
-            "SELECT hash, share_code, created_at, created_by FROM blocked_content
+            "SELECT hash, share_code, created_at, created_by, reason FROM blocked_content
              ORDER BY created_at DESC LIMIT 1000",
         )?;
         let rows = stmt.query_map([], |r| {
             Ok(BlockedContentRow {
                 hash: r.get(0)?,
+                reason: r.get(4)?,
                 share_code: r.get(1)?,
                 created_at: parse_ts(&r.get::<_, String>(2)?),
                 created_by: r.get(3)?,

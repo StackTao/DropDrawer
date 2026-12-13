@@ -14,6 +14,15 @@ use crate::state::AppState;
 
 pub type PolicyError = (StatusCode, String);
 
+pub(crate) fn ensure_content_allowed(
+    state: &AppState, blake3: Option<&str>, sha256: Option<&str>,
+) -> Result<(), PolicyError> {
+    if (blake3.is_some() || sha256.is_some()) && state.db.content_blocked(blake3, sha256).map_err(internal)? {
+        return Err((StatusCode::UNAVAILABLE_FOR_LEGAL_REASONS, t!("此内容已被封禁", "This content has been blocked").into()));
+    }
+    Ok(())
+}
+
 fn forbidden(msg: impl Into<String>) -> PolicyError {
     (StatusCode::FORBIDDEN, msg.into())
 }
@@ -97,6 +106,12 @@ pub fn client_config(state: &AppState, user_id: &str) -> Result<protocol::Client
     let plan = crate::billing::for_user(state, user_id).map_err(internal)?;
     let f = &settings.features;
     Ok(protocol::ClientConfig {
+        sentry_dsn: std::env::var("DROPDRAWER_SENTRY_DSN").ok()
+            .map(|dsn| dsn.trim().to_owned())
+            .filter(|dsn| url::Url::parse(dsn).is_ok_and(|url| {
+                url.scheme() == "https" && !url.username().is_empty() && url.password().is_none()
+                    && url.query().is_none() && url.fragment().is_none() && url.path().len() > 1
+            })),
         server_version: env!("CARGO_PKG_VERSION").to_string(),
         features: protocol::ClientFeatures {
             browser_share_enabled: true,

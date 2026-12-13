@@ -325,7 +325,13 @@ extension DrawerE2ee on DropDrawerController {
   /// key (the server would refuse plain text).
   void _sendClipboard(String text) {
     final payload = _clipboardPayload(text);
-    if (payload != null) _sendWs('clipboard_set', payload);
+    if (payload == null) return;
+    final targets = activeSendTargets;
+    if (sendTargets.isEmpty) {
+      _sendWs('clipboard_set', payload);
+    } else if (targets.isNotEmpty) {
+      _sendWs('clipboard_set_targeted', {...payload, 'target_device_ids': targets});
+    }
   }
 
   Map<String, dynamic>? _clipboardPayload(String text) {

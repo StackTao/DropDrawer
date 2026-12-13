@@ -57,6 +57,8 @@ pub(super) async fn list_drawer_items(
     .map_err(internal_err)?;
     if let Some(device) = query.device_id.as_deref() {
         items.retain(|item| item.is_for_device(device));
+    } else {
+        items.retain(|item| item.target_device_ids.is_empty());
     }
     Ok(Json(items))
 }
@@ -92,6 +94,7 @@ pub(super) async fn create_drawer_item(
     let space = crate::access::Space::parse(space.space.as_deref())?;
     crate::access::require_writable(&state.db, &space, &auth.user_id)?;
     let team_id = space.team_id().map(str::to_owned);
+    policy::ensure_content_allowed(&state, req.blake3_hash.as_deref(), None)?;
     let encryption = checked_encryption(&state, &auth.user_id, team_id.is_some(), &req)?;
     // The share extension retries queued entries after a lost response. Give one
     // queue entry a stable UUID within this account/device, before checking quota.
@@ -382,6 +385,8 @@ pub(super) async fn request_upload_plan(
     policy::ensure_upload_allowed(&state, &auth.user_id, &backend)?;
     let expected_size = req.size.unwrap_or(item.size);
     encrypted_size_matches(&item, expected_size)?;
+    let sha256 = normalize_sha256(req.content_sha256.as_deref());
+    policy::ensure_content_allowed(&state, item.blake3_hash.as_deref(), sha256.as_deref())?;
     if matches!(&backend.config, StorageBackendConfig::Local { .. }) {
         LocalUploadTooLarge::check(state.local_max_file_bytes(), item.size.max(expected_size))
             .map_err(|err| (StatusCode::PAYLOAD_TOO_LARGE, err.to_string()))?;
@@ -391,7 +396,7 @@ pub(super) async fn request_upload_plan(
 
     // Telegram-style instant deduplication: strictly scoped to the same user
     // and same storage backend, verified against physical storage before reuse.
-    if let Some(content_sha256) = normalize_sha256(req.content_sha256.as_deref())
+    if let Some(content_sha256) = sha256
         && let Some(reused_path) = state
             .db
             .find_reusable_cloud_object(
@@ -544,7 +549,9 @@ pub(super) async fn stream_upload_item(
         .lock()
         .ok()
         .map(|h| hex::encode(h.clone().finalize()));
-    if let Err(err) = encrypted_size_matches(&item, put_res.bytes_written) {
+    if let Err(err) = encrypted_size_matches(&item, put_res.bytes_written)
+        .and_then(|_| policy::ensure_content_allowed(&state, item.blake3_hash.as_deref(), computed_sha256.as_deref()))
+    {
         let _ = provider.delete(&put_res.stored_key).await;
         return Err(err);
     }
@@ -635,6 +642,8 @@ pub(super) async fn confirm_direct_upload(
         return Err((StatusCode::CONFLICT, t!("云端文件大小与上传大小不符", "Stored file size does not match the upload size").to_string()));
     }
     let normalized_sha256 = normalize_sha256(req.content_sha256.as_deref());
+    policy::ensure_content_allowed(&state, item.blake3_hash.as_deref(), normalized_sha256.as_deref())?;
+    policy::ensure_content_allowed(&state, req.blake3_hash.as_deref(), None)?;
     let ok = state
         .db
         .publish_cloud_object(

@@ -34,6 +34,10 @@ pub(super) struct ResolveRequest {
     /// With `takedown`, also block the shared bytes for every user.
     #[serde(default)]
     block_content: bool,
+    #[serde(default)]
+    delete_items: bool,
+    #[serde(default)]
+    disable_user: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -73,7 +77,24 @@ pub(super) async fn resolve(
         // The share may already be deleted; its reports are still closed.
         state.db.set_share_taken_down(&code, true).map_err(internal_err)?;
         if req.block_content {
-            blocked_hashes = state.db.block_share_content(&code, &admin.actor).map_err(internal_err)?;
+            blocked_hashes = state.db.block_share_content(&code, &admin.actor, &id).map_err(internal_err)?;
+        }
+        if req.delete_items || req.disable_user {
+            if let Some(share) = state.db.get_share_link(&code).map_err(internal_err)? {
+                if req.disable_user && state.db.set_user_disabled(&share.user_id, true).map_err(internal_err)? {
+                    state.disconnect_user(&share.user_id);
+                    audit(&state, &admin, "user.disable", Some(&share.user_id), Some(&code));
+                }
+                if req.delete_items {
+                    let mut items = state.db.get_share_link_items(&code, &share.item_id).map_err(internal_err)?;
+                    items.sort_by_key(|item| item.id == share.item_id);
+                    for item in items {
+                        if state.delete_drawer_item(&item.user_id, &item.id).await.map_err(internal_err)? {
+                            audit(&state, &admin, "item.remove", Some(&item.id), Some(&code));
+                        }
+                    }
+                }
+            }
         }
     }
     let status = if takedown { "actioned" } else { "dismissed" };

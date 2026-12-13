@@ -161,8 +161,8 @@ async fn only_chosen_devices_receive_a_targeted_item() {
     let (_, legacy) = call(&app, "GET", "/api/drawer/items", &token, None).await;
     assert_eq!(
         ids(&legacy),
-        vec![item.id.clone()],
-        "older clients without a device id still list it"
+        Vec::<String>::new(),
+        "unidentified clients only receive untargeted items"
     );
 
     let plan = format!(

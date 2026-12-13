@@ -263,6 +263,30 @@ pub(super) async fn readable_body(
     Ok(Body::from_stream(futures_util::stream::iter(first).chain(stream)))
 }
 
+// Count only chunks handed to HTTP, including partial reads on cancellation.
+pub(super) fn metered_body(state: &AppState, code: &str, body: Body) -> Body {
+    use futures_util::StreamExt;
+    struct Traffic(crate::db::Database, String, u64);
+    impl Traffic {
+        fn count(&mut self, bytes: usize) {
+            self.2 += bytes as u64;
+        }
+    }
+    impl Drop for Traffic {
+        fn drop(&mut self) {
+            if self.2 > 0 && self.0.record_share_bytes(&self.1, self.2).is_err() {
+                tracing::warn!("failed to record share traffic");
+            }
+        }
+    }
+    let mut traffic = Traffic(state.db.clone(), code.to_owned(), 0);
+    Body::from_stream(body.into_data_stream().inspect(move |chunk| {
+        if let Ok(data) = chunk {
+            traffic.count(data.len());
+        }
+    }))
+}
+
 pub(super) async fn paid_body(
     state: &Arc<AppState>, code: &str, item: &DrawerItemRow, token: &str, body: Body,
 ) -> Result<Body, (StatusCode, String)> {
@@ -271,7 +295,7 @@ pub(super) async fn paid_body(
         return Err(limit_reached());
     }
     crate::alerts::share_counted(state, code);
-    Ok(body)
+    Ok(metered_body(state, code, body))
 }
 
 pub(super) async fn read_preview(

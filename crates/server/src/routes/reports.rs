@@ -63,7 +63,8 @@ pub(super) async fn report_share(
     Path(code): Path<String>,
     Json(req): Json<ReportRequest>,
 ) -> Result<StatusCode, (StatusCode, String)> {
-    if state.share_reports.is_blocked(&ip) {
+    let network = crate::db::client_network(&ip);
+    if state.share_reports.is_blocked(&network) {
         return Err((
             StatusCode::TOO_MANY_REQUESTS,
             t!("举报过于频繁，请稍后再试", "Too many reports. Try again later").to_string(),
@@ -83,14 +84,14 @@ pub(super) async fn report_share(
     // Taken-down shares can still be reported: the report is then a no-op.
     let share = find_public_share(&state, &ip, &code)?;
     // Only a hash of the address is kept, to stop one reporter stacking reports.
-    let reporter = hex::encode(Sha256::digest(format!("dropdrawer-report:{ip}").as_bytes()));
+    let reporter = hex::encode(Sha256::digest(format!("dropdrawer-report:{network}").as_bytes()));
     match state
         .db
         .file_share_report(&share.code, &req.reason, detail, contact, &reporter)
         .map_err(internal_err)?
     {
         ReportFiled::Stored => {
-            state.share_reports.record_failure(&ip);
+            state.share_reports.record_failure(&network);
             tracing::info!(share = %share.code, reason = %req.reason, "share reported");
             auto_takedown(&state, &share.code)?;
         }

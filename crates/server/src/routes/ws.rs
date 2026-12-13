@@ -176,6 +176,14 @@ pub(super) async fn handle_ws(socket: WebSocket, state: Arc<AppState>, claims: C
                     }
                     state.browser_shares.delivered(&session_id, &key).await;
                 }
+                Ok(WsClientCommand::ClipboardSetTargeted { text, sealed, target_device_ids }) => {
+                    if !is_current() {
+                        break;
+                    }
+                    if !target_device_ids.is_empty() {
+                        crate::clipboard::relay_to(&state, &user_id, &device_id, &text, sealed, &target_device_ids);
+                    }
+                }
                 Ok(WsClientCommand::ClipboardSet { text, sealed }) => {
                     if !is_current() {
                         break;

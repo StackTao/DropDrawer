@@ -70,7 +70,7 @@ impl PreviewKey {
     }
 }
 
-fn network(ip: &str) -> String {
+pub(crate) fn network(ip: &str) -> String {
     match ip
         .parse::<std::net::IpAddr>()
         .map(|addr| addr.to_canonical())

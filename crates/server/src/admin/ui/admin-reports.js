@@ -50,9 +50,24 @@
           ? t("/s/{code} 立即下架，其中文件的内容也会加入封禁列表：任何用户再分享相同的文件都会被拒绝。", { code: r.share_code })
           : t("/s/{code} 立即下架，分享者仍能在客户端看到它。之后可以恢复。", { code: r.share_code });
       const title = action === "dismiss" ? t("驳回举报") : t("下架分享");
-      if (!(await confirmDialog(title, message, { confirmText: title, danger: action !== "dismiss" }))) return;
+      const trigger = e.currentTarget;
       const body = { action, block_content: !!blockContent };
-      const done = await run(e.currentTarget, () => api("/api/admin/reports/" + encodeURIComponent(r.id) + "/resolve", { method: "POST", body }));
+      if (action === "dismiss") {
+        if (!(await confirmDialog(title, message, { confirmText: title }))) return;
+      } else {
+        const remove = h("input", { type: "checkbox" });
+        const disable = h("input", { type: "checkbox" });
+        if (!(await ui.dialog({
+          title,
+          body: h("div", null, h("p", { text: message }),
+            h("p", null, h("label", null, remove, t("永久删除此外链中的全部条目（含团队条目）"))),
+            h("p", null, h("label", null, disable, t("停用分享者账号")))),
+          actions: [{ label: t("取消"), value: false, kind: "ghost" }, { label: title, value: true, kind: "danger" }],
+        }))) return;
+        body.delete_items = remove.checked;
+        body.disable_user = disable.checked;
+      }
+      const done = await run(trigger, () => api("/api/admin/reports/" + encodeURIComponent(r.id) + "/resolve", { method: "POST", body }));
       if (done) reload();
     };
     if (r.status === "open") {
@@ -81,6 +96,7 @@
       sectionTitle(t("已封禁的内容"), t("这些文件按内容指纹封禁，不论谁上传，都不能通过外链访问或再次分享。")),
       table([
         { label: t("内容指纹"), render: (b) => h("div", { class: "mono truncate", text: b.hash, title: b.hash }) },
+        { label: t("举报"), render: (b) => reasonLabels(t)[b.reason] || "—" },
         { label: t("来源外链"), render: (b) => h("div", { class: "mono", text: b.share_code ? "/s/" + b.share_code : "—" }) },
         { label: t("操作人"), render: (b) => b.created_by },
         { label: t("时间"), render: (b) => h("div", { class: "nowrap", text: fmtDate(b.created_at) }) },

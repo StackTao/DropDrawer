@@ -76,3 +76,18 @@ async fn empty_oversized_and_rapid_clips_are_dropped() {
     ));
     assert_eq!(drain(&mut pc).len(), 2);
 }
+
+#[tokio::test]
+async fn selected_clipboard_devices_are_scoped_to_account_and_exclude_sender() {
+    let (state, _tmp) = state();
+    let mut mac = listen(&state, "alice", "mac");
+    let mut pc = listen(&state, "alice", "pc");
+    let mut phone = listen(&state, "alice", "phone");
+    let mut stranger = listen(&state, "bob", "pc");
+    let targets = ["pc".into(), "mac".into(), "pc".into()];
+    assert!(clipboard::relay_to(&state, "alice", "mac", "hello", false, &targets));
+    assert_eq!(drain(&mut pc).len(), 1);
+    assert!(drain(&mut phone).is_empty());
+    assert!(drain(&mut mac).is_empty());
+    assert!(drain(&mut stranger).is_empty());
+}

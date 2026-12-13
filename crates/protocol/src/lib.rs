@@ -704,6 +704,13 @@ pub enum WsClientCommand {
         direct_addrs: Vec<String>,
     },
     /// The user copied `text` on this device with clipboard sync on.
+    // Older servers must ignore targeted clips instead of broadcasting them.
+    ClipboardSetTargeted {
+        text: String,
+        #[serde(default)]
+        sealed: bool,
+        target_device_ids: Vec<String>,
+    },
     ClipboardSet {
         text: String,
         #[serde(default)]
@@ -732,6 +739,11 @@ pub struct P2pTransferProgress {
     pub transfer_id: String,
     pub item_id: String,
     pub bytes_transferred: u64,
+    /// Payload written on each sampled path, excluding any resumed prefix.
+    #[serde(default)]
+    pub direct_bytes: u64,
+    #[serde(default)]
+    pub relay_bytes: u64,
     pub total_bytes: u64,
     pub speed_bps: u64,
     pub path_kind: P2pPathKind,
@@ -802,6 +814,8 @@ pub struct ClientAnnouncement {
 /// `GET /api/client/config` (authenticated).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ClientConfig {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sentry_dsn: Option<String>,
     pub server_version: String,
     #[serde(default)]
     pub features: ClientFeatures,
@@ -887,6 +901,14 @@ pub struct RegisterPushTokenRequest {
 /// Carries no file names or addresses.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct TransferReport {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size_bucket: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direct_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relay_bytes: Option<u64>,
     /// `"send"` | `"receive"`
     pub direction: String,
     /// `"p2p_direct"` | `"p2p_relay"` | `"cloud"` | `"browser_lan"`

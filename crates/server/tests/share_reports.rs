@@ -197,6 +197,12 @@ async fn takedown_blocks_the_share_and_the_same_content_everywhere() {
     assert_eq!(body["blocked_hashes"], 1);
 
     let removed = StatusCode::UNAVAILABLE_FOR_LEGAL_REASONS;
+    let (_, fresh) = call(&app, "POST", "/api/drawer/items", Some(&other),
+        Some(json!({"kind":"file", "name":"again.bin", "size":13, "transfer_mode":"cloud_cached", "device_id":"dev"}))).await;
+    let upload = Request::put(format!("/api/drawer/items/{}/upload", fresh["id"].as_str().unwrap()))
+        .header(header::AUTHORIZATION, format!("Bearer {other}"))
+        .body(Body::from("pirated bytes")).unwrap();
+    assert_eq!(app.clone().oneshot(upload).await.unwrap().status(), removed);
     assert_eq!(meta_status(&app, &share.code).await, removed);
     let (status, _) = call(&app, "GET", &format!("/api/s/{}/download", share.code), None, None).await;
     assert_eq!(status, removed);
@@ -214,6 +220,7 @@ async fn takedown_blocks_the_share_and_the_same_content_everywhere() {
     // Both steps are reversible.
     let (status, blocked) = call(&app, "GET", "/api/admin/blocked-content", Some(&admin), None).await;
     assert_eq!(status, StatusCode::OK);
+    assert_eq!(blocked[0]["reason"], "copyright");
     let hash = blocked[0]["hash"].as_str().unwrap().to_string();
     let (status, _) = call(&app, "DELETE", &format!("/api/admin/blocked-content/{hash}"), Some(&admin), None).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
@@ -265,14 +272,25 @@ fn server_with_policy(policy: Value) -> (Router, Arc<AppState>, TempDir) {
     (build_router(state.clone()), state, tmp)
 }
 
-async fn report_from(app: &Router, code: &str, ip: [u8; 4]) -> StatusCode {
+async fn report_from(app: &Router, code: &str, ip: impl Into<std::net::IpAddr>) -> StatusCode {
     use axum::extract::ConnectInfo;
     let mut req = Request::post(format!("/api/s/{code}/report"))
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from(r#"{"reason":"malware"}"#))
         .unwrap();
-    req.extensions_mut().insert(ConnectInfo(std::net::SocketAddr::from((ip, 40000))));
+    req.extensions_mut().insert(ConnectInfo(std::net::SocketAddr::new(ip.into(), 40000)));
     app.clone().oneshot(req).await.unwrap().status()
+}
+
+#[tokio::test]
+async fn ipv6_reporters_share_one_network_bucket() {
+    let (app, _, _tmp) = server_with_policy(json!({"auto_takedown_reports": 2}));
+    let owner = register(&app, "owner").await;
+    let (_, share) = shared_file(&app, &owner, b"example").await;
+    for ip in ["2001:db8::1", "2001:db8::2"] {
+        assert_eq!(report_from(&app, &share.code, ip.parse::<std::net::IpAddr>().unwrap()).await, StatusCode::ACCEPTED);
+    }
+    assert_eq!(meta_status(&app, &share.code).await, StatusCode::OK);
 }
 
 #[tokio::test]
@@ -338,4 +356,24 @@ async fn dismissing_later_reports_keeps_a_manual_takedown() {
     let second = open[0]["id"].as_str().unwrap();
     call(&app, "POST", &format!("/api/admin/reports/{second}/resolve"), Some(&admin), Some(json!({"action": "dismiss"}))).await;
     assert_eq!(meta_status(&app, &share.code).await, StatusCode::UNAVAILABLE_FOR_LEGAL_REASONS);
+}
+
+#[tokio::test]
+async fn share_traffic_and_optional_takedown_actions() {
+    let (app, state, _tmp) = test_server();
+    let owner = register(&app, "owner").await;
+    let (item, share) = shared_file(&app, &owner, b"abc").await;
+    let id = state.db.find_user_by_username("owner").unwrap().unwrap().id;
+    let url = format!("/api/s/{}/download", share.code);
+    assert_eq!(call(&app, "GET", &url, None, None).await.0, StatusCode::OK);
+    assert_eq!(state.db.share_download_bytes(&id).unwrap(), 3);
+    assert_eq!(report(&app, &share.code, json!({"reason":"other"})).await, StatusCode::ACCEPTED);
+    let admin = admin_login(&app, "test.super@gmail.com", "test-super-password").await;
+    let (_, list) = call(&app, "GET", "/api/admin/reports", Some(&admin), None).await;
+    let path = format!("/api/admin/reports/{}/resolve", list[0]["id"].as_str().unwrap());
+    let action = json!({"action":"takedown","delete_items":true,"disable_user":true});
+    assert_eq!(call(&app, "POST", &path, Some(&admin), Some(action.clone())).await.0, StatusCode::OK);
+    assert!(state.db.is_user_disabled_or_missing(&id).unwrap());
+    assert!(state.db.get_drawer_item(&item.id, &id).unwrap().is_none());
+    assert_eq!(call(&app, "POST", &path, Some(&admin), Some(action)).await.0, StatusCode::NOT_FOUND);
 }

@@ -357,7 +357,7 @@ const T = EN ? {
   reasons: { copyright: "Copyright infringement", malware: "Malware or virus", phishing: "Phishing or fraud",
     illegal: "Illegal content", privacy: "Someone's private information", other: "Something else" },
   reportSubmit: "Send report", reportCancel: "Cancel", reportClose: "Close",
-  riskyFile: "This share contains a program or installer. Only run it if you trust the sender; programs can take over your device.",
+  riskyFile: "This share contains a program, installer or archive. Only run files from senders you trust, including files inside archives.",
   reportSent: "Thanks. The administrator will review this share.",
   bundleName: (first, n) => `${first} and ${n - 1} more ${n === 2 ? "item" : "items"}`,
   sealed: {
@@ -452,7 +452,7 @@ const T = EN ? {
   reasons: { copyright: "侵犯版权", malware: "病毒或恶意软件", phishing: "钓鱼或诈骗",
     illegal: "违法内容", privacy: "泄露他人隐私", other: "其他" },
   reportSubmit: "提交举报", reportCancel: "取消", reportClose: "关闭",
-  riskyFile: "此分享包含程序或安装包。只在信任发送方时运行，程序可以控制你的设备。",
+  riskyFile: "此分享包含程序、安装包或压缩包。仅在信任发送方时运行文件，包括解压后的文件。",
   reportSent: "已收到举报，管理员会尽快处理。",
   bundleName: (first, n) => `${first} 等 ${n} 项`,
   sealed: {
@@ -630,7 +630,7 @@ function cloudLink(item, url) {
 // Files that run code when opened. Shown with a warning before download.
 const RISKY_EXTENSIONS = new Set(["exe", "msi", "msix", "appx", "bat", "cmd", "com", "scr", "pif", "cpl", "ps1",
   "vbs", "vbe", "js", "jse", "wsf", "wsh", "hta", "lnk", "reg", "jar", "apk", "xapk", "aab", "ipa", "dmg", "pkg",
-  "mpkg", "app", "command", "sh", "run", "deb", "rpm", "appimage"]);
+  "mpkg", "app", "command", "sh", "run", "deb", "rpm", "appimage", "zip", "rar", "7z", "tar", "gz", "bz2", "xz", "tgz", "zst"]);
 function riskyName(name) {
   const match = /\.([A-Za-z0-9]+)$/.exec(String(name || ""));
   return !!match && RISKY_EXTENSIONS.has(match[1].toLowerCase());

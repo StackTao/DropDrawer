@@ -19,6 +19,10 @@ const MIN_INTERVAL: Duration = Duration::from_millis(300);
 /// With end-to-end encryption on, only `sealed` texts are relayed
 /// (docs/E2EE.md §4.5): a device without the key can't sync the clipboard.
 pub fn relay(state: &AppState, user_id: &str, device: &str, text: &str, sealed: bool) -> bool {
+    relay_to(state, user_id, device, text, sealed, &[])
+}
+
+pub fn relay_to(state: &AppState, user_id: &str, device: &str, text: &str, sealed: bool, targets: &[String]) -> bool {
     let well_formed = if sealed {
         crate::e2ee::is_sealed_clip(text, MAX_BYTES)
     } else {
@@ -27,8 +31,8 @@ pub fn relay(state: &AppState, user_id: &str, device: &str, text: &str, sealed: 
     if !well_formed {
         return false;
     }
-    let encrypted_account = state.db.e2ee_account(user_id).ok().flatten().is_some();
-    if encrypted_account != sealed {
+    let Ok(account) = state.db.e2ee_account(user_id) else { return false };
+    if account.is_some() != sealed {
         return false;
     }
     let now = Instant::now();
@@ -44,10 +48,9 @@ pub fn relay(state: &AppState, user_id: &str, device: &str, text: &str, sealed: 
             last.insert(now);
         }
     }
-    state.broadcast_user_except(
-        user_id,
-        device,
-        WsEvent::ClipboardChanged {
+    state.deliver(
+        |key| key.0 == user_id && key.1 != device && (targets.is_empty() || targets.contains(&key.1)),
+        &WsEvent::ClipboardChanged {
             text: text.to_string(),
             from_device_id: device.to_string(),
             sealed,

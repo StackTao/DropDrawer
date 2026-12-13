@@ -503,7 +503,7 @@ pub(super) async fn public_share_download(
             .header(header::CACHE_CONTROL, "private, no-store")
             .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
             .header(header::CONTENT_SECURITY_POLICY, "sandbox")
-            .body(Body::from(text))
+            .body(super::preview_grants::metered_body(&state, &code, Body::from(text)))
             .map_err(internal_err);
     }
 
@@ -560,7 +560,7 @@ pub(super) async fn public_share_download(
         .header(header::CACHE_CONTROL, "private, no-store")
         .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
         .header(header::CONTENT_SECURITY_POLICY, "sandbox");
-    builder.body(body).map_err(internal_err)
+    builder.body(super::preview_grants::metered_body(&state, &code, body)).map_err(internal_err)
 }
 
 /// The share behind a public code, refusing shares taken down by an admin or

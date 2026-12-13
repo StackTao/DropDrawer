@@ -196,10 +196,10 @@ test("the report dialog posts the chosen reason and shows the server's answer as
 
 test("programs and installers are flagged before download", () => {
   const { context: p } = page();
-  for (const name of ["setup.EXE", "app.apk", "Tool.dmg", "run.ps1", "x.tar.sh", "doc.pdf.scr", "a.lnk"]) {
+  for (const name of ["setup.EXE", "app.apk", "Tool.dmg", "run.ps1", "x.tar.sh", "doc.pdf.scr", "a.lnk", "archive.zip", "a.RAR", "backup.tar.gz", "x.7z"]) {
     assert.equal(p.riskyName(name), true, name);
   }
-  for (const name of ["photo.jpg", "notes.txt", "exe", "archive.zip", "", undefined]) {
+  for (const name of ["photo.jpg", "notes.txt", "exe", "", undefined]) {
     assert.equal(p.riskyName(name), false, String(name));
   }
   assert.match(p.riskNotice([{ kind: "file", name: "setup.exe" }]), /program/);

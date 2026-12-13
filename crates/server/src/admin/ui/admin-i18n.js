@@ -12,6 +12,10 @@
 (() => {
   const KEY = "dd_admin_lang";
   const EN = {
+    "永久删除此外链中的全部条目（含团队条目）": "Permanently delete all shared items, including team items",
+    "停用分享者账号": "Disable the sharer's account",
+    "外链数量": "Share links",
+    "外链下载流量": "Share download traffic",
     "沿用全站": "Server default",
     "本机存储空间": "Server storage",
     "抽屉条目上限": "Drawer item limit",
@@ -355,7 +359,7 @@
     "云端中转": "Cloud relay",
     "浏览器局域网": "Browser LAN",
     "传输方式（近 7 天）": "Transfer paths (last 7 days)",
-    "客户端上报的传输次数与成功率，不含文件名": "Transfers and success rate reported by clients, without file names",
+    "成功 P2P 直连率 {rate} · 中继流量 {bytes}": "Direct share of successful P2P transfers {rate} · Relayed {bytes}",
     "成功 {ok} · 失败 {failed} · 取消 {cancelled} · {bytes}": "{ok} succeeded · {failed} failed · {cancelled} cancelled · {bytes}",
     "{count} 次 · {rate}%": "{count} · {rate}%",
     "还没有客户端上报传输记录": "No transfers reported by clients yet",

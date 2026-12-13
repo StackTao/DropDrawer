@@ -273,7 +273,7 @@ impl AppState {
     /// Queues `event` for every connection whose key matches; returns how many
     /// took it. Connections whose queue is full are dropped (see
     /// [`WS_QUEUE_CAPACITY`]), after the map is no longer being iterated.
-    pub(super) fn deliver(&self, matches: impl Fn(&(String, String)) -> bool, event: &WsEvent) -> usize {
+    pub(crate) fn deliver(&self, matches: impl Fn(&(String, String)) -> bool, event: &WsEvent) -> usize {
         let mut delivered = 0;
         let mut stuck = Vec::new();
         for entry in self.connections.iter().filter(|e| matches(e.key())) {

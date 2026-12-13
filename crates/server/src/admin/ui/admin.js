@@ -865,8 +865,13 @@
     const pathLabels = { p2p_direct: t("P2P 直连"), p2p_relay: t("P2P 中继"), cloud: t("云端中转"), browser_lan: t("浏览器局域网") };
     const transfers = S.transfers || [];
     const transferTotal = transfers.reduce((s, r) => s + r.ok + r.failed + r.cancelled, 0);
+    const direct = transfers.find(r => r.path === "p2p_direct")?.ok || 0;
+    const relay = transfers.find(r => r.path === "p2p_relay");
+    const p2p = direct + (relay?.ok || 0);
     const transferCard = h("div", { class: "card" },
-      h("div", { class: "card-head" }, h("div", null, h("h2", { text: t("传输方式（近 7 天）") }), h("p", { text: t("客户端上报的传输次数与成功率，不含文件名") }))),
+      h("div", { class: "card-head" }, h("div", null, h("h2", { text: t("传输方式（近 7 天）") }), h("p", { text: t("成功 P2P 直连率 {rate} · 中继流量 {bytes}", {
+        rate: p2p ? Math.round(100 * direct / p2p) + "%" : "—", bytes: fmtBytes(relay?.bytes || 0)
+      }) }))),
       transferTotal
         ? h("div", { class: "bars", role: "list" }, transfers.map((r) => {
           const count = r.ok + r.failed + r.cancelled;
@@ -1386,6 +1391,8 @@
       h("div", { class: "mini-stats" },
         miniStat(t("在线 / 设备"), `${u.online_devices} / ${u.device_count}`),
         miniStat(t("抽屉条目"), fmtNum(u.item_count)),
+        miniStat(t("外链数量"), fmtNum(u.share_count)),
+        miniStat(t("外链下载流量"), fmtBytes(detail.share_download_bytes)),
         miniStat(t("云端占用"), fmtBytes(u.storage_bytes)),
         miniStat(t("配额"), detail.effective_local_quota_bytes ? fmtBytes(detail.effective_local_quota_bytes) : t("不限")),
         miniStat(t("最近登录"), u.last_login_at ? fmtRel(u.last_login_at) : "—")),
@@ -1621,6 +1628,7 @@
     setActions(btn(t("刷新"), { iconName: "refresh", onclick: (e) => loadReports(e.currentTarget) }));
     if (!window.DDReportsAdmin) return h("div", { class: "page" });
     return window.DDReportsAdmin.render({
+      dialog,
       h, t, S, btn, pill, table, segmented, sectionTitle, fmtDate, api, run, confirmDialog, renderPage,
       readonly: isReadonly(), reload: () => { loadReports(); loadShares(); },
     });

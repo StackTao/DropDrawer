@@ -60,6 +60,7 @@ pub(super) struct AdminShareBrief {
 
 #[derive(Debug, Serialize)]
 pub(super) struct UserDetail {
+    share_download_bytes: u64,
     user: AdminUserSummary,
     policy: UserPolicy,
     /// Local quota that actually applies (per-user override, else the server default).
@@ -118,6 +119,7 @@ pub(super) async fn detail(
         })
         .collect();
     Ok(Json(UserDetail {
+        share_download_bytes: state.db.share_download_bytes(&id).map_err(internal_err)?,
         effective_local_quota_bytes: policy
             .local_quota_bytes
             .or_else(|| state.default_user_local_quota_bytes()),
