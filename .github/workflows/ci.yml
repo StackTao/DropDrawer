@@ -117,6 +117,7 @@ jobs:
           brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
           (cd apple && xcodegen generate)
           xcodebuild \
+            -onlyUsePackageVersionsFromResolvedFile \
             -project apple/DropDrawer.xcodeproj \
             -scheme DropDrawerIOS \
             -destination 'generic/platform=iOS Simulator' \

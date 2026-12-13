@@ -1,6 +1,10 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "发送给": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Send to"}}}},
+    "发送到全部设备": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Send to all devices"}}}},
+    "发送到所选设备": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Send to selected devices"}}}},
+    "取消": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Cancel"}}}},
     "正在发送到 DropDrawer…": {
       "localizations": {
         "en": {

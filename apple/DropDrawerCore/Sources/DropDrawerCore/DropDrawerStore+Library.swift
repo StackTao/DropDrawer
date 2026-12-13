@@ -153,24 +153,43 @@ extension DropDrawerStore {
         for queue in shareQueues {
             guard let entries = try? fm.contentsOfDirectory(at: queue, includingPropertiesForKeys: nil,
                                                            options: [.skipsHiddenFiles]) else { continue }
-            for url in entries {
+            for entry in entries {
                 guard self.api === api else { return }
-                guard importingQueueEntries.insert(url).inserted else { continue }
-                defer { importingQueueEntries.remove(url) }
-                // The extension gives each handoff a unique queue name. Keep that
-                // identifier across retries without putting the filename in a header.
-                let retryKey = SHA256.hash(data: Data(url.lastPathComponent.utf8))
-                    .map { String(format: "%02x", $0) }.joined()
-                let originalName = Self.queuedOriginalName(url.lastPathComponent)
-                let imported: Bool
-                if originalName == nil && url.pathExtension.lowercased() == "ddtext" {
-                    guard let text = try? String(contentsOf: url, encoding: .utf8) else { continue }
-                    imported = await importText(text, retryKey: retryKey)
-                } else {
-                    imported = await addFile(url, preferredName: originalName, retryKey: retryKey)
+                guard entry.hasDirectoryPath else {
+                    // Legacy queues contain loose files without target metadata.
+                    await consume(entry, prefix: "", targets: nil)
+                    continue
                 }
-                if imported && self.api === api { try? fm.removeItem(at: url) }
+                guard entry.lastPathComponent.hasPrefix("batch-"),
+                      let data = try? Data(contentsOf: entry.appendingPathComponent(".targets")),
+                      let targets = try? JSONDecoder().decode([String].self, from: data),
+                      targets.allSatisfy({ !$0.isEmpty }),
+                      let files = try? fm.contentsOfDirectory(at: entry, includingPropertiesForKeys: nil,
+                                                              options: [.skipsHiddenFiles]) else { continue }
+                for url in files { await consume(url, prefix: entry.lastPathComponent + "/", targets: targets) }
+                if let remaining = try? fm.contentsOfDirectory(atPath: entry.path), remaining == [".targets"] {
+                    try? fm.removeItem(at: entry)
+                }
             }
+        }
+
+        func consume(_ url: URL, prefix: String, targets: [String]?) async {
+            guard self.api === api else { return }
+            guard importingQueueEntries.insert(url).inserted else { return }
+            defer { importingQueueEntries.remove(url) }
+            // The extension gives each handoff a unique queue name. Keep that
+            // identifier across retries without putting the filename in a header.
+            let retryKey = SHA256.hash(data: Data((prefix + url.lastPathComponent).utf8))
+                .map { String(format: "%02x", $0) }.joined()
+            let originalName = Self.queuedOriginalName(url.lastPathComponent)
+            let imported: Bool
+            if originalName == nil && url.pathExtension.lowercased() == "ddtext" {
+                guard let text = try? String(contentsOf: url, encoding: .utf8) else { return }
+                imported = await importText(text, retryKey: retryKey, queuedTargets: targets)
+            } else {
+                imported = await addFile(url, preferredName: originalName, retryKey: retryKey, queuedTargets: targets)
+            }
+            if imported && self.api === api { try? fm.removeItem(at: url) }
         }
     }
 

@@ -9,7 +9,7 @@ import UniformTypeIdentifiers
 /// `NSExtensionPrincipalClass = $(PRODUCT_MODULE_NAME).ShareViewController`, so
 /// Swift's default module-qualified Objective-C class name is required.
 final class ShareViewController: UIViewController {
-    private static let defaultAppGroupId = "group.com.dropdrawer.shared"
+    private nonisolated static let defaultAppGroupId = "group.com.dropdrawer.shared"
     private static let pasteboardMetaType = "com.dropdrawer.share.meta"
     private static let pasteboardDataType = "com.dropdrawer.share.data"
     /// Keep pasteboard fallback under the Share Extension's ~120 MB RAM limit.
@@ -35,16 +35,37 @@ final class ShareViewController: UIViewController {
         ])
         host.didMove(toParent: self)
 
-        Task {
-            await processAttachments()
+        if Self.resolveSharedContainerURL() != nil,
+           let devices = UserDefaults(suiteName: Self.defaultAppGroupId)?
+               .dictionary(forKey: "shareDestinations") as? [String: String], !devices.isEmpty {
+            viewModel.status = .choosing(devices)
+            viewModel.submit = { [weak self] ids in
+                self?.viewModel.status = .processing
+                self?.viewModel.submit = nil
+                Task { await self?.processAttachments(targets: ids) }
+            }
+        } else {
+            Task { await processAttachments(targets: []) }
         }
     }
 
-    private func processAttachments() async {
+    private func processAttachments(targets: [String]) async {
         let items = extensionContext?.inputItems as? [NSExtensionItem] ?? []
         if let groupURL = Self.resolveSharedContainerURL() {
-            let queueDir = groupURL.appendingPathComponent("pending_shares", isDirectory: true)
-            try? FileManager.default.createDirectory(at: queueDir, withIntermediateDirectories: true)
+            // Publish a complete batch in one move. The host must never see a
+            // partial file or send a targeted share before its metadata exists.
+            let fm = FileManager.default
+            let root = groupURL.appendingPathComponent("pending_shares", isDirectory: true)
+            let batch = "batch-" + UUID().uuidString
+            let queueDir = root.appendingPathComponent("." + batch, isDirectory: true)
+            defer { try? fm.removeItem(at: queueDir) }
+            do {
+                try fm.createDirectory(at: queueDir, withIntermediateDirectories: true)
+                try JSONEncoder().encode(targets).write(to: queueDir.appendingPathComponent(".targets"))
+            } catch {
+                viewModel.status = .failed(String(localized: "未能读取所选内容。"))
+                return
+            }
 
             var enqueuedCount = 0
             for item in items {
@@ -56,6 +77,13 @@ final class ShareViewController: UIViewController {
             }
 
             guard enqueuedCount > 0 else {
+                viewModel.status = .failed(String(localized: "未能读取所选内容。"))
+                return
+            }
+
+            do {
+                try fm.moveItem(at: queueDir, to: root.appendingPathComponent(batch))
+            } catch {
                 viewModel.status = .failed(String(localized: "未能读取所选内容。"))
                 return
             }
@@ -550,7 +578,10 @@ final class ShareViewController: UIViewController {
 
 @MainActor
 private final class ShareExtensionViewModel: ObservableObject {
+    var submit: (([String]) -> Void)?
+
     enum Status {
+        case choosing([String: String])
         case processing
         case queued(Int)
         /// Passed on through the pasteboard; the app must be opened to confirm.
@@ -564,10 +595,25 @@ private final class ShareExtensionViewModel: ObservableObject {
 private struct ShareProgressView: View {
     @ObservedObject var viewModel: ShareExtensionViewModel
     let onDismiss: () -> Void
+    @State private var selected = Set<String>()
 
     var body: some View {
         VStack(spacing: 12) {
             switch viewModel.status {
+            case .choosing(let devices):
+                Text("发送给").font(.headline)
+                List(devices.keys.sorted(), id: \.self) { id in
+                    Button {
+                        if !selected.insert(id).inserted { selected.remove(id) }
+                    } label: {
+                        Label(devices[id] ?? id, systemImage: selected.contains(id) ? "checkmark.circle.fill" : "circle")
+                    }
+                }
+                Button(selected.isEmpty ? String(localized: "发送到全部设备") : String(localized: "发送到所选设备")) {
+                    viewModel.submit?(selected.sorted())
+                }
+                .buttonStyle(.borderedProminent)
+                Button(String(localized: "取消"), role: .cancel, action: onDismiss)
             case .processing:
                 ProgressView()
                 Text(String(localized: "正在发送到 DropDrawer…"))

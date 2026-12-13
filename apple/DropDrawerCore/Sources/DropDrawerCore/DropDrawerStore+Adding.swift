@@ -16,7 +16,7 @@ extension DropDrawerStore {
         _ = await importText(text)
     }
 
-    func importText(_ text: String, retryKey: String? = nil) async -> Bool {
+    func importText(_ text: String, retryKey: String? = nil, queuedTargets: [String]? = nil) async -> Bool {
         guard let api, let deviceId else { return false }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
@@ -38,7 +38,7 @@ extension DropDrawerStore {
                 transferMode: "cloud_cached",
                 ttlHours: defaultTtlHours > 0 ? defaultTtlHours : nil,
                 retryKey: retryKey,
-                targetDeviceIds: activeSendTargets,
+                targetDeviceIds: queuedTargets ?? activeSendTargets,
                 teamId: space,
                 encryption: sealed.record
             )
@@ -86,6 +86,7 @@ extension DropDrawerStore {
         _ sourceURL: URL,
         preferredName: String? = nil,
         retryKey: String? = nil,
+        queuedTargets: [String]? = nil,
         stagedDrop: PendingDrop? = nil
     ) async -> Bool {
         guard let api, let deviceId else { return false }
@@ -135,7 +136,7 @@ extension DropDrawerStore {
                 transferMode: canUploadToCloud ? transferMode : "p2p_only",
                 ttlHours: defaultTtlHours > 0 ? defaultTtlHours : nil,
                 retryKey: retryKey,
-                targetDeviceIds: activeSendTargets,
+                targetDeviceIds: queuedTargets ?? activeSendTargets,
                 teamId: space,
                 encryption: sealed.record
             ))

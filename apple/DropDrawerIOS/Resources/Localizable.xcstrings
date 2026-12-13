@@ -1,6 +1,10 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "发送匿名崩溃报告": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Send anonymous crash reports"}}}},
+    "扫描登录二维码": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Scan sign-in QR code"}}}},
+    "无法使用相机，请输入 6 位配对码。": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Camera unavailable. Enter the six-digit pairing code."}}}},
+    "发送到 DropDrawer": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Send to DropDrawer"}}}},
     "这个版本或服务器不支持端到端加密" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "This version or server doesn't support end-to-end encryption" } } } },
     "未开启" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Off" } } } },
     "已开启，这台设备还没有密钥" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "On; this device doesn't have the key yet" } } } },

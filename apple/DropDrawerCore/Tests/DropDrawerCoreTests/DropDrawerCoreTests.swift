@@ -645,7 +645,11 @@ struct DropDrawerCoreTests {
         defer { try? fm.removeItem(at: root) }
         let queue = root.appendingPathComponent("queue")
         try fm.createDirectory(at: queue, withIntermediateDirectories: true)
-        let text = queue.appendingPathComponent("text_test.ddtext")
+        let batch = queue.appendingPathComponent("batch-device-selection")
+        try fm.createDirectory(at: batch, withIntermediateDirectories: true)
+        let targets = batch.appendingPathComponent(".targets")
+        try JSONEncoder().encode(["tablet"]).write(to: targets)
+        let text = batch.appendingPathComponent("text_test.ddtext")
         let file = queue.appendingPathComponent("12345678901234_report.txt")
         try Data("note".utf8).write(to: text)
         try Data("file".utf8).write(to: file)
@@ -671,6 +675,21 @@ struct DropDrawerCoreTests {
             if req.url?.lastPathComponent == "upload-plan" { throw URLError(.notConnectedToInternet) }
             let key = try #require(req.value(forHTTPHeaderField: "Idempotency-Key"))
             #expect(key.count == 64)
+            let raw: Any
+            if let body = req.httpBody {
+                raw = try JSONSerialization.jsonObject(with: body)
+            } else {
+                let stream = try #require(req.httpBodyStream)
+                stream.open()
+                defer { stream.close() }
+                raw = try JSONSerialization.jsonObject(with: stream)
+            }
+            let fields = try #require(raw as? [String: Any])
+            if fields["kind"] as? String == "text" {
+                #expect(fields["target_device_ids"] as? [String] == ["tablet"])
+            } else {
+                #expect(fields["target_device_ids"] == nil)
+            }
             let response = try #require(HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil))
             let data = try JSONSerialization.data(withJSONObject: [
                 "id": key, "user_id": "u1", "owner_device_id": "device",
@@ -684,6 +703,14 @@ struct DropDrawerCoreTests {
         #expect(try fm.contentsOfDirectory(atPath: queue.path).isEmpty)
         #expect(try fm.contentsOfDirectory(atPath: store.downloadsDirectory().path) == ["report.txt"])
         #expect(store.items.count == 2)
+
+        // Never reinterpret unreadable routing metadata as "all devices".
+        try fm.createDirectory(at: batch, withIntermediateDirectories: true)
+        try Data("broken".utf8).write(to: targets)
+        try Data("note".utf8).write(to: text)
+        await store.consumeSharedAppGroupQueue()
+        #expect(fm.fileExists(atPath: text.path))
+        try fm.removeItem(at: batch)
 
         // Simulate termination after the local copy was indexed but before queue cleanup.
         try Data("file".utf8).write(to: file)

@@ -7,6 +7,9 @@ options:
   developmentLanguage: zh-Hans
   createIntermediateGroups: true
   defaultConfig: Debug
+  postGenCommand: |
+    dir="DropDrawer.xcodeproj/project.xcworkspace/xcshareddata/swiftpm"
+    mkdir -p "$dir" && cp Package.resolved "$dir/Package.resolved"
 
 packages:
   Sentry:

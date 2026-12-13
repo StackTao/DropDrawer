@@ -10,7 +10,7 @@ name: iOS TestFlight
 #   APP_STORE_CONNECT_API_KEY_P8_BASE64 the downloaded AuthKey_<id>.p8, base64-encoded
 #   APPLE_TEAM_ID                       the Apple Developer team ID
 #
-# The App IDs com.dropdrawer.ios and com.dropdrawer.ios.ShareExtension need the
+# The App IDs com.dropdrawer.ios, .ShareExtension and .Widgets need the
 # App Groups capability (group.com.dropdrawer.shared) and, for the app, Push
 # Notifications. Xcode creates the signing certificates and profiles with the key.
 
@@ -78,6 +78,7 @@ jobs:
           TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           xcodebuild \
+            -onlyUsePackageVersionsFromResolvedFile \
             -project apple/DropDrawer.xcodeproj \
             -scheme DropDrawerIOS \
             -configuration Release \

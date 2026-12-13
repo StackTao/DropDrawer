@@ -19,6 +19,9 @@ struct HomeView: View {
     @State private var selectedIds: Set<String> = []
 
     @State private var showDocumentPicker = false
+    @AppStorage("quickSend") private var quickSend = false
+    @State private var scanningPair = false
+    @State private var scannedPair: URL?
     @State private var pickingTargets = false
     @State private var showPhotosPicker: Bool = false
     @State private var pickedPhotos: [PhotosPickerItem] = []
@@ -233,6 +236,11 @@ struct HomeView: View {
                         ToolbarItem(placement: .topBarTrailing) {
                             Menu {
                                 Button {
+                                    scanningPair = true
+                                } label: {
+                                    Label(String(localized: "扫描登录二维码"), systemImage: "qrcode.viewfinder")
+                                }
+                                Button {
                                     Task { await store.downloadAllPending() }
                                 } label: {
                                     Label(String(localized: "全部下载"), systemImage: "arrow.down.circle")
@@ -292,6 +300,21 @@ struct HomeView: View {
                     NearbyView(store: store, lan: store.lan)
                 case .teams:
                     TeamsView(store: store) { path = [] }
+                }
+            }
+            .task(id: quickSend) {
+                if quickSend {
+                    quickSend = false
+                    showDocumentPicker = true
+                }
+            }
+            .sheet(isPresented: $scanningPair, onDismiss: {
+                if let scannedPair { store.receivePairLink(scannedPair) }
+                scannedPair = nil
+            }) {
+                PairScanner { url in
+                    scannedPair = url
+                    scanningPair = false
                 }
             }
             .sheet(isPresented: $pickingTargets) {

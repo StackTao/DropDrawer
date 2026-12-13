@@ -1,0 +1,12 @@
+{
+  "sourceLanguage": "zh-Hans",
+  "strings": {
+    "暂无条目": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "No items yet"}}}},
+    "快速发送": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Quick send"}}}},
+    "一段文字": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Text"}}}},
+    "加密条目": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Encrypted item"}}}},
+    "最近条目": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Recent items"}}}},
+    "查看最近条目，轻点选择文件发送。": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "View recent items. Tap to choose files to send."}}}}
+  },
+  "version": "1.0"
+}
