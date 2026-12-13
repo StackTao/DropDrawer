@@ -118,20 +118,6 @@ jobs:
       - name: Smoke test the packaged app on its native CPU
         run: |
           app="dist/${{ matrix.arch }}/DropDrawer.app/Contents"
-          if [[ -n "$DROPDRAWER_SIGN_IDENTITY" ]]; then
-            probe="$RUNNER_TEMP/p2p-probe"
-            clang -x c -o "$probe" - <<'C'
-          #include <dlfcn.h>
-          #include <stdio.h>
-          int main(int argc, char **argv) {
-            void *handle = dlopen(argv[1], RTLD_NOW);
-            if (!handle) { fputs(dlerror(), stderr); return 1; }
-            return !dlsym(handle, "dropdrawer_p2p_cancel_transfer");
-          }
-          C
-            codesign --options runtime --sign "$DROPDRAWER_SIGN_IDENTITY" "$probe"
-            "$probe" "$PWD/$app/Frameworks/libdropdrawer_p2p.dylib"
-          fi
           export DROPDRAWER_TEST_DELIVERY_HELPER="$PWD/$app/Helpers/dropdrawer-push"
           (cd app && flutter test --no-pub test/desktop_delivery_test.dart)
           "$app/MacOS/dropdrawer_app" &

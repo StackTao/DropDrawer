@@ -190,12 +190,8 @@ jobs:
                 }
               }
             }
-            $dll = [System.Runtime.InteropServices.NativeLibrary]::Load((Join-Path $installDir 'dropdrawer_p2p.dll'))
-            try {
-              [void][System.Runtime.InteropServices.NativeLibrary]::GetExport($dll, 'dropdrawer_p2p_cancel_transfer')
-            } finally {
-              [System.Runtime.InteropServices.NativeLibrary]::Free($dll)
-            }
+            python scripts/check_desktop_runtime.py (Join-Path $installDir 'dropdrawer_p2p.dll') (Join-Path $installDir 'dropdrawer-push.exe')
+            if ($LASTEXITCODE -ne 0) { throw 'Installed P2P engine or delivery helper failed' }
             $app = Start-Process $appExe -WorkingDirectory $installDir -PassThru
             CloseRegular $app
             $second = Start-Process $appExe -WorkingDirectory $installDir -PassThru

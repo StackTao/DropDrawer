@@ -38,6 +38,8 @@ DROPDRAWER_MACOS_ARCH=x64 DROPDRAWER_TARGET_DART=/absolute/path/to/dart-sdk/bin/
 
 Build sequentially in one checkout. Apps are staged under `dist/arm64/` and `dist/x64/`. The packager checks every Mach-O image, reports deployment targets and verifies signatures. The Runner targets macOS 12. Flutter's Objective-C dependency targets 13 and the embedded AI helper targets 14 with Flutter 3.44.0. Use macOS 14 or later for full functionality. Verify older systems on hardware before advertising support.
 
+For a notarized build, the delivery launcher invokes the bundled Dart runtime with a separately signed Mach-O AOT snapshot. Keep all three files together. The build checks the Developer ID, signing team, timestamp, hardened runtime and designated requirement, loads all Dart FFI symbols from a signed test process and checks the bundled MCP helper before creating the DMG. Check that an existing Accessibility grant still works after upgrading on a Mac with the permission already granted.
+
 Before release, test clean launch, sign-in, drag and drop, clipboard, shortcuts, LAN transfer between architectures, cloud transfer and Skill delivery. Upgrade a signed test build on each CPU and verify the app reopens with the existing account. Check that a wrong-architecture image is rejected.
 
 ### Windows and Linux release signatures

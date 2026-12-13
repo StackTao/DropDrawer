@@ -104,7 +104,13 @@ cp "$DYLIB" "$APP_BUNDLE/Contents/Frameworks/libdropdrawer_p2p.dylib"
 # dart compile exe produces a host executable. Cross builds need the
 # matching Dart SDK for the target architecture (run via Rosetta on arm64).
 helper="$APP_BUNDLE/Contents/Helpers/dropdrawer-push"
-if ! lipo "$helper" -verify_arch "$ARCH" 2>/dev/null; then
+if [[ "$NOTARIZE" == "true" ]]; then
+  if [[ "$ARCH" != "$(uname -m)" ]]; then
+    : "${DROPDRAWER_TARGET_DART:?Set this to the target SDK dart executable}"
+  fi
+  sdk_dart="${DROPDRAWER_TARGET_DART:-$(sed -n 's/^FLUTTER_ROOT=//p' app/macos/Flutter/ephemeral/Flutter-Generated.xcconfig)/bin/cache/dart-sdk/bin/dart}"
+  bash scripts/build_macos_helper.sh "$APP_BUNDLE" "$ARCH" "$sdk_dart"
+elif ! lipo "$helper" -verify_arch "$ARCH" 2>/dev/null; then
   : "${DROPDRAWER_TARGET_DART:?Set this to the target SDK dart executable}"
   (cd app && "$DROPDRAWER_TARGET_DART" compile exe tool/dropdrawer_push.dart -o "$helper")
 fi
@@ -116,6 +122,8 @@ if [[ -n "$SIGN_ID" ]]; then
   SIGN_FLAGS=(--force --sign "$SIGN_ID")
   if [[ "$NOTARIZE" == "true" ]]; then
     SIGN_FLAGS+=(--options runtime --timestamp)
+    codesign "${SIGN_FLAGS[@]}" "$APP_BUNDLE/Contents/Helpers/dropdrawer-runtime"
+    codesign "${SIGN_FLAGS[@]}" "$APP_BUNDLE/Contents/Frameworks/dropdrawer-push.dylib"
   fi
   codesign "${SIGN_FLAGS[@]}" "$APP_BUNDLE/Contents/Helpers/dropdrawer-push"
   codesign "${SIGN_FLAGS[@]}" "$APP_BUNDLE/Contents/Frameworks/libdropdrawer_p2p.dylib"
@@ -129,7 +137,7 @@ if [[ -n "$SIGN_ID" ]]; then
     codesign "${SIGN_FLAGS[@]}" --entitlements "$ENTITLEMENTS" \
       -r="$(designated_requirement "$BUNDLE_ID" "$TEAM_ID")" "$APP_BUNDLE"
     echo "  Designated requirement pins team $TEAM_ID"
-  elif [[ -n "$RELEASE_TAG" ]]; then
+  elif [[ "$NOTARIZE" == "true" ]]; then
     echo "error: could not read the Apple team ID from the certificate (set DROPDRAWER_TEAM_ID)" >&2
     exit 1
   else
@@ -148,7 +156,11 @@ else
     "$APP_BUNDLE"
 fi
 codesign --verify --deep --strict "$APP_BUNDLE"
-"$ROOT_DIR/scripts/check_macos_bundle.sh" "$APP_BUNDLE" "$ARCH"
+if [[ "$NOTARIZE" == "true" ]]; then
+  "$ROOT_DIR/scripts/check_macos_bundle.sh" "$APP_BUNDLE" "$ARCH" "$SIGN_ID" "$TEAM_ID"
+else
+  "$ROOT_DIR/scripts/check_macos_bundle.sh" "$APP_BUNDLE" "$ARCH"
+fi
 
 echo "[5/5] Creating distributable DMG: $DMG_PATH"
 mkdir -p "$STAGING_DIR"

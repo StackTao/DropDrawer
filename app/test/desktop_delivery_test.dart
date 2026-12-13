@@ -199,13 +199,12 @@ void main() {
       );
       final bridge = DesktopDelivery(() => account, environment: env);
       addTearDown(bridge.stop);
-      final helper = File(
-        '${home.path}/dropdrawer-push${Platform.isWindows ? '.exe' : ''}',
-      );
       final packaged = Platform.environment['DROPDRAWER_TEST_DELIVERY_HELPER'];
-      if (packaged != null) {
-        await File(packaged).copy(helper.path);
-      } else {
+      // Signed Mac builds resolve the AOT runtime and snapshot beside this launcher.
+      final helper = File(
+        packaged ?? '${home.path}/dropdrawer-push${Platform.isWindows ? '.exe' : ''}',
+      );
+      if (packaged == null) {
         final config = jsonDecode(
           await File('.dart_tool/package_config.json').readAsString(),
         );

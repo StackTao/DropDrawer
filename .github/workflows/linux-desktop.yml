@@ -97,6 +97,16 @@ jobs:
           test "$(head -c 4 "$appimage" | tail -c 3)" = ELF
           test "$(od -An -tx1 -j8 -N3 "$appimage" | tr -d ' ')" = 414902
 
+      - name: Load the engine and launch the helper from both published formats
+        run: |
+          root="$RUNNER_TEMP/package-check"
+          mkdir -p "$root"
+          tar -C "$root" -xzf dist/DropDrawer-Linux-x64.tar.gz
+          (cd "$root" && "$GITHUB_WORKSPACE/dist/DropDrawer-Linux-x64.AppImage" --appimage-extract > /dev/null)
+          for bundle in "$root/DropDrawer-Linux-x64/DropDrawer" "$root/squashfs-root/usr/lib/dropdrawer"; do
+            python3 scripts/check_desktop_runtime.py "$bundle/lib/libdropdrawer_p2p.so" "$bundle/dropdrawer-push"
+          done
+
       - name: Check the bundled P2P engine
         run: |
           lib=app/build/linux/x64/release/bundle/lib/libdropdrawer_p2p.so
