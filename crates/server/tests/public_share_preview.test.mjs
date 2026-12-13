@@ -998,9 +998,10 @@ async function sealedShare() {
   const sealedText = seal(ckText, Buffer.from("你好"));
   const items = [
     { id: "t1", name: "Text", kind: "text", size: 6, text_content: sealedText.toString("base64"), encryption: encryption("t1", ckText, sealedText.length) },
-    { ...file("notes.txt", plain.length), encryption: encryption("f1", ckFile, sealedFile.length), id: "f1" },
+    { ...file("encrypted", plain.length), id: "f1",
+      encryption: { ...encryption("f1", ckFile, sealedFile.length), sealed_name: seal(ckFile, Buffer.from("notes.txt")).toString("base64") } },
   ];
-  const meta = { items, item_count: 2, download_count: 0, max_downloads: null, size: 6 + plain.length };
+  const meta = { items, item_count: 2, download_count: 0, max_downloads: null, size: 6 + plain.length, name: "Text 等 2 项", titled: false };
   const requests = [];
   const replaced = [];
   const blobs = [];
@@ -1029,6 +1030,9 @@ test("an encrypted share opens with the link's key and is read only from the clo
   p.window.receiveLanShare = async () => { lan++; return new Blob(["plain"]); };
   await p.load(null, s.meta);
   assert.match(get("app").innerHTML, /End-to-end encrypted/);
+  assert.match(get("app").innerHTML, /Text and 1 more item/, "an untitled share is named after the opened names");
+  assert.match(get("app").innerHTML, /notes\.txt/);
+  assert.doesNotMatch(get("app").innerHTML, /encrypted</);
   assert.equal(p.window._bundleItems[0].text_content, "你好");
   const sealedFile = p.window._bundleItems[1];
   assert.equal(p.previewType(sealedFile), "text");
@@ -1051,6 +1055,7 @@ test("without the key an encrypted share stays locked", async () => {
   p.e2eeKit = async () => s.e2ee;
   await p.load(null, s.meta);
   assert.match(get("app").innerHTML, /missing its key/);
+  assert.match(get("app").innerHTML, /Encrypted file/);
   assert.equal(p.window._bundleItems[0].text_content, null);
   assert.equal(p.previewType(p.window._bundleItems[1]), null);
   await p.downloadFile(1);

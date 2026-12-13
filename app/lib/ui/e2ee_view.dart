@@ -147,6 +147,77 @@ class _E2eeViewState extends State<E2eeView> {
     });
   }
 
+  /// Asks which devices keep the key; null when cancelled, otherwise the
+  /// devices to leave out.
+  Future<Set<String>?> _pickDevicesToRemove() async {
+    final others = c.e2ee.state.devices.where((d) => !d.waiting && d.deviceId != c.deviceId).toList();
+    final removed = <String>{};
+    await c.windowService.setModalOpen(true);
+    try {
+      if (!mounted) return null;
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setLocal) => AlertDialog(
+            title: Text(l10n.e2eeRotate),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(l10n.e2eeRotateBody),
+                  const SizedBox(height: 12),
+                  Text(l10n.e2eeRotateKeep),
+                  CheckboxListTile(
+                    value: true,
+                    onChanged: null,
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(l10n.e2eeThisDevice(_ownName())),
+                  ),
+                  for (final d in others)
+                    CheckboxListTile(
+                      value: !removed.contains(d.deviceId),
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(d.deviceName),
+                      onChanged: (keep) => setLocal(() {
+                        if (keep == true) {
+                          removed.remove(d.deviceId);
+                        } else {
+                          removed.add(d.deviceId);
+                        }
+                      }),
+                    ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(l10n.cancel)),
+              TextButton(onPressed: () => Navigator.of(ctx).pop(true), child: Text(l10n.e2eeRotate)),
+            ],
+          ),
+        ),
+      );
+      return ok == true ? removed : null;
+    } finally {
+      await c.windowService.setModalOpen(false);
+    }
+  }
+
+  String _ownName() =>
+      c.e2ee.state.devices.where((d) => d.deviceId == c.deviceId).firstOrNull?.deviceName ?? c.deviceName;
+
+  Future<void> _rotate() async {
+    final removed = await _pickDevicesToRemove();
+    if (removed == null) return;
+    await _run(() async {
+      final code = await c.rotateE2ee(removed);
+      c.setBanner(l10n.e2eeRotateDone);
+      if (mounted) await _showRecoveryCode(code);
+    });
+  }
+
   String _statusText(E2eeStatus status) => switch (status) {
     E2eeStatus.unavailable => l10n.e2eeUnavailable,
     E2eeStatus.off => l10n.e2eeOff,
@@ -178,6 +249,8 @@ class _E2eeViewState extends State<E2eeView> {
               ),
               if (status == E2eeStatus.off)
                 TeamRow(title: l10n.e2eeTurnOn, action: true, onTap: _busy ? null : () => unawaited(_turnOn())),
+              if (status == E2eeStatus.ready)
+                TeamRow(title: l10n.e2eeRotate, action: true, onTap: _busy ? null : () => unawaited(_rotate())),
               if (status == E2eeStatus.locked)
                 TeamRow(
                   title: l10n.e2eeEnterRecovery,

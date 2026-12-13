@@ -48,6 +48,7 @@ pub fn share_counted(state: &Arc<AppState>, code: &str) {
         items
             .iter()
             .find(|i| i.kind == DrawerItemKind::File)
+            .filter(|i| i.encryption_record().is_none_or(|e| e.sealed_name.is_none()))
             .map(|i| i.name.clone())
     });
     state.broadcast_user(

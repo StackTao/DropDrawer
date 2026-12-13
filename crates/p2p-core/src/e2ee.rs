@@ -181,7 +181,7 @@ pub fn encrypt(key: &Key, chunk_size: u32, reader: impl Read, writer: impl Write
     encrypt_with_header(key, Header::new(chunk_size)?, reader, writer)
 }
 
-/// [`encrypt`] with a given header; only fixed test vectors need this.
+/// [`encrypt`] with a given header (fixed test vectors, clipboard texts).
 pub fn encrypt_with_header(key: &Key, header: Header, mut reader: impl Read, mut writer: impl Write) -> Result<u64> {
     check_chunk(header.chunk_size)?;
     writer.write_all(&header.to_bytes())?;
@@ -317,6 +317,62 @@ pub fn share_key(account_key: &Key, share_key_id: &str) -> Zeroizing<Key> {
         .expand(share_key_id.as_bytes(), okm.as_mut())
         .expect("32 bytes is a valid HKDF-SHA256 length");
     okm
+}
+
+/// Proof that whoever rotated to `new_key` (epoch `epoch`) held the previous
+/// account key. Devices that hold it check this before taking the new key,
+/// so the server can't hand them a key of its own. It doesn't reveal the new
+/// key, so a device left out of the rotation can't use it to get one.
+pub fn rotation_proof(old_key: &Key, new_key: &Key, epoch: i64) -> Key {
+    let mut okm = [0u8; 32];
+    Hkdf::<Sha256>::new(Some(b"dd-rotate-v1"), old_key)
+        .expand_multi_info(&[&epoch.to_be_bytes(), new_key], &mut okm)
+        .expect("32 bytes is a valid HKDF-SHA256 length");
+    okm
+}
+
+pub fn rotation_proof_matches(old_key: &Key, new_key: &Key, epoch: i64, proof: &[u8]) -> bool {
+    // Compared without an early exit, so timing says nothing about the proof.
+    let expected = rotation_proof(old_key, new_key, epoch);
+    proof.len() == expected.len() && expected.iter().zip(proof).fold(0u8, |acc, (a, b)| acc | (a ^ b)) == 0
+}
+
+/// Random salt in front of every encrypted clipboard text.
+pub const CLIP_SALT_LEN: usize = 16;
+/// Clipboard texts are at most 64 KiB, so one chunk holds them.
+const CLIP_CHUNK: u32 = 64 * 1024;
+
+/// The key of one clipboard text: derived from the account key and the
+/// text's own random salt, so no two texts share a key (and a nonce).
+pub fn clipboard_key(account_key: &Key, salt: &[u8]) -> Zeroizing<Key> {
+    let mut okm = Zeroizing::new([0u8; 32]);
+    Hkdf::<Sha256>::new(Some(b"dd-clip-v1"), account_key)
+        .expand(salt, okm.as_mut())
+        .expect("32 bytes is a valid HKDF-SHA256 length");
+    okm
+}
+
+/// Clipboard text for the other devices of the account: salt ‖ `DDE1`.
+pub fn seal_clipboard(account_key: &Key, text: &[u8]) -> Result<Vec<u8>> {
+    let mut salt = [0u8; CLIP_SALT_LEN];
+    OsRng.fill_bytes(&mut salt);
+    seal_clipboard_with(account_key, salt, Header::new(CLIP_CHUNK)?, text)
+}
+
+pub(crate) fn seal_clipboard_with(account_key: &Key, salt: [u8; CLIP_SALT_LEN], header: Header, text: &[u8]) -> Result<Vec<u8>> {
+    let mut out = salt.to_vec();
+    encrypt_with_header(&clipboard_key(account_key, &salt), header, text, &mut out)?;
+    Ok(out)
+}
+
+pub fn open_clipboard(account_key: &Key, data: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
+    if data.len() < CLIP_SALT_LEN + HEADER_LEN + TAG_LEN {
+        return Err(E2eeError::BadHeader);
+    }
+    let (salt, sealed) = data.split_at(CLIP_SALT_LEN);
+    let mut out = Zeroizing::new(Vec::new());
+    decrypt(&clipboard_key(account_key, salt), sealed, &mut *out)?;
+    Ok(out)
 }
 
 /// An X25519 key pair for a device. The secret stays in the device's keychain.

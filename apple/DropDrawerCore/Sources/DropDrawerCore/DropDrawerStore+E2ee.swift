@@ -19,23 +19,31 @@ extension DropDrawerStore {
             var state = try await api.e2eeState()
             guard self.api === api else { return }
             var keys = e2ee.keys ?? e2eeKeyStore.read(server: serverUrl, user: userId)
-            // Keys made for a pairing sign-in become this account's keys.
-            if let paired = e2ee.pairingKeys, keys?.accountKey == nil { keys = paired }
+            // Keys made for a pairing sign-in become this account's keys; the
+            // approving device handed over the current key.
+            if let paired = e2ee.pairingKeys, keys?.accountKey == nil {
+                keys = paired.with(accountKey: paired.accountKey, epoch: state.keyEpoch)
+            }
             e2ee.pairingKeys = nil
             var own = try keys ?? E2eeCrypto.newDeviceKeys()
             if state.enabled {
+                own = try followRotation(state, keys: own, deviceId: deviceId)
                 let mine = state.devices.first { $0.deviceId == deviceId }
                 if mine == nil || mine?.publicKey != own.publicKey {
                     let wrapped = try own.accountKey.map { try E2eeCrypto.seal(publicKey: own.publicKey, accountKey: $0) }
-                    state = try await api.putE2eeDeviceKey(deviceId: deviceId, publicKey: own.publicKey, wrappedAccountKey: wrapped)
+                    state = try await api.putE2eeDeviceKey(
+                        deviceId: deviceId, publicKey: own.publicKey, wrappedAccountKey: wrapped, keyEpoch: own.accountEpoch)
                 } else if own.accountKey == nil, let wrapped = mine?.wrappedAccountKey {
-                    own = own.with(accountKey: try E2eeCrypto.open(own, sealed: wrapped))
+                    own = own.with(accountKey: try E2eeCrypto.open(own, sealed: wrapped), epoch: state.keyEpoch)
                 }
             }
             guard self.api === api else { return }
+            let rotated = e2ee.state.enabled && e2ee.state.keyEpoch != state.keyEpoch
             try saveE2eeKeys(own)
             e2ee.state = state
             openLockedItems()
+            // Rotation re-wrapped every item's content key: fetch the new records.
+            if rotated { await reloadE2eeItems() }
         } catch APIError.httpStatus(404, _) {
             // An older server without `/api/e2ee`.
             e2ee.serverSupports = false
@@ -57,7 +65,7 @@ extension DropDrawerStore {
         let account = try E2eeCrypto.newAccount(userId: userId)
         // Keep the key before the server knows encryption is on, so a crash in
         // between can't leave the account with a key no device has.
-        try saveE2eeKeys(keys.with(accountKey: account.accountKey))
+        try saveE2eeKeys(keys.with(accountKey: account.accountKey, epoch: 1))
         e2ee.state = try await api.enableE2ee(
             deviceId: deviceId,
             publicKey: keys.publicKey,
@@ -74,10 +82,11 @@ extension DropDrawerStore {
         else { throw E2eeError.needsKey }
         let keys = try e2ee.keys ?? E2eeCrypto.newDeviceKeys()
         let accountKey = try E2eeCrypto.recover(userId: userId, code: code, recoveryWrappedKey: recovery)
+        let epoch = e2ee.state.keyEpoch
         e2ee.state = try await api.putE2eeDeviceKey(
             deviceId: deviceId, publicKey: keys.publicKey,
-            wrappedAccountKey: try E2eeCrypto.seal(publicKey: keys.publicKey, accountKey: accountKey))
-        try saveE2eeKeys(keys.with(accountKey: accountKey))
+            wrappedAccountKey: try E2eeCrypto.seal(publicKey: keys.publicKey, accountKey: accountKey), keyEpoch: epoch)
+        try saveE2eeKeys(keys.with(accountKey: accountKey, epoch: epoch))
         openLockedItems()
     }
 
@@ -86,19 +95,22 @@ extension DropDrawerStore {
         guard let api, let accountKey = e2ee.accountKey else { throw E2eeError.needsKey }
         e2ee.state = try await api.putE2eeDeviceKey(
             deviceId: device.deviceId, publicKey: device.publicKey,
-            wrappedAccountKey: try E2eeCrypto.seal(publicKey: device.publicKey, accountKey: accountKey))
+            wrappedAccountKey: try E2eeCrypto.seal(publicKey: device.publicKey, accountKey: accountKey),
+            keyEpoch: e2ee.keys?.accountEpoch)
     }
 
     /// What a new item sends: as is, or encrypted with its record. `size` is
     /// what the server stores; `text` and `thumbnail` are ciphertext when
     /// encrypted.
-    func sealNewItem(plainSize: Int64, text: String?, thumbnail: String?, forTeam: Bool)
+    /// A file's `name` is encrypted too.
+    func sealNewItem(plainSize: Int64, text: String?, thumbnail: String?, forTeam: Bool, name: String? = nil)
         throws -> (size: Int64, text: String?, thumbnail: String?, record: ItemEncryption?)
     {
         guard !forTeam, e2ee.status == .ready, let accountKey = e2ee.accountKey else {
             return (plainSize, text, thumbnail, nil)
         }
-        let content = try E2eeCrypto.newContent(accountKey: accountKey, keyEpoch: e2ee.state.keyEpoch, plainSize: plainSize)
+        let content = try E2eeCrypto.newContent(
+            accountKey: accountKey, keyEpoch: e2ee.keys?.accountEpoch ?? e2ee.state.keyEpoch, plainSize: plainSize, name: name)
         let sealedText = try text.map { try E2eeCrypto.sealBytes(contentKey: content.contentKey, Data($0.utf8)) }
         let sealedThumb = try thumbnail.flatMap { Data(base64Encoded: $0) }
             .map { try E2eeCrypto.sealBytes(contentKey: content.contentKey, $0) }

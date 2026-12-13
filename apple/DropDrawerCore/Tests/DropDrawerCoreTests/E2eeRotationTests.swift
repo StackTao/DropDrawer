@@ -1,0 +1,221 @@
+import Foundation
+import Testing
+@testable import DropDrawerCore
+
+/// Answers requests to `rotation.example.com` from a handler, recording bodies.
+private final class RotationStub: URLProtocol, @unchecked Sendable {
+    typealias Handler = @Sendable (String, Data) -> (Int, Data)
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var handler: Handler?
+
+    static func set(_ handler: Handler?) { lock.withLock { Self.handler = handler } }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let handler = Self.lock.withLock({ Self.handler }), let url = request.url else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+            return
+        }
+        let (status, data) = handler(url.path, Self.body(of: request))
+        let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: data)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+
+    private static func body(of request: URLRequest) -> Data {
+        var data = request.httpBody ?? Data()
+        if data.isEmpty, let stream = request.httpBodyStream {
+            stream.open()
+            defer { stream.close() }
+            var buf = [UInt8](repeating: 0, count: 4096)
+            while stream.hasBytesAvailable {
+                let read = stream.read(&buf, maxLength: buf.count)
+                if read <= 0 { break }
+                data.append(buf, count: read)
+            }
+        }
+        return data
+    }
+}
+
+/// Encrypted file names, clipboard texts and account key rotation
+/// (docs/E2EE.md, phase 4).
+@Suite("End-to-end encryption: names, clipboard, rotation", .serialized) @MainActor
+struct E2eeRotationTests {
+    private func signedInStore() throws -> DropDrawerStore {
+        let suite = "test.\(UUID().uuidString)"
+        let store = DropDrawerStore(storage: SessionStorage(suiteName: suite, keychainService: suite))
+        store.e2eeKeyStore = MemoryE2eeKeyStore()
+        store.user = UserProfile(id: "u1", username: "a")
+        store.deviceId = "local"
+        store.serverUrl = "https://rotation.example.com"
+        let account = try E2eeCrypto.newAccount(userId: "u1")
+        store.e2ee.state = E2eeState(enabled: true, keyEpoch: 1)
+        store.e2ee.keys = try E2eeCrypto.newDeviceKeys().with(accountKey: account.accountKey, epoch: 1)
+        return store
+    }
+
+    private func item(_ record: ItemEncryption, name: String) throws -> DrawerItem {
+        let obj: [String: Any] = [
+            "id": "f1", "user_id": "u1", "owner_device_id": "local", "kind": "file", "name": name, "size": 40,
+            "created_at": "2026-12-13T00:00:00Z", "transfer_mode": "cloud_cached", "encryption": record.json,
+        ]
+        return try JSONDecoder().decode(DrawerItem.self, from: JSONSerialization.data(withJSONObject: obj))
+    }
+
+    private func link(_ name: String, titled: Bool = false, count: Int = 1) throws -> ShareLinkInfo {
+        let obj: [String: Any] = [
+            "code": "c", "item_id": "f1", "item_name": name, "item_count": count, "titled": titled,
+            "created_at": "2026-12-13T00:00:00Z", "share_path": "/s/c", "e2ee_key_id": "k",
+        ]
+        return try JSONDecoder().decode(ShareLinkInfo.self, from: JSONSerialization.data(withJSONObject: obj))
+    }
+
+    @Test("File names are sealed under the item's key and opened on arrival")
+    func sealedNames() throws {
+        let store = try signedInStore()
+        let sealed = try store.sealNewItem(plainSize: 10, text: nil, thumbnail: nil, forTeam: false, name: "报告.pdf")
+        let record = try #require(sealed.record)
+        let ck = try E2eeCrypto.contentKey(accountKey: store.e2ee.accountKey!, record: record)
+        #expect(String(decoding: try E2eeCrypto.openBytes(contentKey: ck, record.sealedName!), as: UTF8.self) == "报告.pdf")
+        #expect(try store.sealNewItem(plainSize: 10, text: nil, thumbnail: nil, forTeam: true, name: "a").record == nil)
+
+        let stored = try item(record, name: DrawerItem.sealedFileName)
+        #expect(stored.isLocked && stored.sealedName == record.sealedName)
+        let opened = store.e2ee.readable(stored)
+        #expect(opened.name == "报告.pdf" && !opened.isLocked)
+
+        var locked = E2eeSession()
+        locked.state = E2eeState(enabled: true, keyEpoch: 1)
+        locked.keys = try E2eeCrypto.newDeviceKeys()
+        let shown = locked.readable(stored)
+        #expect(shown.name == E2eeSession.lockedFileName && shown.isLocked)
+        #expect(store.e2ee.readable(shown).name == "报告.pdf")
+
+        store.items = [opened]
+        #expect(store.shareLinkName(try link("encrypted")) == "报告.pdf")
+        #expect(store.shareLinkName(try link("encrypted 等 2 项", count: 2)).hasPrefix("报告.pdf"))
+        #expect(store.shareLinkName(try link("encrypted", titled: true)) == "encrypted")
+        store.items = [shown]
+        #expect(store.shareLinkName(try link("encrypted")) == E2eeSession.lockedFileName)
+    }
+
+    @Test("Encrypted clipboard texts open only with the account key")
+    func clipboard() throws {
+        let store = try signedInStore()
+        let data = try E2eeCrypto.clipboardSeal(accountKey: store.e2ee.accountKey!, text: "一段密码")
+        #expect(!data.contains("一段密码"))
+        #expect(store.receivedClipboardText(["text": data, "sealed": true]) == "一段密码")
+        #expect(store.receivedClipboardText(["text": "plain"]) == "plain")
+        store.e2ee.keys = store.e2ee.keys?.with(accountKey: try E2eeCrypto.newAccount(userId: "u1").accountKey)
+        #expect(store.receivedClipboardText(["text": data, "sealed": true]) == nil)
+        store.e2ee.keys = store.e2ee.keys?.with(accountKey: nil)
+        #expect(store.receivedClipboardText(["text": data, "sealed": true]) == nil)
+    }
+
+    @Test("Rotation hands kept devices the new key and re-wraps every item at once")
+    func rotation() async throws {
+        let store = try signedInStore()
+        let keys = try #require(store.e2ee.keys)
+        let oldKey = try #require(keys.accountKey)
+        let content = try E2eeCrypto.newContent(accountKey: oldKey, keyEpoch: 1, plainSize: 10)
+        let kept = try E2eeCrypto.newDeviceKeys()
+        func device(_ id: String, _ key: E2eeKeys, sealed: Bool = true) throws -> [String: Any] {
+            var out: [String: Any] = ["device_id": id, "device_name": id, "public_key": key.publicKey]
+            if sealed { out["wrapped_account_key"] = try E2eeCrypto.seal(publicKey: key.publicKey, accountKey: oldKey) }
+            return out
+        }
+        let state: [String: Any] = [
+            "enabled": true, "key_epoch": 1, "recovery_wrapped_key": "r",
+            "devices": [try device("local", keys), try device("kept", kept), try device("gone", E2eeCrypto.newDeviceKeys()),
+                        try device("waiting", E2eeCrypto.newDeviceKeys(), sealed: false)],
+        ]
+        final class Box: @unchecked Sendable {
+            let lock = NSLock()
+            var rotated = Data()
+            var conflicts = 1
+        }
+        let box = Box()
+        let stateReply = try JSONSerialization.data(withJSONObject: state)
+        let rotatedReply = try JSONSerialization.data(withJSONObject: state.merging(["key_epoch": 2]) { $1 })
+        let itemsReply = try JSONSerialization.data(withJSONObject: [
+            ["id": "f1", "key_id": content.record.keyId, "wrapped_key": content.record.wrappedKey],
+        ])
+        RotationStub.set { @Sendable path, body in
+            switch path {
+            case "/api/e2ee/state": return (200, stateReply)
+            case "/api/e2ee/items": return (200, itemsReply)
+            case "/api/e2ee/rotate":
+                return box.lock.withLock {
+                    if box.conflicts > 0 { box.conflicts -= 1; return (409, Data("{}".utf8)) }
+                    box.rotated = body
+                    return (200, rotatedReply)
+                }
+            case "/api/drawer/items": return (200, Data("[]".utf8))
+            default: return (404, Data("{}".utf8))
+            }
+        }
+        defer { RotationStub.set(nil) }
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.protocolClasses = [RotationStub.self]
+        let session = URLSession(configuration: cfg)
+        defer { session.invalidateAndCancel() }
+        store.api = APIClient(baseUrl: "https://rotation.example.com", token: "t", session: session)
+
+        let code = try await store.rotateE2ee(removing: ["gone"])
+        let body = try #require(try JSONSerialization.jsonObject(with: box.lock.withLock { box.rotated }) as? [String: Any])
+        let devices = try #require(body["devices"] as? [String: String])
+        #expect(Set(devices.keys) == ["local", "kept"])
+        let newKey = try #require(store.e2ee.accountKey)
+        #expect(newKey != oldKey && store.e2ee.keys?.accountEpoch == 2)
+        #expect(store.e2eeKeyStore.read(server: store.serverUrl, user: "u1")?.accountKey == newKey)
+        let recovery = try #require(body["recovery_wrapped_key"] as? String)
+        #expect(try E2eeCrypto.recover(userId: "u1", code: code, recoveryWrappedKey: recovery) == newKey)
+        let items = try #require(body["items"] as? [String: String])
+        var rewrapped = content.record
+        rewrapped.wrappedKey = try #require(items["f1"])
+        #expect(try E2eeCrypto.contentKey(accountKey: newKey, record: rewrapped) == content.contentKey)
+
+        // The kept device checks the new key came from the old one.
+        let next = try E2eeCrypto.open(kept, sealed: try #require(devices["kept"]))
+        let proof = try #require(body["rotation_proof"] as? String)
+        #expect(next == newKey)
+        #expect(E2eeCrypto.rotationIsGenuine(accountKey: oldKey, newAccountKey: next, epoch: 2, proof: proof))
+        #expect(!E2eeCrypto.rotationIsGenuine(accountKey: oldKey, newAccountKey: next, epoch: 3, proof: proof))
+    }
+
+    @Test("A device follows a rotation only with a proof from its own key")
+    func followsRotation() throws {
+        let store = try signedInStore()
+        let keys = try #require(store.e2ee.keys)
+        let oldKey = try #require(keys.accountKey)
+        let newKey = try E2eeCrypto.newAccount(userId: "u1").accountKey
+        let forged = try E2eeCrypto.newAccount(userId: "u1").accountKey
+        let genuine = try E2eeCrypto.rotationProof(accountKey: oldKey, newAccountKey: newKey, epoch: 2)
+        let wrongEpoch = try E2eeCrypto.rotationProof(accountKey: oldKey, newAccountKey: newKey, epoch: 3)
+        func state(_ key: String, proof: String, epoch: Int = 2, publicKey: String? = nil) throws -> E2eeState {
+            let device = E2eeDeviceKey(
+                deviceId: "local", deviceName: "l", publicKey: publicKey ?? keys.publicKey,
+                wrappedAccountKey: try E2eeCrypto.seal(publicKey: keys.publicKey, accountKey: key))
+            return E2eeState(enabled: true, keyEpoch: epoch, devices: [device], rotationProof: proof)
+        }
+
+        let followed = try store.followRotation(try state(newKey, proof: genuine), keys: keys, deviceId: "local")
+        #expect(followed.accountKey == newKey && followed.accountEpoch == 2 && followed.publicKey == keys.publicKey)
+        for bad in [try state(forged, proof: genuine), try state(newKey, proof: wrongEpoch),
+                    try state(newKey, proof: genuine, epoch: 3)] {
+            let refused = try store.followRotation(bad, keys: keys, deviceId: "local")
+            // A fresh key pair: the server's copy is dropped and the device waits for approval.
+            #expect(refused.accountKey == nil && refused.publicKey != keys.publicKey)
+        }
+        // Left out of the rotation: same key pair, no key.
+        let left = try store.followRotation(E2eeState(enabled: true, keyEpoch: 2), keys: keys, deviceId: "local")
+        #expect(left.accountKey == nil && left.publicKey == keys.publicKey)
+        #expect(try store.followRotation(try state(newKey, proof: genuine, epoch: 1), keys: keys, deviceId: "local") == keys)
+    }
+}

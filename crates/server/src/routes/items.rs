@@ -139,6 +139,14 @@ pub(super) async fn create_drawer_item(
     let expires_at = Some(policy::item_expiry(&state, req.ttl_hours, now));
 
     let is_text = req.kind == protocol::DrawerItemKind::Text;
+    // An encrypted name never reaches storage, logs or pushes: the stored
+    // name is a placeholder and the type isn't kept (docs/E2EE.md §4.3).
+    let sealed_name = req.encryption.as_ref().is_some_and(|e| e.sealed_name.is_some());
+    let (name, mime_type) = if sealed_name {
+        (protocol::SEALED_FILE_NAME.to_owned(), None)
+    } else {
+        (req.name, req.mime_type)
+    };
     let row = DrawerItemRow {
         team_id: team_id.clone(),
         encryption,
@@ -146,9 +154,9 @@ pub(super) async fn create_drawer_item(
         user_id: auth.user_id.clone(),
         owner_device_id: req.device_id,
         kind: req.kind,
-        name: req.name,
+        name,
         size: req.size,
-        mime_type: req.mime_type,
+        mime_type,
         blake3_hash: req.blake3_hash,
         text_content: req.text_content,
         thumbnail_base64: req.thumbnail_base64,

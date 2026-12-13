@@ -35,14 +35,22 @@ pub(super) fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     }
     // Share links to encrypted items (§4.4): the id the link's key is derived
     // from, and each item's content key wrapped by that key.
-    for (table, column) in [("share_links", "e2ee_key_id"), ("share_link_items", "wrapped_key")] {
+    // The epoch is that of the account key the link's key came from.
+    let columns = [
+        ("share_links", "e2ee_key_id", "TEXT"),
+        ("share_links", "e2ee_key_epoch", "INTEGER"),
+        ("share_link_items", "wrapped_key", "TEXT"),
+        // Proof from the last rotation that it was made with the previous key.
+        ("e2ee_accounts", "rotation_proof", "TEXT"),
+    ];
+    for (table, column, kind) in columns {
         let exists: bool = conn.query_row(
             &format!("SELECT EXISTS(SELECT 1 FROM pragma_table_info('{table}') WHERE name = '{column}')"),
             [],
             |r| r.get(0),
         )?;
         if !exists {
-            conn.execute(&format!("ALTER TABLE {table} ADD COLUMN {column} TEXT"), [])?;
+            conn.execute(&format!("ALTER TABLE {table} ADD COLUMN {column} {kind}"), [])?;
         }
     }
     Ok(())
@@ -56,11 +64,15 @@ pub struct ShareItemKeys {
 }
 
 impl Database {
-    /// The key id of each of `user_id`'s links to encrypted items.
-    pub fn share_key_ids(&self, user_id: &str) -> anyhow::Result<std::collections::HashMap<String, String>> {
+    /// The key id and key epoch of each of `user_id`'s links to encrypted
+    /// items. Links from before rotation existed have epoch 1.
+    pub fn share_key_ids(&self, user_id: &str) -> anyhow::Result<std::collections::HashMap<String, (String, i64)>> {
         let conn = self.lock_conn();
-        let mut stmt = conn.prepare("SELECT code, e2ee_key_id FROM share_links WHERE user_id = ?1 AND e2ee_key_id IS NOT NULL")?;
-        let rows = stmt.query_map(params![user_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        let mut stmt = conn.prepare(
+            "SELECT code, e2ee_key_id, COALESCE(e2ee_key_epoch, 1) FROM share_links
+             WHERE user_id = ?1 AND e2ee_key_id IS NOT NULL",
+        )?;
+        let rows = stmt.query_map(params![user_id], |r| Ok((r.get::<_, String>(0)?, (r.get(1)?, r.get(2)?))))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
@@ -80,6 +92,7 @@ impl Database {
 pub struct E2eeAccount {
     pub key_epoch: i64,
     pub recovery_wrapped_key: Option<String>,
+    pub rotation_proof: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -101,6 +114,8 @@ pub enum DeviceKeySaved {
     NotEnabled,
     /// The device registered a different public key since the caller looked.
     KeyChanged,
+    /// The caller's account key is from before a rotation.
+    StaleEpoch,
 }
 
 fn owns_device(conn: &Connection, user: &str, device: &str) -> rusqlite::Result<bool> {
@@ -111,11 +126,11 @@ fn owns_device(conn: &Connection, user: &str, device: &str) -> rusqlite::Result<
     )
 }
 
-fn account(conn: &Connection, user: &str) -> rusqlite::Result<Option<E2eeAccount>> {
+pub(super) fn account(conn: &Connection, user: &str) -> rusqlite::Result<Option<E2eeAccount>> {
     conn.query_row(
-        "SELECT key_epoch, recovery_wrapped_key FROM e2ee_accounts WHERE user_id = ?1",
+        "SELECT key_epoch, recovery_wrapped_key, rotation_proof FROM e2ee_accounts WHERE user_id = ?1",
         params![user],
-        |r| Ok(E2eeAccount { key_epoch: r.get(0)?, recovery_wrapped_key: r.get(1)? }),
+        |r| Ok(E2eeAccount { key_epoch: r.get(0)?, recovery_wrapped_key: r.get(1)?, rotation_proof: r.get(2)? }),
     )
     .optional()
 }
@@ -190,6 +205,7 @@ impl Database {
         device: &str,
         public_key: &str,
         wrapped: Option<&str>,
+        wrapped_epoch: Option<i64>,
     ) -> anyhow::Result<DeviceKeySaved> {
         let mut conn = self.lock_conn();
         let tx = conn.transaction()?;
@@ -210,6 +226,9 @@ impl Database {
             (Some(w), Some(epoch)) => {
                 if current.as_ref().is_some_and(|(key, _)| key != public_key) {
                     return Ok(DeviceKeySaved::KeyChanged);
+                }
+                if wrapped_epoch.is_some_and(|e| e != epoch) {
+                    return Ok(DeviceKeySaved::StaleEpoch);
                 }
                 (Some(w.to_owned()), epoch)
             }

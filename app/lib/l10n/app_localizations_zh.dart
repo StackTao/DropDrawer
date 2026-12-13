@@ -2925,7 +2925,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get e2eeIntro =>
-      '开启后，新放进个人抽屉的文件、文字和缩略图在本机加密后再上传，服务器只存密文。文件名、大小和时间仍是明文。';
+      '开启后，新放进个人抽屉的文件、文件名、文字和缩略图在本机加密后再上传，服务器只存密文；剪贴板同步也只传密文。大小和时间仍是明文。';
 
   @override
   String get e2eeUnavailable => '这个版本或服务器不支持端到端加密';
@@ -2988,7 +2988,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get e2eeLockedItem => '已加密，这台设备还没有密钥';
 
   @override
-  String get e2eeTrustNote => '分享页暂不能打开加密条目，加密条目不能生成外链。团队抽屉暂不加密。';
+  String get e2eeTrustNote =>
+      '加密条目的外链在浏览器里解密，密钥只在链接里；它们不能用取件码和外部预览服务。团队抽屉暂不加密。';
 
   @override
   String e2eePairFingerprint(String code) {
@@ -3009,4 +3010,33 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get e2eeShareNeedsKey =>
       '这台设备还没有加密密钥，不能为加密条目生成外链。请先在「端到端加密」里恢复或批准这台设备。';
+
+  @override
+  String get e2eeLockedFileName => '加密文件';
+
+  @override
+  String e2eeBundleName(String name, int count) {
+    return '$name 等 $count 项';
+  }
+
+  @override
+  String get e2eeKeyChangedRefresh => '加密密钥刚被另一台设备更换，请稍后再试';
+
+  @override
+  String get e2eeRotate => '更换加密密钥';
+
+  @override
+  String get e2eeRotateBody =>
+      '生成新的账号密钥和恢复码，旧恢复码随即作废。取消勾选的设备会失去密钥，要重新批准才能打开加密内容。已有外链仍能打开，但这台设备不能再复制它们的完整地址。';
+
+  @override
+  String get e2eeRotateKeep => '保留这些设备：';
+
+  @override
+  String get e2eeRotateDone => '加密密钥已更换';
+
+  @override
+  String e2eeThisDevice(String name) {
+    return '$name（这台设备）';
+  }
 }

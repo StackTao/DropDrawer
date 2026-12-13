@@ -216,6 +216,57 @@ fn matches_the_published_share_vectors() {
     }
 }
 
+#[test]
+fn matches_the_published_clipboard_vectors() {
+    let raw = include_str!("../tests/e2ee_vectors.json");
+    let vectors: serde_json::Value = serde_json::from_str(raw).unwrap();
+    for v in vectors["clipboard"].as_array().unwrap() {
+        let account: Key = hex(&v["account_key"]).try_into().unwrap();
+        let salt: [u8; CLIP_SALT_LEN] = hex(&v["salt"]).try_into().unwrap();
+        assert_eq!(clipboard_key(&account, &salt).to_vec(), hex(&v["clipboard_key"]));
+        let header = Header {
+            chunk_size: v["chunk_size"].as_u64().unwrap() as u32,
+            nonce_prefix: hex(&v["nonce_prefix"]).try_into().unwrap(),
+        };
+        let text = hex(&v["text"]);
+        assert_eq!(seal_clipboard_with(&account, salt, header, &text).unwrap(), hex(&v["data"]));
+        assert_eq!(*open_clipboard(&account, &hex(&v["data"])).unwrap(), text);
+        // Another account's key, or a changed salt, doesn't open it.
+        assert!(open_clipboard(&[9u8; 32], &hex(&v["data"])).is_err());
+        let mut moved = hex(&v["data"]);
+        moved[0] ^= 1;
+        assert!(open_clipboard(&account, &moved).is_err());
+    }
+}
+
+#[test]
+fn matches_the_published_rotation_vectors() {
+    let raw = include_str!("../tests/e2ee_vectors.json");
+    let vectors: serde_json::Value = serde_json::from_str(raw).unwrap();
+    for v in vectors["rotation"].as_array().unwrap() {
+        let old: Key = hex(&v["account_key"]).try_into().unwrap();
+        let new: Key = hex(&v["new_account_key"]).try_into().unwrap();
+        let epoch = v["key_epoch"].as_i64().unwrap();
+        let proof = hex(&v["proof"]);
+        assert_eq!(rotation_proof(&old, &new, epoch).to_vec(), proof);
+        assert!(rotation_proof_matches(&old, &new, epoch, &proof));
+        assert!(!rotation_proof_matches(&old, &new, epoch + 1, &proof));
+        assert!(!rotation_proof_matches(&old, &[1u8; 32], epoch, &proof), "a key the server picked");
+        assert!(!rotation_proof_matches(&[1u8; 32], &new, epoch, &proof));
+        assert!(!rotation_proof_matches(&old, &new, epoch, &proof[..31]));
+    }
+}
+
+#[test]
+fn clipboard_texts_never_share_a_key() {
+    let account = [5u8; 32];
+    let a = seal_clipboard(&account, b"same").unwrap();
+    let b = seal_clipboard(&account, b"same").unwrap();
+    assert_ne!(a[..CLIP_SALT_LEN], b[..CLIP_SALT_LEN]);
+    assert_eq!(*open_clipboard(&account, &b).unwrap(), b"same");
+    assert!(open_clipboard(&account, &a[..20]).is_err());
+}
+
 fn hex(value: &serde_json::Value) -> Vec<u8> {
     let s = value.as_str().unwrap();
     (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()

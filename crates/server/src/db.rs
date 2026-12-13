@@ -31,11 +31,13 @@ mod teams;
 mod billing;
 mod branding;
 mod e2ee;
+mod e2ee_rotate;
 
 pub use backends::{owner_team, storage_namespace, team_owner};
 pub use billing::{BillingOrder, PaymentOutcome, SubscriptionRow};
 pub use branding::{BrandingSaved, BrandingUpdate, TeamBranding};
 pub use e2ee::{DeviceKeySaved, E2eeAccount, E2eeDeviceKey, ShareItemKeys};
+pub use e2ee_rotate::{Rotated, Rotation, WrappedItemKey};
 pub use push::PushTokenRecord;
 pub use teams::{JoinOutcome, TeamAuditRow, TeamMemberRow, TeamRole, TeamRow, MAX_TEAMS_PER_USER, MAX_TEAM_MEMBERS};
 pub use reports::{BlockedContentRow, ReportFiled, ShareReportRow};

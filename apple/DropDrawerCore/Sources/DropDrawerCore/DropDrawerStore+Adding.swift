@@ -122,13 +122,15 @@ extension DropDrawerStore {
             }
 
             let space = retryKey == nil ? teamId : nil
-            let sealed = try sealNewItem(plainSize: size, text: nil, thumbnail: thumb, forTeam: space != nil)
+            let sealed = try sealNewItem(plainSize: size, text: nil, thumbnail: thumb, forTeam: space != nil, name: name)
+            // An encrypted name stays on this device; the server keeps a placeholder.
+            let nameSealed = sealed.record?.sealedName != nil
             let created = e2ee.readable(try await api.createItem(
                 deviceId: deviceId,
                 kind: "file",
-                name: name,
+                name: nameSealed ? DrawerItem.sealedFileName : name,
                 size: sealed.size,
-                mimeType: mime,
+                mimeType: nameSealed ? nil : mime,
                 thumbnailBase64: sealed.thumbnail,
                 transferMode: canUploadToCloud ? transferMode : "p2p_only",
                 ttlHours: defaultTtlHours > 0 ? defaultTtlHours : nil,

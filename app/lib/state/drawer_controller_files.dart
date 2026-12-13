@@ -165,13 +165,14 @@ extension DrawerFiles on DropDrawerController {
         filePath = await windowService.retainAndroidImport(filePath);
         if (!identical(_api, api)) return;
       }
-      final sealed = _sealFileItem(size, thumbBase64);
+      final sealed = _sealFileItem(size, thumbBase64, name);
+      // An encrypted name stays on this device; the server keeps a placeholder.
       final created = e2ee.readable(await api.createItem(
         deviceId: device,
         kind: 'file',
-        name: name,
+        name: sealed.record?.sealedName == null ? name : SealedFileName.value,
         size: sealed.size,
-        mimeType: mime,
+        mimeType: sealed.record?.sealedName == null ? mime : null,
         thumbnailBase64: sealed.thumbnail,
         encryption: sealed.record,
         transferMode: mode,

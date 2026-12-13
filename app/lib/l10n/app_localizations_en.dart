@@ -3277,7 +3277,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get e2eeIntro =>
-      'When on, new files, text and thumbnails in your own drawer are encrypted on this device before upload; the server stores only ciphertext. Names, sizes and times stay readable.';
+      'When on, new files, file names, text and thumbnails in your own drawer are encrypted on this device before upload, and clipboard sync sends only ciphertext; the server stores only ciphertext. Sizes and times stay readable.';
 
   @override
   String get e2eeUnavailable =>
@@ -3346,7 +3346,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get e2eeTrustNote =>
-      'Share pages can\'t open encrypted items yet, so they can\'t be shared by link. Team drawers aren\'t encrypted yet.';
+      'Links to encrypted items are decrypted in the browser, with the key only in the link; they can\'t use pickup codes or external preview services. Team drawers aren\'t encrypted yet.';
 
   @override
   String e2eePairFingerprint(String code) {
@@ -3368,4 +3368,34 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get e2eeShareNeedsKey =>
       'This device doesn\'t have the encryption key yet, so it can\'t share encrypted items by link. Recover or approve this device under End-to-end encryption first.';
+
+  @override
+  String get e2eeLockedFileName => 'Encrypted file';
+
+  @override
+  String e2eeBundleName(String name, int count) {
+    return '$name and others ($count items)';
+  }
+
+  @override
+  String get e2eeKeyChangedRefresh =>
+      'Another device just replaced the encryption key. Try again in a moment.';
+
+  @override
+  String get e2eeRotate => 'Replace encryption key';
+
+  @override
+  String get e2eeRotateBody =>
+      'Makes a new account key and recovery code; the old recovery code stops working. Devices you untick lose the key and need approval again to open encrypted items. Existing links still open, but this device can no longer copy their full address.';
+
+  @override
+  String get e2eeRotateKeep => 'Keep these devices:';
+
+  @override
+  String get e2eeRotateDone => 'Encryption key replaced';
+
+  @override
+  String e2eeThisDevice(String name) {
+    return '$name (this device)';
+  }
 }

@@ -27,10 +27,37 @@ extension E2eeApi on ApiClient {
     String deviceId, {
     required String publicKey,
     String? wrappedAccountKey,
+    int? keyEpoch,
   }) async => E2eeState.fromJson(
     await _teamCall('PUT', '/api/e2ee/devices/${Uri.encodeComponent(deviceId)}', {
       'public_key': publicKey,
       'wrapped_account_key': ?wrappedAccountKey,
+      // The server refuses a key from before a rotation.
+      if (wrappedAccountKey != null) 'key_epoch': ?keyEpoch,
+    }) as Map<String, dynamic>,
+  );
+
+  /// Every encrypted item's wrapped content key, to rotate the account key.
+  Future<List<({String id, String keyId, String wrappedKey})>> e2eeItemKeys() async =>
+      ((await _teamCall('GET', '/api/e2ee/items')) as List<dynamic>)
+          .cast<Map<String, dynamic>>()
+          .map((k) => (id: k['id'] as String, keyId: k['key_id'] as String, wrappedKey: k['wrapped_key'] as String))
+          .toList();
+
+  /// Replaces the account key in one step (docs/E2EE.md §3).
+  Future<E2eeState> rotateE2ee({
+    required int expectedEpoch,
+    required String recoveryWrappedKey,
+    required String rotationProof,
+    required Map<String, String> devices,
+    required Map<String, String> items,
+  }) async => E2eeState.fromJson(
+    await _teamCall('POST', '/api/e2ee/rotate', {
+      'expected_epoch': expectedEpoch,
+      'recovery_wrapped_key': recoveryWrappedKey,
+      'rotation_proof': rotationProof,
+      'devices': devices,
+      'items': items,
     }) as Map<String, dynamic>,
   );
 }

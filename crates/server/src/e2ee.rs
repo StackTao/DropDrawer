@@ -33,6 +33,21 @@ pub fn encrypted_len(plain: u64, chunk: u32) -> Option<u64> {
     HEADER_LEN.checked_add(plain)?.checked_add(TAG_LEN.checked_mul(chunks)?)
 }
 
+/// An encrypted file name: a sealed name of up to 1 KiB.
+const MAX_SEALED_NAME: usize = 2048;
+/// Random salt in front of an encrypted clipboard text (p2p-core `CLIP_SALT_LEN`).
+const CLIP_SALT_LEN: usize = 16;
+
+/// Whether a clipboard text of at most `max_plain` bytes is salt ‖ `DDE1`
+/// in base64, as `seal_clipboard` writes it.
+pub fn is_sealed_clip(value: &str, max_plain: usize) -> bool {
+    let max_len = CLIP_SALT_LEN as u64 + encrypted_len(max_plain as u64, 64 * 1024).unwrap_or(0);
+    value.len() as u64 <= max_len.div_ceil(3) * 4
+        && STANDARD.decode(value).is_ok_and(|b| {
+            b.len() as u64 >= CLIP_SALT_LEN as u64 + HEADER_LEN + TAG_LEN && b[CLIP_SALT_LEN..].starts_with(MAGIC)
+        })
+}
+
 /// Whether an inline value (text or thumbnail) is base64 `DDE1` ciphertext.
 pub fn is_sealed_inline(value: &str) -> bool {
     STANDARD
@@ -68,7 +83,8 @@ pub fn check_item(
         && is_key_id(&enc.key_id)
         && encrypted_len(enc.plain_size, enc.chunk_size) == Some(size)
         && text.is_none_or(is_sealed_inline)
-        && thumbnail.is_none_or(is_sealed_inline);
+        && thumbnail.is_none_or(is_sealed_inline)
+        && enc.sealed_name.as_deref().is_none_or(|n| n.len() <= MAX_SEALED_NAME && is_sealed_inline(n));
     if well_formed { Ok(()) } else { Err(Invalid::Malformed) }
 }
 
@@ -101,6 +117,7 @@ mod tests {
             wrapped_key: STANDARD.encode([7u8; WRAPPED_KEY_LEN]),
             key_id: "4f1c".into(),
             plain_size,
+            sealed_name: None,
         }
     }
 
@@ -121,6 +138,16 @@ mod tests {
         let mut bad_id = keys(&[("a", &wrapped)]);
         bad_id.key_id = "a b".into();
         assert_eq!(check_share_keys(Some(&bad_id), &["a"]), Err(Invalid::Malformed));
+    }
+
+    #[test]
+    fn clipboard_texts_must_be_sealed_and_small() {
+        let clip = |body: usize| STANDARD.encode([[1u8; 16].as_slice(), MAGIC, &vec![0u8; body]].concat());
+        assert!(is_sealed_clip(&clip(29), 64 * 1024));
+        assert!(!is_sealed_clip(&STANDARD.encode(b"hello world, plain text here!!!!!!!!!!!!!!!!!!!"), 64 * 1024));
+        assert!(!is_sealed_clip(&clip(10), 64 * 1024), "too short for a header and a tag");
+        assert!(is_sealed_clip(&clip(13 + 64 * 1024 + 16), 64 * 1024));
+        assert!(!is_sealed_clip(&clip(13 + 64 * 1024 + 16 + 3), 64 * 1024));
     }
 
     #[test]
@@ -148,6 +175,13 @@ mod tests {
         let mut bad_id = record(10);
         bad_id.key_id = "a/b".into();
         assert_eq!(check_item(&bad_id, Some(1), size, None, None), Err(Invalid::Malformed));
+        let mut named = record(10);
+        named.sealed_name = Some(sealed.clone());
+        assert_eq!(check_item(&named, Some(1), size, None, None), Ok(()));
+        named.sealed_name = Some("cmVwb3J0LnBkZg==".into());
+        assert_eq!(check_item(&named, Some(1), size, None, None), Err(Invalid::Malformed));
+        named.sealed_name = Some(STANDARD.encode([MAGIC.as_slice(), &[0u8; 2000]].concat()));
+        assert_eq!(check_item(&named, Some(1), size, None, None), Err(Invalid::Malformed));
         let mut short = record(10);
         short.wrapped_key = STANDARD.encode([1u8; 32]);
         assert_eq!(check_item(&short, Some(1), size, None, None), Err(Invalid::Malformed));

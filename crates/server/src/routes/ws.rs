@@ -176,11 +176,11 @@ pub(super) async fn handle_ws(socket: WebSocket, state: Arc<AppState>, claims: C
                     }
                     state.browser_shares.delivered(&session_id, &key).await;
                 }
-                Ok(WsClientCommand::ClipboardSet { text }) => {
+                Ok(WsClientCommand::ClipboardSet { text, sealed }) => {
                     if !is_current() {
                         break;
                     }
-                    crate::clipboard::relay(&state, &user_id, &device_id, &text);
+                    crate::clipboard::relay(&state, &user_id, &device_id, &text, sealed);
                 }
                 Ok(WsClientCommand::ItemDelivered { item_id, recipient_node_id }) => {
                     if !is_current() {

@@ -11,6 +11,7 @@ struct E2eeView: View {
     @State private var enteringCode = false
     @State private var typedCode = ""
     @State private var approving: E2eeDeviceKey?
+    @State private var rotating = false
     @State private var errorText: String?
 
     static func statusText(_ status: E2eeStatus) -> String {
@@ -35,10 +36,13 @@ struct E2eeView: View {
                 if status == .locked {
                     Button(String(localized: "输入恢复码")) { enteringCode = true }.disabled(busy)
                 }
+                if status == .ready {
+                    Button(String(localized: "更换加密密钥")) { rotating = true }.disabled(busy)
+                }
             } footer: {
                 Text(status == .locked
                     ? String(localized: "在另一台已有密钥的设备上打开「端到端加密」批准这台设备，或输入恢复码。")
-                    : String(localized: "开启后，新放进个人抽屉的文件、文字和缩略图在本机加密后再上传，服务器只存密文。文件名、大小和时间仍是明文。"))
+                    : String(localized: "开启后，新放进个人抽屉的文件、文件名、文字和缩略图在本机加密后再上传，服务器只存密文；剪贴板同步也只传密文。大小和时间仍是明文。"))
             }
             let waiting = status == .ready ? store.e2ee.waitingDevices(except: store.deviceId) : []
             if !waiting.isEmpty {
@@ -58,7 +62,7 @@ struct E2eeView: View {
             if status != .unavailable {
                 Section {
                 } footer: {
-                    Text(String(localized: "分享页暂不能打开加密条目，加密条目不能生成外链。团队抽屉暂不加密。"))
+                    Text(String(localized: "加密条目的外链在浏览器里解密，密钥只在链接里；它们不能用取件码和外部预览服务。团队抽屉暂不加密。"))
                 }
             }
         }
@@ -92,6 +96,12 @@ struct E2eeView: View {
             Text(String(localized: "只批准你自己的设备。确认后这台设备可以解开所有加密内容。")
                 + "\n\n" + (store.fingerprint(of: device) ?? ""))
         }
+        .sheet(isPresented: $rotating) {
+            RotateKeySheet(store: store) { removed in
+                rotating = false
+                run { recoveryCode = try await store.rotateE2ee(removing: removed) }
+            }
+        }
         .sheet(item: Binding(get: { recoveryCode.map(RecoveryCode.init) }, set: { recoveryCode = $0?.code })) { shown in
             RecoveryCodeSheet(code: shown.code) { recoveryCode = nil }
         }
@@ -116,7 +126,47 @@ private struct RecoveryCode: Identifiable {
     var id: String { code }
 }
 
-/// Shown once after turning encryption on.
+/// Picks the devices that keep the key before replacing it.
+private struct RotateKeySheet: View {
+    @ObservedObject var store: DropDrawerStore
+    let confirm: (Set<String>) -> Void
+    @State private var removed: Set<String> = []
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let others = store.e2ee.state.devices.filter { !$0.waiting && $0.deviceId != store.deviceId }
+        NavigationStack {
+            Form {
+                Section {
+                    Text(String(localized: "生成新的账号密钥和恢复码，旧恢复码随即作废。取消勾选的设备会失去密钥，要重新批准才能打开加密内容。已有外链仍能打开，但这台设备不能再复制它们的完整地址。"))
+                        .foregroundStyle(.secondary)
+                }
+                Section(String(localized: "保留这些设备")) {
+                    Toggle(String(localized: "这台设备"), isOn: .constant(true)).disabled(true)
+                    ForEach(others) { device in
+                        Toggle(device.deviceName, isOn: Binding(
+                            get: { !removed.contains(device.deviceId) },
+                            set: { keep in
+                                if keep { removed.remove(device.deviceId) } else { removed.insert(device.deviceId) }
+                            }))
+                    }
+                }
+            }
+            .navigationTitle(String(localized: "更换加密密钥"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(String(localized: "取消")) { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(String(localized: "更换")) { confirm(removed) }
+                }
+            }
+        }
+    }
+}
+
+/// Shown once after turning encryption on or replacing the key.
 private struct RecoveryCodeSheet: View {
     let code: String
     let done: () -> Void

@@ -23,7 +23,7 @@ extension DrawerSocket on DropDrawerController {
 
   void _handleClipboardChanged(Map<String, dynamic> payload) {
     final sync = _clipboardSync;
-    final text = payload['text'] as String?;
+    final text = _receivedClipboard(payload);
     if (sync == null || text == null) return;
     unawaited(sync.receive(text));
     statusBanner = l10n.clipboardFrom(

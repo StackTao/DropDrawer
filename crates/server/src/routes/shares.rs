@@ -115,6 +115,7 @@ pub(super) async fn create_share_for_items(
 
     let primary_item_id = items[0].id.clone();
     let display_name = format_share_display_name(clean_title.as_deref(), &items);
+    let titled = clean_title.is_some();
     let total_size: u64 = items.iter().map(DrawerItemRow::display_size).sum();
     let item_count = items.len() as u64;
     let primary_kind = if items.iter().any(|it| it.kind == DrawerItemKind::File) {
@@ -160,6 +161,8 @@ pub(super) async fn create_share_for_items(
         expires_at,
         created_at: now,
         share_path: format!("/s/{code}"),
+        titled,
+        e2ee_key_epoch: e2ee.as_ref().and_then(|_| state.db.e2ee_account(user_id).ok().flatten()).map(|a| a.key_epoch),
         e2ee_key_id: e2ee.map(|k| k.key_id),
     })
 }
@@ -189,9 +192,10 @@ pub(super) async fn list_share_links(
         } else {
             DrawerItemKind::Text
         };
-        let e2ee_key_id = key_ids.remove(&r.code);
+        let (e2ee_key_id, e2ee_key_epoch) = key_ids.remove(&r.code).unzip();
         out.push(ShareLinkInfo {
             share_path: format!("/s/{}", r.code),
+            titled: r.title.as_deref().is_some_and(|t| !t.trim().is_empty()),
             code: r.code,
             item_id: items[0].id.clone(),
             item_name: display_name,
@@ -204,6 +208,7 @@ pub(super) async fn list_share_links(
             expires_at: r.expires_at,
             created_at: r.created_at,
             e2ee_key_id,
+            e2ee_key_epoch,
         });
     }
     Ok(Json(out))
@@ -367,6 +372,7 @@ pub(super) async fn public_share_meta(
                 "stored_size": it.size,
                 "key_id": share_keys.key_id,
                 "wrapped_key": share_keys.items.get(&it.id),
+                "sealed_name": e.sealed_name,
             }));
             serde_json::json!({
                 "id": it.id,
@@ -417,6 +423,9 @@ pub(super) async fn public_share_meta(
         "max_downloads": share.max_downloads,
         "expires_at": share.expires_at,
         "text_content": single_text,
+        // Without a title the name comes from the items; the page rebuilds it
+        // from their decrypted names.
+        "titled": share.title.is_some(),
     }));
     Ok(([(header::CACHE_CONTROL, "private, no-store")], meta))
 }

@@ -13,7 +13,7 @@ extension DropDrawerStore {
     }
 
     func handleClipboardChanged(_ payload: [String: Any]) {
-        guard clipboardSync, let text = payload["text"] as? String, !text.isEmpty else { return }
+        guard clipboardSync, let text = receivedClipboardText(payload), !text.isEmpty else { return }
         clipboardWriter(text)
         let device = devices.first(where: { $0.id == payload["from_device_id"] as? String })?.displayName
             ?? String(localized: "另一台设备", bundle: Bundle.module)

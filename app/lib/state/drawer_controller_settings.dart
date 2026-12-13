@@ -169,7 +169,7 @@ extension DrawerSettings on DropDrawerController {
     if (!enabled) return;
     final sync = ClipboardSync.system(
       readText: windowService.readClipboardText,
-      send: (text) => _sendWs('clipboard_set', {'text': text}),
+      send: _sendClipboard,
     );
     _clipboardSync = sync;
     if (!windowService.isMobile) sync.start();

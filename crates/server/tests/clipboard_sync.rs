@@ -36,12 +36,13 @@ async fn copied_text_reaches_the_other_devices_of_the_same_account_only() {
     let mut pc = listen(&state, "alice", "pc");
     let mut stranger = listen(&state, "bob", "pc");
 
-    assert!(clipboard::relay(&state, "alice", "mac", "hello"));
+    assert!(clipboard::relay(&state, "alice", "mac", "hello", false));
     let events = drain(&mut pc);
     let [
         WsEvent::ClipboardChanged {
             text,
             from_device_id,
+            sealed: false,
         },
     ] = events.as_slice()
     else {
@@ -56,20 +57,22 @@ async fn copied_text_reaches_the_other_devices_of_the_same_account_only() {
 async fn empty_oversized_and_rapid_clips_are_dropped() {
     let (state, _tmp) = state();
     let mut pc = listen(&state, "alice", "pc");
-    assert!(!clipboard::relay(&state, "alice", "mac", ""));
+    assert!(!clipboard::relay(&state, "alice", "mac", "", false));
     assert!(!clipboard::relay(
         &state,
         "alice",
         "mac",
-        &"x".repeat(clipboard::MAX_BYTES + 1)
+        &"x".repeat(clipboard::MAX_BYTES + 1),
+        false
     ));
-    assert!(clipboard::relay(&state, "alice", "mac", "first"));
-    assert!(!clipboard::relay(&state, "alice", "mac", "too soon"));
+    assert!(clipboard::relay(&state, "alice", "mac", "first", false));
+    assert!(!clipboard::relay(&state, "alice", "mac", "too soon", false));
     assert!(clipboard::relay(
         &state,
         "alice",
         "phone",
-        "another device is separate"
+        "another device is separate",
+        false
     ));
     assert_eq!(drain(&mut pc).len(), 2);
 }

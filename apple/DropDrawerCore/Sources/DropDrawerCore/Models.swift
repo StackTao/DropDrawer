@@ -344,9 +344,14 @@ public struct ShareLinkInfo: Codable, Sendable, Equatable, Identifiable {
     /// Set for links to end-to-end encrypted items: the link's key is derived
     /// from it and travels only in the address's `#k=` fragment.
     public let e2eeKeyId: String?
+    /// The account key epoch the link's key came from: after a rotation no
+    /// device can rebuild an older link's key.
+    public let e2eeKeyEpoch: Int?
+    /// Whether the sharer named it; otherwise ``itemName`` comes from the items.
+    public let titled: Bool
 
     enum CodingKeys: String, CodingKey {
-        case code
+        case code, titled
         case itemId = "item_id"
         case itemName = "item_name"
         case itemKind = "item_kind"
@@ -359,6 +364,7 @@ public struct ShareLinkInfo: Codable, Sendable, Equatable, Identifiable {
         case createdAt = "created_at"
         case sharePath = "share_path"
         case e2eeKeyId = "e2ee_key_id"
+        case e2eeKeyEpoch = "e2ee_key_epoch"
     }
 
     public init(from decoder: Decoder) throws {
@@ -376,6 +382,8 @@ public struct ShareLinkInfo: Codable, Sendable, Equatable, Identifiable {
         createdAt = DateParsing.parse(try c.decodeIfPresent(String.self, forKey: .createdAt)) ?? Date()
         sharePath = try c.decode(String.self, forKey: .sharePath)
         e2eeKeyId = try c.decodeIfPresent(String.self, forKey: .e2eeKeyId)
+        e2eeKeyEpoch = try c.decodeIfPresent(Int.self, forKey: .e2eeKeyEpoch)
+        titled = try c.decodeIfPresent(Bool.self, forKey: .titled) ?? true
     }
 
     public var isExpired: Bool {

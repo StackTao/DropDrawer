@@ -11,6 +11,9 @@ class ItemEncryption {
   final String keyId;
   final int plainSize;
 
+  /// base64 `DDE1` of the file name; the server keeps only a placeholder.
+  final String? sealedName;
+
   const ItemEncryption({
     this.scheme = 'dde1',
     required this.chunkSize,
@@ -18,7 +21,18 @@ class ItemEncryption {
     required this.wrappedKey,
     required this.keyId,
     required this.plainSize,
+    this.sealedName,
   });
+
+  ItemEncryption withSealedName(String? sealed) => ItemEncryption(
+    scheme: scheme,
+    chunkSize: chunkSize,
+    keyEpoch: keyEpoch,
+    wrappedKey: wrappedKey,
+    keyId: keyId,
+    plainSize: plainSize,
+    sealedName: sealed,
+  );
 
   factory ItemEncryption.fromJson(Map<String, dynamic> json) => ItemEncryption(
     scheme: json['scheme'] as String? ?? '',
@@ -27,6 +41,7 @@ class ItemEncryption {
     wrappedKey: json['wrapped_key'] as String? ?? '',
     keyId: json['key_id'] as String? ?? '',
     plainSize: (json['plain_size'] as num?)?.toInt() ?? 0,
+    sealedName: json['sealed_name'] as String?,
   );
 
   Map<String, dynamic> toJson() => {
@@ -36,7 +51,14 @@ class ItemEncryption {
     'wrapped_key': wrappedKey,
     'key_id': keyId,
     'plain_size': plainSize,
+    'sealed_name': ?sealedName,
   };
+}
+
+/// The stored name of a file whose real name is encrypted
+/// (`protocol::SEALED_FILE_NAME`).
+abstract final class SealedFileName {
+  static const value = 'encrypted';
 }
 
 /// One device's record in `GET /api/e2ee/state`.
@@ -47,12 +69,14 @@ class E2eeDeviceKey {
 
   /// The account key sealed to [publicKey]; null while it waits for approval.
   final String? wrappedAccountKey;
+  final int keyEpoch;
 
   const E2eeDeviceKey({
     required this.deviceId,
     required this.deviceName,
     required this.publicKey,
     this.wrappedAccountKey,
+    this.keyEpoch = 0,
   });
 
   bool get waiting => wrappedAccountKey == null;
@@ -62,6 +86,7 @@ class E2eeDeviceKey {
     deviceName: json['device_name'] as String? ?? '',
     publicKey: json['public_key'] as String? ?? '',
     wrappedAccountKey: json['wrapped_account_key'] as String?,
+    keyEpoch: (json['key_epoch'] as num?)?.toInt() ?? 0,
   );
 }
 
@@ -72,17 +97,23 @@ class E2eeState {
   final String? recoveryWrappedKey;
   final List<E2eeDeviceKey> devices;
 
+  /// From the last rotation, made with the previous account key; devices
+  /// holding it check this before taking the new key.
+  final String? rotationProof;
+
   const E2eeState({
     this.enabled = false,
     this.keyEpoch = 0,
     this.recoveryWrappedKey,
     this.devices = const [],
+    this.rotationProof,
   });
 
   factory E2eeState.fromJson(Map<String, dynamic> json) => E2eeState(
     enabled: json['enabled'] == true,
     keyEpoch: (json['key_epoch'] as num?)?.toInt() ?? 0,
     recoveryWrappedKey: json['recovery_wrapped_key'] as String?,
+    rotationProof: json['rotation_proof'] as String?,
     devices: (json['devices'] as List<dynamic>? ?? const [])
         .map((e) => E2eeDeviceKey.fromJson(e as Map<String, dynamic>))
         .toList(),

@@ -129,7 +129,7 @@ struct ShareLinksView: View {
             await store.refreshShareLinks()
         }
         .confirmationDialog(
-            selectedLink?.itemName ?? String(localized: "外链操作"),
+            selectedLink.map(store.shareLinkName) ?? String(localized: "外链操作"),
             isPresented: Binding(
                 get: { selectedLink != nil },
                 set: { if !$0 { selectedLink = nil } }
@@ -299,7 +299,7 @@ struct ShareLinksView: View {
                     } label: {
                         HStack {
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(link.itemName)
+                                Text(store.shareLinkName(link))
                                     .foregroundStyle(inactive ? .secondary : .primary)
                                     .lineLimit(1)
                                 Text(linkSubtitle(link))

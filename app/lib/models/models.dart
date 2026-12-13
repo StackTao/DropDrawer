@@ -376,9 +376,12 @@ class DrawerItem {
   final String? sealedText;
   final String? sealedThumbnail;
 
-  /// Encrypted, and this device hasn't opened the text or thumbnail.
+  /// The encrypted file name; [name] is a placeholder until it's opened.
+  final String? sealedName;
+
+  /// Encrypted, and this device hasn't opened the text, thumbnail or name.
   bool get isLocked =>
-      encryption != null && (sealedText != null || sealedThumbnail != null);
+      encryption != null && (sealedText != null || sealedThumbnail != null || sealedName != null);
 
   DrawerItem({
     required this.id,
@@ -409,10 +412,31 @@ class DrawerItem {
     int? storedSize,
     this.sealedText,
     this.sealedThumbnail,
+    this.sealedName,
   }) : storedSize = storedSize ?? size;
 
-  /// A copy with the decrypted text and thumbnail.
-  DrawerItem opened({String? text, String? thumbnail}) => DrawerItem(
+  /// A copy with the decrypted text, thumbnail and name.
+  DrawerItem opened({String? text, String? thumbnail, String? name}) =>
+      _copy(name: name ?? this.name, text: text, thumbnail: thumbnail);
+
+  /// Still locked, shown under [name] instead of the stored placeholder.
+  DrawerItem lockedAs(String name) => _copy(
+        name: name,
+        text: textContent,
+        thumbnail: thumbnailBase64,
+        sealedText: sealedText,
+        sealedThumbnail: sealedThumbnail,
+        sealedName: sealedName,
+      );
+
+  DrawerItem _copy({
+    required String name,
+    String? text,
+    String? thumbnail,
+    String? sealedText,
+    String? sealedThumbnail,
+    String? sealedName,
+  }) => DrawerItem(
         id: id,
         userId: userId,
         ownerDeviceId: ownerDeviceId,
@@ -439,6 +463,9 @@ class DrawerItem {
         addedBy: addedBy,
         encryption: encryption,
         storedSize: storedSize,
+        sealedText: sealedText,
+        sealedThumbnail: sealedThumbnail,
+        sealedName: sealedName,
       );
 
   factory DrawerItem.fromJson(Map<String, dynamic> json) {
@@ -465,6 +492,7 @@ class DrawerItem {
         encryption: encryption,
         sealedText: sealed ? json['text_content'] as String? : null,
         sealedThumbnail: sealed ? json['thumbnail_base64'] as String? : null,
+        sealedName: encryption?.sealedName,
         mimeType: json['mime_type'] as String?,
         blake3Hash: json['blake3_hash'] as String?,
         textContent: sealed ? null : json['text_content'] as String?,
@@ -611,6 +639,10 @@ class ShareLinkInfo {
   /// Set for links to end-to-end encrypted items: the link's key is derived
   /// from it, and travels only in the address's `#k=` fragment.
   final String? e2eeKeyId;
+  final int? e2eeKeyEpoch;
+
+  /// Whether the sharer named it; otherwise [itemName] comes from the items.
+  final bool titled;
 
   ShareLinkInfo({
     required this.code,
@@ -626,6 +658,8 @@ class ShareLinkInfo {
     required this.createdAt,
     required this.sharePath,
     this.e2eeKeyId,
+    this.e2eeKeyEpoch,
+    this.titled = true,
   });
 
   factory ShareLinkInfo.fromJson(Map<String, dynamic> json) => ShareLinkInfo(
@@ -645,6 +679,8 @@ class ShareLinkInfo {
             DateTime.now(),
         sharePath: json['share_path'] as String,
         e2eeKeyId: json['e2ee_key_id'] as String?,
+        e2eeKeyEpoch: (json['e2ee_key_epoch'] as num?)?.toInt(),
+        titled: json['titled'] as bool? ?? true,
       );
 
   bool get isExpired =>

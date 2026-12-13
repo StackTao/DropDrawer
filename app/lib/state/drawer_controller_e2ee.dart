@@ -23,27 +23,35 @@ extension DrawerE2ee on DropDrawerController {
       var state = await api.e2eeState();
       if (!identical(_api, api)) return;
       var keys = e2ee.keys ?? await e2ee.store.read(serverUrl, userId);
-      // Keys made for a pairing sign-in become this account's keys.
+      // Keys made for a pairing sign-in become this account's keys; the
+      // approving device handed over the current key.
       final paired = e2ee.pairingKeys;
-      if (paired != null && (keys == null || keys.accountKey == null)) keys = paired;
+      if (paired != null && (keys == null || keys.accountKey == null)) {
+        keys = paired.withAccountKey(paired.accountKey, epoch: state.keyEpoch);
+      }
       e2ee.pairingKeys = null;
       keys ??= e2ee.newDeviceKeys();
       if (state.enabled) {
+        keys = _followRotation(state, keys, device);
         final mine = state.devices.where((d) => d.deviceId == device).firstOrNull;
         if (mine == null || mine.publicKey != keys.publicKey) {
           state = await api.putE2eeDeviceKey(
             device,
             publicKey: keys.publicKey,
             wrappedAccountKey: keys.accountKey == null ? null : e2ee.seal(keys.publicKey, keys.accountKey!),
+            keyEpoch: keys.accountEpoch,
           );
         } else if (keys.accountKey == null && mine.wrappedAccountKey != null) {
-          keys = keys.withAccountKey(e2ee.open(keys, mine.wrappedAccountKey!));
+          keys = keys.withAccountKey(e2ee.open(keys, mine.wrappedAccountKey!), epoch: state.keyEpoch);
         }
       }
       if (!identical(_api, api)) return;
+      final rotated = e2ee.state.enabled && e2ee.state.keyEpoch != state.keyEpoch;
       await _saveE2eeKeys(keys);
       e2ee.state = state;
       _openLockedItems();
+      // Rotation re-wrapped every item's content key: fetch the new records.
+      if (rotated) unawaited(_reloadE2eeItems());
     } on HttpException catch (e) {
       // An older server without `/api/e2ee`.
       if (e.message.startsWith('HTTP 404')) e2ee.serverSupports = false;
@@ -52,6 +60,91 @@ extension DrawerE2ee on DropDrawerController {
       AppLog.instance?.warn('e2ee: refresh failed: ${e.runtimeType}');
     }
     _changed();
+  }
+
+  /// After another device rotated the account key, takes the new key only
+  /// when the rotation's proof shows it came from a holder of the key this
+  /// device has, so the server can't slip in a key of its own. A device left
+  /// out of the rotation keeps its key pair and waits for approval. A key it
+  /// can't check (a bad proof, or more than one rotation missed) is never
+  /// used: a fresh key pair makes the server drop that copy, and the device
+  /// waits for approval (with the safety code) or the recovery code.
+  E2eeKeys _followRotation(E2eeState state, E2eeKeys keys, String device) {
+    final old = keys.accountKey;
+    if (old == null || keys.accountEpoch >= state.keyEpoch) return keys;
+    final mine = state.devices.where((d) => d.deviceId == device).firstOrNull;
+    final sealed = mine?.wrappedAccountKey;
+    if (mine == null || sealed == null || mine.publicKey != keys.publicKey) return keys.withAccountKey(null);
+    final proof = state.rotationProof;
+    if (proof != null && state.keyEpoch == keys.accountEpoch + 1) {
+      try {
+        final next = e2ee.open(keys, sealed);
+        if (e2ee.rotationIsGenuine(old, next, state.keyEpoch, proof)) {
+          return keys.withAccountKey(next, epoch: state.keyEpoch);
+        }
+      } catch (_) {}
+    }
+    AppLog.instance?.warn('e2ee: refused a new account key that could not be checked');
+    return e2ee.newDeviceKeys();
+  }
+
+  /// Replaces the account key: [removeDeviceIds] lose it, every other
+  /// device holding it gets the new one, every item's content key is wrapped
+  /// again (contents stay as they are). Returns the new recovery code to show
+  /// once; the old one stops working.
+  Future<String> rotateE2ee(Set<String> removeDeviceIds) async {
+    final api = _api, userId = _e2eeUser, device = deviceId, keys = e2ee.keys;
+    if (api == null || userId == null || device == null || keys?.accountKey == null) {
+      throw StateError(l10n.e2eeNeedsKey);
+    }
+    for (var attempt = 0;; attempt++) {
+      final state = await api.e2eeState();
+      if (state.keyEpoch != keys!.accountEpoch) throw StateError(l10n.e2eeKeyChangedRefresh);
+      final next = e2ee.newAccount(userId);
+      final epoch = state.keyEpoch + 1;
+      final devices = {
+        for (final d in state.devices)
+          if (!d.waiting && !removeDeviceIds.contains(d.deviceId)) d.deviceId: e2ee.seal(d.publicKey, next.accountKey),
+        device: e2ee.seal(keys.publicKey, next.accountKey),
+      };
+      final items = {
+        for (final k in await api.e2eeItemKeys()) k.id: e2ee.rewrap(next.accountKey, k.keyId, k.wrappedKey),
+      };
+      try {
+        final rotated = await api.rotateE2ee(
+          expectedEpoch: state.keyEpoch,
+          recoveryWrappedKey: next.recoveryWrappedKey,
+          rotationProof: e2ee.rotationProof(next.accountKey, epoch),
+          devices: devices,
+          items: items,
+        );
+        // Kept only once the server switched; until then the old key is the
+        // right one (and a crash here is recovered by `_followRotation`).
+        await _saveE2eeKeys(keys.withAccountKey(next.accountKey, epoch: epoch));
+        e2ee.state = rotated;
+        unawaited(_reloadE2eeItems());
+        _changed();
+        return next.recoveryCode;
+      } on HttpException catch (e) {
+        // An item was added or removed meanwhile: start over.
+        if (!e.message.startsWith('HTTP 409') || attempt >= 2) rethrow;
+      }
+    }
+  }
+
+  /// Fetches the current space's items again: after a rotation every
+  /// encrypted item's record holds a new wrapped key.
+  Future<void> _reloadE2eeItems() async {
+    final api = _api, space = teamId;
+    if (api == null) return;
+    try {
+      final fetched = await api.listItems(deviceId: deviceId, teamId: space);
+      if (!identical(_api, api) || space != teamId) return;
+      items = fetched.where((i) => i.isForDevice(deviceId)).map(e2ee.readable).toList();
+      _changed();
+    } catch (e) {
+      AppLog.instance?.warn('e2ee: reloading items failed: ${e.runtimeType}');
+    }
   }
 
   void _openLockedItems() {
@@ -68,7 +161,7 @@ extension DrawerE2ee on DropDrawerController {
     final account = e2ee.newAccount(userId);
     // Keep the key before the server knows encryption is on, so a crash in
     // between can't leave the account with a key no device has.
-    await _saveE2eeKeys(keys.withAccountKey(account.accountKey));
+    await _saveE2eeKeys(keys.withAccountKey(account.accountKey, epoch: 1));
     e2ee.state = await api.enableE2ee(
       deviceId: device,
       publicKey: keys.publicKey,
@@ -91,12 +184,14 @@ extension DrawerE2ee on DropDrawerController {
     } on StateError {
       throw const FormatException('wrong recovery code');
     }
+    final epoch = e2ee.state.keyEpoch;
     e2ee.state = await api.putE2eeDeviceKey(
       device,
       publicKey: keys.publicKey,
       wrappedAccountKey: e2ee.seal(keys.publicKey, accountKey),
+      keyEpoch: epoch,
     );
-    await _saveE2eeKeys(keys.withAccountKey(accountKey));
+    await _saveE2eeKeys(keys.withAccountKey(accountKey, epoch: epoch));
     _openLockedItems();
     _changed();
   }
@@ -109,6 +204,7 @@ extension DrawerE2ee on DropDrawerController {
       device.deviceId,
       publicKey: device.publicKey,
       wrappedAccountKey: e2ee.seal(device.publicKey, accountKey),
+      keyEpoch: e2ee.keys?.accountEpoch,
     );
     _changed();
   }
@@ -127,9 +223,9 @@ extension DrawerE2ee on DropDrawerController {
 
   /// The record and sealed thumbnail for a new file item, or nulls when new
   /// items aren't encrypted.
-  ({ItemEncryption? record, String? thumbnail, int size}) _sealFileItem(int plainSize, String? thumbnail) {
+  ({ItemEncryption? record, String? thumbnail, int size}) _sealFileItem(int plainSize, String? thumbnail, String name) {
     if (!_encryptsNewItems) return (record: null, thumbnail: thumbnail, size: plainSize);
-    final content = e2ee.newContent(plainSize);
+    final content = e2ee.newContent(plainSize, name: name);
     final sealedThumb = thumbnail == null ? null : e2ee.sealBytes(content.contentKey, base64Decode(thumbnail));
     return (record: content.record, thumbnail: sealedThumb, size: e2ee.storedSize(plainSize));
   }
@@ -206,10 +302,55 @@ extension DrawerE2ee on DropDrawerController {
     final base = buildFullShareUrl(link.sharePath);
     final query = passcode == null || passcode.isEmpty ? '' : '?p=${Uri.encodeQueryComponent(passcode)}';
     final keyId = link.e2eeKeyId;
-    final key = keyId == null ? null : e2ee.shareKey(keyId);
+    // After a rotation the old key id leads to a different key: the link
+    // still works for whoever has it, but this device can't rebuild it.
+    final current = (link.e2eeKeyEpoch ?? 1) == e2ee.keys?.accountEpoch;
+    final key = keyId == null || !current ? null : e2ee.shareKey(keyId);
     if (key == null) return '$base$query';
     final fragment = base64Url.encode(base64Decode(key)).replaceAll('=', '');
     return '$base$query#k=$fragment';
+  }
+
+  /// Clipboard text for the account's other devices: encrypted when the
+  /// account uses encryption, and not sent at all from a device without the
+  /// key (the server would refuse plain text).
+  void _sendClipboard(String text) {
+    final payload = _clipboardPayload(text);
+    if (payload != null) _sendWs('clipboard_set', payload);
+  }
+
+  Map<String, dynamic>? _clipboardPayload(String text) {
+    if (!e2ee.state.enabled) return {'text': text};
+    if (e2ee.accountKey == null) return null;
+    return {'text': e2ee.clipboardSeal(text), 'sealed': true};
+  }
+
+  @visibleForTesting
+  Map<String, dynamic>? debugClipboardPayload(String text) => _clipboardPayload(text);
+
+  @visibleForTesting
+  String? debugReceivedClipboard(Map<String, dynamic> payload) => _receivedClipboard(payload);
+
+  /// Text from another device's clipboard, or null when it can't be opened.
+  String? _receivedClipboard(Map<String, dynamic> payload) {
+    final text = payload['text'] as String?;
+    if (text == null || payload['sealed'] != true) return text;
+    return e2ee.clipboardOpen(text);
+  }
+
+  /// The name to show for [link]. A name the server made from an encrypted
+  /// file starts with a placeholder, so the local item's opened name is used.
+  String shareLinkName(ShareLinkInfo link) {
+    if (link.titled || link.e2eeKeyId == null) return link.itemName;
+    final item = items.where((i) => i.id == link.itemId).firstOrNull;
+    final record = item?.encryption;
+    final sealed = record != null
+        ? record.sealedName != null
+        : link.itemName == SealedFileName.value ||
+              (link.itemCount > 1 && link.itemName.startsWith('${SealedFileName.value} '));
+    if (!sealed) return link.itemName;
+    final name = item == null || item.isLocked ? l10n.e2eeLockedFileName : item.name;
+    return link.itemCount > 1 ? l10n.e2eeBundleName(name, link.itemCount) : name;
   }
 
   Future<void> _forgetE2eeKeys() async {

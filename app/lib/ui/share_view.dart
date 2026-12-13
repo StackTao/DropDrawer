@@ -504,12 +504,12 @@ class _ShareViewState extends State<ShareView> {
         size: 22,
         color: inactive ? MacPalette.textTertiary : MacPalette.accent,
       ),
-      title: link.itemName,
+      title: widget.controller.shareLinkName(link),
       subtitleParts: meta,
       dimmed: inactive,
       onTap: () => showPhoneActions(
         context,
-        title: link.itemName,
+        title: widget.controller.shareLinkName(link),
         message: fullUrl,
         entries: [
           PhoneMenuEntry(
@@ -914,7 +914,7 @@ class _ShareViewState extends State<ShareView> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  link.itemName,
+                  widget.controller.shareLinkName(link),
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w500,

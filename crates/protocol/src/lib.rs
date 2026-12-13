@@ -406,7 +406,14 @@ pub struct ItemEncryption {
     pub key_id: String,
     /// The size before encryption, for display.
     pub plain_size: u64,
+    /// base64 `DDE1` of the file name under the content key. With it the
+    /// item's `name` is [`SEALED_FILE_NAME`] and it has no MIME type.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sealed_name: Option<String>,
 }
+
+/// The stored name of a file whose real name is encrypted.
+pub const SEALED_FILE_NAME: &str = "encrypted";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DrawerItem {
@@ -570,10 +577,20 @@ pub struct ShareLinkInfo {
     pub created_at: DateTime<Utc>,
     /// Relative public URL path, e.g. "/s/a8k2m9xq".
     pub share_path: String,
+    /// Whether the sharer chose the name. Otherwise it comes from the items,
+    /// and a client may show encrypted file names in place of the
+    /// placeholder the server has.
+    #[serde(default)]
+    pub titled: bool,
     /// For a link to encrypted items: the id its key is derived from, so a
     /// device with the account key can rebuild the full link (`#k=`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub e2ee_key_id: Option<String>,
+    /// The account key epoch the link's key was derived from. After the
+    /// account key is rotated, the link still works but no device can
+    /// rebuild its `#k=` key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub e2ee_key_epoch: Option<i64>,
 }
 
 /// Content keys of a link's encrypted items, each wrapped by the link's
@@ -649,6 +666,9 @@ pub enum WsEvent {
     ClipboardChanged {
         text: String,
         from_device_id: String,
+        /// `text` is encrypted with the account key (salt ‖ `DDE1`, base64).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        sealed: bool,
     },
     /// Another device of this account finished sending an item over P2P and
     /// the recipient confirmed it was saved.
@@ -686,6 +706,8 @@ pub enum WsClientCommand {
     /// The user copied `text` on this device with clipboard sync on.
     ClipboardSet {
         text: String,
+        #[serde(default)]
+        sealed: bool,
     },
     /// This device finished sending `item_id` and the recipient (by its iroh
     /// node id, when known) confirmed it was saved.

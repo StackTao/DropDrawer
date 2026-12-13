@@ -11,6 +11,8 @@ public struct ItemEncryption: Codable, Sendable, Equatable, Hashable {
     public var wrappedKey: String
     public var keyId: String
     public var plainSize: Int64
+    /// base64 `DDE1` of the file name; the server keeps only a placeholder.
+    public var sealedName: String?
 
     enum CodingKeys: String, CodingKey {
         case scheme
@@ -19,9 +21,14 @@ public struct ItemEncryption: Codable, Sendable, Equatable, Hashable {
         case wrappedKey = "wrapped_key"
         case keyId = "key_id"
         case plainSize = "plain_size"
+        case sealedName = "sealed_name"
     }
 
-    public init(scheme: String = "dde1", chunkSize: Int, keyEpoch: Int, wrappedKey: String, keyId: String, plainSize: Int64) {
+    public init(
+        scheme: String = "dde1", chunkSize: Int, keyEpoch: Int, wrappedKey: String, keyId: String, plainSize: Int64,
+        sealedName: String? = nil
+    ) {
+        self.sealedName = sealedName
         self.scheme = scheme
         self.chunkSize = chunkSize
         self.keyEpoch = keyEpoch
@@ -31,8 +38,10 @@ public struct ItemEncryption: Codable, Sendable, Equatable, Hashable {
     }
 
     var json: [String: Any] {
-        ["scheme": scheme, "chunk_size": chunkSize, "key_epoch": keyEpoch,
-         "wrapped_key": wrappedKey, "key_id": keyId, "plain_size": plainSize]
+        var out: [String: Any] = ["scheme": scheme, "chunk_size": chunkSize, "key_epoch": keyEpoch,
+                                  "wrapped_key": wrappedKey, "key_id": keyId, "plain_size": plainSize]
+        if let sealedName { out["sealed_name"] = sealedName }
+        return out
     }
 }
 
@@ -74,14 +83,22 @@ public struct E2eeState: Decodable, Sendable, Equatable {
     public var keyEpoch = 0
     public var recoveryWrappedKey: String?
     public var devices: [E2eeDeviceKey] = []
+    /// From the last rotation, made with the previous account key; devices
+    /// holding it check this before taking the new key.
+    public var rotationProof: String?
 
     enum CodingKeys: String, CodingKey {
         case enabled, devices
         case keyEpoch = "key_epoch"
         case recoveryWrappedKey = "recovery_wrapped_key"
+        case rotationProof = "rotation_proof"
     }
 
-    public init(enabled: Bool = false, keyEpoch: Int = 0, recoveryWrappedKey: String? = nil, devices: [E2eeDeviceKey] = []) {
+    public init(
+        enabled: Bool = false, keyEpoch: Int = 0, recoveryWrappedKey: String? = nil, devices: [E2eeDeviceKey] = [],
+        rotationProof: String? = nil
+    ) {
+        self.rotationProof = rotationProof
         self.enabled = enabled
         self.keyEpoch = keyEpoch
         self.recoveryWrappedKey = recoveryWrappedKey
@@ -94,6 +111,7 @@ public struct E2eeState: Decodable, Sendable, Equatable {
         keyEpoch = try c.decodeIfPresent(Int.self, forKey: .keyEpoch) ?? 0
         recoveryWrappedKey = try c.decodeIfPresent(String.self, forKey: .recoveryWrappedKey)
         devices = try c.decodeIfPresent([E2eeDeviceKey].self, forKey: .devices) ?? []
+        rotationProof = try c.decodeIfPresent(String.self, forKey: .rotationProof)
     }
 }
 
@@ -102,19 +120,31 @@ public struct E2eeKeys: Codable, Sendable, Equatable {
     public let secretKey: String
     public let publicKey: String
     public var accountKey: String?
+    /// The epoch of ``accountKey``; keys saved before rotation existed are 1.
+    public var accountEpoch: Int
 
     enum CodingKeys: String, CodingKey {
         case secretKey = "secret_key", publicKey = "public_key", accountKey = "account_key"
+        case accountEpoch = "account_epoch"
     }
 
-    public init(secretKey: String, publicKey: String, accountKey: String? = nil) {
+    public init(secretKey: String, publicKey: String, accountKey: String? = nil, accountEpoch: Int = 1) {
         self.secretKey = secretKey
         self.publicKey = publicKey
         self.accountKey = accountKey
+        self.accountEpoch = accountEpoch
     }
 
-    public func with(accountKey: String) -> E2eeKeys {
-        E2eeKeys(secretKey: secretKey, publicKey: publicKey, accountKey: accountKey)
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        secretKey = try c.decode(String.self, forKey: .secretKey)
+        publicKey = try c.decode(String.self, forKey: .publicKey)
+        accountKey = try c.decodeIfPresent(String.self, forKey: .accountKey)
+        accountEpoch = try c.decodeIfPresent(Int.self, forKey: .accountEpoch) ?? 1
+    }
+
+    public func with(accountKey: String?, epoch: Int? = nil) -> E2eeKeys {
+        E2eeKeys(secretKey: secretKey, publicKey: publicKey, accountKey: accountKey, accountEpoch: epoch ?? accountEpoch)
     }
 }
 
@@ -131,12 +161,14 @@ public enum E2eeError: LocalizedError, Sendable, Equatable {
     case native(String)
     case wrongRecoveryCode
     case needsKey
+    case keyChanged
 
     public var errorDescription: String? {
         switch self {
         case .native(let message): message
         case .wrongRecoveryCode: String(localized: "恢复码不正确", bundle: Bundle.module)
         case .needsKey: String(localized: "这台设备还没有端到端加密密钥，请先在「端到端加密」里批准或输入恢复码", bundle: Bundle.module)
+        case .keyChanged: String(localized: "加密密钥刚被另一台设备更换，请稍后再试", bundle: Bundle.module)
         }
     }
 }
@@ -163,6 +195,9 @@ public enum E2eeCrypto {
         var fingerprint: String?
         var share_key_id: String?
         var share_key: String?
+        var proof: String?
+        var valid: Bool?
+        var text: String?
     }
 
     private struct Envelope: Decodable {
@@ -184,7 +219,7 @@ public enum E2eeCrypto {
         return out
     }
 
-    private static func field(_ value: String?) throws -> String {
+    static func field(_ value: String?) throws -> String {
         guard let value else { throw E2eeError.native("missing field") }
         return value
     }
@@ -225,13 +260,18 @@ public enum E2eeCrypto {
         try field(call(["op": "fingerprint", "public_key": publicKey]).fingerprint)
     }
 
-    /// A content key for a new item and its record (needs the account key).
-    public static func newContent(accountKey: String, keyEpoch: Int, plainSize: Int64) throws -> (contentKey: String, record: ItemEncryption) {
+    /// A content key for a new item and its record (needs the account key),
+    /// with a file's `name` sealed under it.
+    public static func newContent(accountKey: String, keyEpoch: Int, plainSize: Int64, name: String? = nil)
+        throws -> (contentKey: String, record: ItemEncryption)
+    {
         let ck = try call(["op": "new_content_key", "account_key": accountKey])
+        let contentKey = try field(ck.content_key)
         let record = ItemEncryption(
             chunkSize: chunkSize, keyEpoch: keyEpoch,
-            wrappedKey: try field(ck.wrapped_key), keyId: try field(ck.key_id), plainSize: plainSize)
-        return (try field(ck.content_key), record)
+            wrappedKey: try field(ck.wrapped_key), keyId: try field(ck.key_id), plainSize: plainSize,
+            sealedName: try name.map { try sealBytes(contentKey: contentKey, Data($0.utf8)) })
+        return (contentKey, record)
     }
 
     public static func storedSize(plainSize: Int64) throws -> Int64 {
@@ -416,7 +456,8 @@ public struct E2eeSession: Sendable, Equatable {
            let encoded = passcode.addingPercentEncoding(withAllowedCharacters: .alphanumerics) {
             url += "?p=\(encoded)"
         }
-        guard let keyId = link.e2eeKeyId, let accountKey,
+        // After a rotation the old key id leads to a different key.
+        guard let keyId = link.e2eeKeyId, (link.e2eeKeyEpoch ?? 1) == keys?.accountEpoch, let accountKey,
               let key = try? E2eeCrypto.shareKey(accountKey: accountKey, keyId: keyId),
               let raw = Data(base64Encoded: key) else { return url }
         let fragment = raw.base64EncodedString()
@@ -426,17 +467,23 @@ public struct E2eeSession: Sendable, Equatable {
         return url + "#k=" + fragment
     }
 
-    /// `item` with its text and thumbnail decrypted when this device can;
-    /// unchanged (still locked) otherwise.
+    /// `item` with its text, thumbnail and name decrypted when this device
+    /// can. Otherwise still locked, an encrypted name shown as "encrypted
+    /// file" rather than the server's placeholder.
     public func readable(_ item: DrawerItem) -> DrawerItem {
-        guard let record = item.encryption, item.isLocked, let accountKey else { return item }
+        guard let record = item.encryption, item.isLocked else { return item }
+        let locked = item.sealedName == nil ? item : item.lockedAs(name: E2eeSession.lockedFileName)
+        guard let accountKey else { return locked }
         do {
             let ck = try E2eeCrypto.contentKey(accountKey: accountKey, record: record)
             let text = try item.sealedText.map { String(decoding: try E2eeCrypto.openBytes(contentKey: ck, $0), as: UTF8.self) }
             let thumb = try item.sealedThumbnail.map { try E2eeCrypto.openBytes(contentKey: ck, $0).base64EncodedString() }
-            return item.opened(text: text, thumbnail: thumb)
+            let name = try item.sealedName.map { String(decoding: try E2eeCrypto.openBytes(contentKey: ck, $0), as: UTF8.self) }
+            return item.opened(text: text, thumbnail: thumb, name: name)
         } catch {
-            return item
+            return locked
         }
     }
+
+    public static var lockedFileName: String { String(localized: "加密文件", bundle: Bundle.module) }
 }

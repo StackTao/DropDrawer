@@ -46,7 +46,12 @@ impl Database {
             )?;
         }
         if let Some(keys) = keys {
-            tx.execute("UPDATE share_links SET e2ee_key_id = ?1 WHERE code = ?2", params![keys.key_id, row.code])?;
+            tx.execute(
+                "UPDATE share_links SET e2ee_key_id = ?1,
+                     e2ee_key_epoch = (SELECT key_epoch FROM e2ee_accounts WHERE user_id = ?2)
+                 WHERE code = ?3",
+                params![keys.key_id, row.user_id, row.code],
+            )?;
         }
         tx.commit()?;
         Ok(())

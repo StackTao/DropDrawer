@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../l10n/l10n.dart';
 import '../models/models.dart';
 import '../services/e2ee_key_store.dart';
 import '../services/p2p_ffi.dart';
@@ -86,14 +87,17 @@ class E2eeSession {
   String fingerprint(String publicKey) =>
       _call({'op': 'fingerprint', 'public_key': publicKey})['fingerprint'] as String;
 
-  /// A content key for a new item of [plainSize] bytes. Needs the account key.
-  SealedContent newContent(int plainSize) {
+  /// A content key for a new item of [plainSize] bytes, with a file's [name]
+  /// sealed under it. Needs the account key.
+  SealedContent newContent(int plainSize, {String? name}) {
     final ck = _call({'op': 'new_content_key', 'account_key': accountKey!});
+    final contentKey = ck['content_key'] as String;
     return (
-      contentKey: ck['content_key'] as String,
+      contentKey: contentKey,
       record: ItemEncryption(
+        sealedName: name == null ? null : sealBytes(contentKey, utf8.encode(name)),
         chunkSize: e2eeChunkSize,
-        keyEpoch: state.keyEpoch,
+        keyEpoch: keys?.accountEpoch ?? state.keyEpoch,
         wrappedKey: ck['wrapped_key'] as String,
         keyId: ck['key_id'] as String,
         plainSize: plainSize,
@@ -155,18 +159,70 @@ class E2eeSession {
   Future<void> openFile(String contentKey, String input, String output) =>
       _bridge.e2eeInWorker({'op': 'decrypt_file', 'content_key': contentKey, 'input': input, 'output': output});
 
-  /// [item] with its text and thumbnail decrypted, when this device can.
-  /// Unchanged otherwise (it stays [DrawerItem.isLocked]).
+  /// [item] with its text, thumbnail and name decrypted, when this device
+  /// can. Otherwise it stays [DrawerItem.isLocked], an encrypted name shown
+  /// as "encrypted file" rather than the server's placeholder.
   DrawerItem readable(DrawerItem item) {
     final record = item.encryption;
-    if (record == null || !item.isLocked || accountKey == null) return item;
+    if (record == null || !item.isLocked) return item;
+    final locked = item.sealedName == null ? item : item.lockedAs(l10n.e2eeLockedFileName);
+    if (accountKey == null) return locked;
     try {
       final ck = contentKeyFor(record);
       final text = item.sealedText == null ? null : utf8.decode(openBytes(ck, item.sealedText!));
       final thumb = item.sealedThumbnail == null ? null : base64Encode(openBytes(ck, item.sealedThumbnail!));
-      return item.opened(text: text, thumbnail: thumb);
+      final name = item.sealedName == null ? null : utf8.decode(openBytes(ck, item.sealedName!));
+      return item.opened(text: text, thumbnail: thumb, name: name);
     } catch (_) {
-      return item;
+      return locked;
+    }
+  }
+
+  /// Clipboard text for the account's other devices (salt ‖ `DDE1`, base64).
+  String clipboardSeal(String text) =>
+      _call({'op': 'clipboard_seal', 'account_key': accountKey!, 'text': text})['data'] as String;
+
+  /// Clipboard text from another device, or null when this device can't open it.
+  String? clipboardOpen(String data) {
+    if (accountKey == null) return null;
+    try {
+      return _call({'op': 'clipboard_open', 'account_key': accountKey!, 'data': data})['text'] as String;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// [record]'s content key wrapped by [newAccountKey] instead.
+  String rewrap(String newAccountKey, String keyId, String wrappedKey) => _call({
+    'op': 'rewrap_content_key',
+    'account_key': accountKey!,
+    'new_account_key': newAccountKey,
+    'key_id': keyId,
+    'wrapped_key': wrappedKey,
+  })['wrapped_key'] as String;
+
+  /// Proof, made with the current account key, that this device rotated to
+  /// [newAccountKey] at [epoch].
+  String rotationProof(String newAccountKey, int epoch) => _call({
+    'op': 'rotation_proof',
+    'account_key': accountKey!,
+    'new_account_key': newAccountKey,
+    'key_epoch': epoch,
+  })['proof'] as String;
+
+  /// Whether [proof] shows [newAccountKey] came from a device holding
+  /// [oldAccountKey].
+  bool rotationIsGenuine(String oldAccountKey, String newAccountKey, int epoch, String proof) {
+    try {
+      return _call({
+        'op': 'verify_rotation',
+        'account_key': oldAccountKey,
+        'new_account_key': newAccountKey,
+        'key_epoch': epoch,
+        'proof': proof,
+      })['valid'] == true;
+    } catch (_) {
+      return false;
     }
   }
 }

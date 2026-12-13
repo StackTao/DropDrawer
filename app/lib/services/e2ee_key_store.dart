@@ -12,22 +12,31 @@ class E2eeKeys {
   final String publicKey;
   final String? accountKey;
 
-  const E2eeKeys({required this.secretKey, required this.publicKey, this.accountKey});
+  /// The epoch of [accountKey]; keys saved before rotation existed are 1.
+  final int accountEpoch;
 
-  E2eeKeys withAccountKey(String? key) =>
-      E2eeKeys(secretKey: secretKey, publicKey: publicKey, accountKey: key);
+  const E2eeKeys({required this.secretKey, required this.publicKey, this.accountKey, this.accountEpoch = 1});
+
+  E2eeKeys withAccountKey(String? key, {int? epoch}) =>
+      E2eeKeys(secretKey: secretKey, publicKey: publicKey, accountKey: key, accountEpoch: epoch ?? accountEpoch);
 
   Map<String, dynamic> toJson() => {
     'secret_key': secretKey,
     'public_key': publicKey,
     'account_key': ?accountKey,
+    'account_epoch': accountEpoch,
   };
 
   static E2eeKeys? fromJson(Object? json) {
     if (json is! Map<String, dynamic>) return null;
     final secret = json['secret_key'], public = json['public_key'];
     if (secret is! String || public is! String) return null;
-    return E2eeKeys(secretKey: secret, publicKey: public, accountKey: json['account_key'] as String?);
+    return E2eeKeys(
+      secretKey: secret,
+      publicKey: public,
+      accountKey: json['account_key'] as String?,
+      accountEpoch: (json['account_epoch'] as num?)?.toInt() ?? 1,
+    );
   }
 }
 

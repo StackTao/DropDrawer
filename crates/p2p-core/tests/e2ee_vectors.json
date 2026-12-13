@@ -45,5 +45,26 @@
       "nonce": "c8cfd6dde4ebf2f900070e15",
       "wrapped_key": "c8cfd6dde4ebf2f900070e15bf093784e33128012eedf1aefa8d67211f5b7ac3c9235349f4486ebc9f7431760682ea32afdffcfe543fff499f180ae6"
     }
+  ],
+  "clipboard": [
+    {
+      "name": "clipboard text",
+      "account_key": "030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dc",
+      "salt": "3c434a51585f666d747b828990979ea5",
+      "clipboard_key": "f3547ee41520fb246c51e3434a70e80eca9463de545dc1dd13f872732ec1e0fb",
+      "chunk_size": 65536,
+      "nonce_prefix": "969da4abb2b9c0",
+      "text": "e589aae8b4b4e69dbf20636c6970626f61726420e29c93",
+      "data": "3c434a51585f666d747b828990979ea544444531010000010000969da4abb2b9c00b15fb7d56235100a194d9045dda691fe3c50499bdf78c9cf4528dcd9564c7ee5873652001cb3a"
+    }
+  ],
+  "rotation": [
+    {
+      "name": "rotation proof",
+      "account_key": "030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dc",
+      "new_account_key": "4d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f26",
+      "key_epoch": 2,
+      "proof": "0de0feddd309179d04aef9f5628f04eeee5393233a206f7c3ea3f4d35f0a1f2d"
+    }
   ]
 }

@@ -144,7 +144,8 @@ export async function openItems(items, linkKey) {
     try {
       const key = await contentKey(linkKey, item.id, item.encryption);
       const text = item.text_content ? await openText(key, item.text_content) : item.text_content;
-      return { ...item, contentKey: key, text_content: text };
+      const name = item.encryption.sealed_name ? await openText(key, item.encryption.sealed_name) : item.name;
+      return { ...item, contentKey: key, text_content: text, name };
     } catch (error) {
       if (!(error instanceof SealedError)) throw error;
       return { ...item, text_content: null, sealed: "damaged" };

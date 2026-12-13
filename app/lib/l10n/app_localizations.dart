@@ -5191,7 +5191,7 @@ abstract class AppLocalizations {
   /// No description provided for @e2eeIntro.
   ///
   /// In zh, this message translates to:
-  /// **'开启后，新放进个人抽屉的文件、文字和缩略图在本机加密后再上传，服务器只存密文。文件名、大小和时间仍是明文。'**
+  /// **'开启后，新放进个人抽屉的文件、文件名、文字和缩略图在本机加密后再上传，服务器只存密文；剪贴板同步也只传密文。大小和时间仍是明文。'**
   String get e2eeIntro;
 
   /// No description provided for @e2eeUnavailable.
@@ -5311,7 +5311,7 @@ abstract class AppLocalizations {
   /// No description provided for @e2eeTrustNote.
   ///
   /// In zh, this message translates to:
-  /// **'分享页暂不能打开加密条目，加密条目不能生成外链。团队抽屉暂不加密。'**
+  /// **'加密条目的外链在浏览器里解密，密钥只在链接里；它们不能用取件码和外部预览服务。团队抽屉暂不加密。'**
   String get e2eeTrustNote;
 
   /// No description provided for @e2eePairFingerprint.
@@ -5343,6 +5343,54 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'这台设备还没有加密密钥，不能为加密条目生成外链。请先在「端到端加密」里恢复或批准这台设备。'**
   String get e2eeShareNeedsKey;
+
+  /// No description provided for @e2eeLockedFileName.
+  ///
+  /// In zh, this message translates to:
+  /// **'加密文件'**
+  String get e2eeLockedFileName;
+
+  /// No description provided for @e2eeBundleName.
+  ///
+  /// In zh, this message translates to:
+  /// **'{name} 等 {count} 项'**
+  String e2eeBundleName(String name, int count);
+
+  /// No description provided for @e2eeKeyChangedRefresh.
+  ///
+  /// In zh, this message translates to:
+  /// **'加密密钥刚被另一台设备更换，请稍后再试'**
+  String get e2eeKeyChangedRefresh;
+
+  /// No description provided for @e2eeRotate.
+  ///
+  /// In zh, this message translates to:
+  /// **'更换加密密钥'**
+  String get e2eeRotate;
+
+  /// No description provided for @e2eeRotateBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'生成新的账号密钥和恢复码，旧恢复码随即作废。取消勾选的设备会失去密钥，要重新批准才能打开加密内容。已有外链仍能打开，但这台设备不能再复制它们的完整地址。'**
+  String get e2eeRotateBody;
+
+  /// No description provided for @e2eeRotateKeep.
+  ///
+  /// In zh, this message translates to:
+  /// **'保留这些设备：'**
+  String get e2eeRotateKeep;
+
+  /// No description provided for @e2eeRotateDone.
+  ///
+  /// In zh, this message translates to:
+  /// **'加密密钥已更换'**
+  String get e2eeRotateDone;
+
+  /// No description provided for @e2eeThisDevice.
+  ///
+  /// In zh, this message translates to:
+  /// **'{name}（这台设备）'**
+  String e2eeThisDevice(String name);
 }
 
 class _AppLocalizationsDelegate

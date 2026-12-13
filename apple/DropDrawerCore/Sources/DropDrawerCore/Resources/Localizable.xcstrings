@@ -880,7 +880,11 @@
           }
         }
       }
-    }
+    },
+    "加密文件" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Encrypted file" } } } },
+    "%@ 等 %lld 项" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "%@ and others (%lld items)" } } } },
+    "拒绝了一个无法验证的新加密密钥" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Refused a new encryption key that couldn't be verified" } } } },
+    "加密密钥刚被另一台设备更换，请稍后再试" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Another device just replaced the encryption key. Try again in a moment." } } } }
   },
   "version": "1.0"
 }

@@ -46,6 +46,15 @@ enum Request {
     ShareKey { account_key: String, share_key_id: String },
     /// A content key wrapped by a share key for one item of that share.
     WrapForShare { share_key: String, share_key_id: String, item_id: String, content_key: String },
+    /// A content key wrapped by a new account key, when rotating keys.
+    RewrapContentKey { account_key: String, new_account_key: String, key_id: String, wrapped_key: String },
+    /// Proof, made with the old account key, that a rotation is genuine.
+    RotationProof { account_key: String, new_account_key: String, key_epoch: i64 },
+    /// Whether a rotation's proof matches the old key this device holds.
+    VerifyRotation { account_key: String, new_account_key: String, key_epoch: i64, proof: String },
+    /// UTF-8 clipboard text encrypted for the account's other devices.
+    ClipboardSeal { account_key: String, text: String },
+    ClipboardOpen { account_key: String, data: String },
 }
 
 fn b64(bytes: &[u8]) -> String {
@@ -166,6 +175,25 @@ fn handle(req: Request) -> Result<Value, String> {
             let share_key = e2ee::share_key(&*key(&account_key)?, &share_key_id);
             json!({ "share_key": b64(share_key.as_ref()) })
         }
+        Request::RewrapContentKey { account_key, new_account_key, key_id, wrapped_key } => {
+            let aad = e2ee::content_key_aad(&key_id);
+            let content_key = e2ee::unwrap_key(&*key(&account_key)?, &data(&wrapped_key)?, &aad).map_err(err)?;
+            json!({ "wrapped_key": b64(&e2ee::wrap_key(&*key(&new_account_key)?, &content_key, &aad)) })
+        }
+        Request::RotationProof { account_key, new_account_key, key_epoch } => {
+            json!({ "proof": b64(&e2ee::rotation_proof(&*key(&account_key)?, &*key(&new_account_key)?, key_epoch)) })
+        }
+        Request::VerifyRotation { account_key, new_account_key, key_epoch, proof } => {
+            let valid = e2ee::rotation_proof_matches(&*key(&account_key)?, &*key(&new_account_key)?, key_epoch, &data(&proof)?);
+            json!({ "valid": valid })
+        }
+        Request::ClipboardSeal { account_key, text } => {
+            json!({ "data": b64(&e2ee::seal_clipboard(&*key(&account_key)?, text.as_bytes()).map_err(err)?) })
+        }
+        Request::ClipboardOpen { account_key, data: sealed } => {
+            let plain = e2ee::open_clipboard(&*key(&account_key)?, &data(&sealed)?).map_err(err)?;
+            json!({ "text": String::from_utf8(plain.to_vec()).map_err(|_| "not UTF-8 text".to_string())? })
+        }
         Request::WrapForShare { share_key, share_key_id, item_id, content_key } => {
             let aad = e2ee::share_key_aad(&share_key_id, &item_id);
             let wrapped = e2ee::wrap_key(&*key(&share_key)?, &*key(&content_key)?, &aad);
@@ -222,6 +250,36 @@ mod tests {
 
         let fp = ok(json!({"op": "fingerprint", "public_key": s(&device, "public_key")}));
         assert_eq!(s(&fp, "fingerprint").len(), 9);
+    }
+
+    #[test]
+    fn rotation_rewraps_content_keys_and_clipboard_texts_open_on_other_devices() {
+        let ak = s(&ok(json!({"op": "new_account", "user_id": "u1"})), "account_key");
+        let next = s(&ok(json!({"op": "new_account", "user_id": "u1"})), "account_key");
+        let ck = ok(json!({"op": "new_content_key", "account_key": ak}));
+        let rewrapped = ok(json!({"op": "rewrap_content_key", "account_key": ak, "new_account_key": next,
+            "key_id": s(&ck, "key_id"), "wrapped_key": s(&ck, "wrapped_key")}));
+        let opened = ok(json!({"op": "unwrap_content_key", "account_key": next, "key_id": s(&ck, "key_id"),
+            "wrapped_key": s(&rewrapped, "wrapped_key")}));
+        assert_eq!(s(&opened, "content_key"), s(&ck, "content_key"));
+        // The old account key no longer opens the new copy.
+        let stale = json!({"op": "unwrap_content_key", "account_key": ak, "key_id": s(&ck, "key_id"),
+            "wrapped_key": s(&rewrapped, "wrapped_key")});
+        assert!(call(&stale.to_string()).is_err());
+
+        let proof = ok(json!({"op": "rotation_proof", "account_key": ak, "new_account_key": next, "key_epoch": 2}));
+        let verify = |key: &str, epoch: i64| {
+            ok(json!({"op": "verify_rotation", "account_key": ak, "new_account_key": key, "key_epoch": epoch,
+                "proof": s(&proof, "proof")}))["valid"].as_bool().unwrap()
+        };
+        assert!(verify(&next, 2));
+        assert!(!verify(&next, 3));
+        assert!(!verify(&ak, 2));
+
+        let sealed = ok(json!({"op": "clipboard_seal", "account_key": ak, "text": "剪贴板"}));
+        let text = ok(json!({"op": "clipboard_open", "account_key": ak, "data": s(&sealed, "data")}));
+        assert_eq!(s(&text, "text"), "剪贴板");
+        assert!(call(&json!({"op": "clipboard_open", "account_key": next, "data": s(&sealed, "data")}).to_string()).is_err());
     }
 
     #[test]

@@ -10,7 +10,8 @@ public struct DrawerItem: Codable, Sendable, Equatable, Identifiable, Hashable {
     public var ownerIrohRelayUrl: String?
     public var ownerDirectAddrs: [String]
     public let kind: String // "file" | "text"
-    public let name: String
+    /// For an encrypted name, a placeholder until it's opened (``sealedName``).
+    public private(set) var name: String
     /// Plaintext size: an encrypted item's ciphertext size is ``storedSize``.
     public let size: Int64
     /// Bytes stored on the server.
@@ -36,6 +37,8 @@ public struct DrawerItem: Codable, Sendable, Equatable, Identifiable, Hashable {
     /// An encrypted item's text and thumbnail as stored: `DDE1` base64.
     public private(set) var sealedText: String?
     public private(set) var sealedThumbnail: String?
+    /// An encrypted file name as stored: `DDE1` base64.
+    public private(set) var sealedName: String?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -148,6 +151,7 @@ public struct DrawerItem: Codable, Sendable, Equatable, Identifiable, Hashable {
         thumbnailBase64 = encryption == nil ? thumb : nil
         sealedText = encryption == nil ? nil : text
         sealedThumbnail = encryption == nil ? nil : thumb
+        sealedName = encryption?.sealedName
         transferMode = try c.decodeIfPresent(String.self, forKey: .transferMode) ?? "p2p_only"
         storageBackendId = try c.decodeIfPresent(String.self, forKey: .storageBackendId)
         storageBackendName = try c.decodeIfPresent(String.self, forKey: .storageBackendName)
@@ -168,18 +172,31 @@ public struct DrawerItem: Codable, Sendable, Equatable, Identifiable, Hashable {
 
     public var isText: Bool { kind == "text" }
 
-    /// Encrypted and not opened on this device: no text or thumbnail to show.
+    /// The stored name of a file whose real name is encrypted
+    /// (`protocol::SEALED_FILE_NAME`).
+    public static let sealedFileName = "encrypted"
+
+    /// Encrypted and not opened on this device: no text, thumbnail or name to show.
     public var isLocked: Bool {
-        encryption != nil && (sealedText != nil || sealedThumbnail != nil)
+        encryption != nil && (sealedText != nil || sealedThumbnail != nil || sealedName != nil)
     }
 
-    /// A copy with the decrypted text and thumbnail.
-    public func opened(text: String?, thumbnail: String?) -> DrawerItem {
+    /// A copy with the decrypted text, thumbnail and name.
+    public func opened(text: String?, thumbnail: String?, name: String? = nil) -> DrawerItem {
         var copy = self
         copy.textContent = text
         copy.thumbnailBase64 = thumbnail
+        if let name { copy.name = name }
         copy.sealedText = nil
         copy.sealedThumbnail = nil
+        copy.sealedName = nil
+        return copy
+    }
+
+    /// Still locked, shown under `name` instead of the stored placeholder.
+    public func lockedAs(name: String) -> DrawerItem {
+        var copy = self
+        copy.name = name
         return copy
     }
 

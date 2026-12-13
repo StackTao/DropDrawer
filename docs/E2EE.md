@@ -11,8 +11,9 @@ P2P 直连本来就是 iroh QUIC 端到端加密，服务端看不到内容。�
 | 云端文件（`storage_path` 指向的对象） | 明文存在用户自己的网盘或服务端本地目录 | 分块密文 |
 | 文字条目 `drawer_items.text_content` | 明文存在 SQLite | 密文（base64） |
 | 缩略图 `drawer_items.thumbnail_base64` | 明文 JPEG | 密文（base64） |
-| 剪贴板同步 `clipboard_set` | 明文经服务端转发（不落盘） | 第三阶段加密 |
-| 文件名、大小、类型、时间 | 明文 | 第一、二阶段仍明文，第三阶段加密文件名 |
+| 剪贴板同步 `clipboard_set` | 明文经服务端转发（不落盘） | 密文经服务端转发（4.5） |
+| 文件名 | 明文 | 密文（`encryption.sealed_name`），服务端只存占位名 `encrypted` |
+| 大小、类型、时间 | 明文 | 大小、时间仍明文；加密文件名的条目不再上报 MIME 类型 |
 
 **不保护**：
 - 已被攻破的客户端设备（它本来就持有密钥）。
@@ -61,7 +62,9 @@ offset  size  内容
 - **开启**：账号第一台开启加密的设备生成 AK 和恢复码，上传「设备公钥封装的 AK」和「恢复码封装的 AK」。界面要求用户确认已保存恢复码。
 - **新设备**：扫码登录（4j）批准时，批准方用新设备在 `pair/start` 里附带的 X25519 公钥封装 AK，随 `approve` 上传；新设备 `poll` 取会话时一并取走。配对记录只在内存里，和现在一致。换不了码的设备用恢复码。
 - **不用登录密码派生密钥**：服务端在登录时能看到密码，用它派生等于服务端也能派生。
-- **移除设备**：删除它那份封装的 AK。被移除的设备可能已缓存 AK，所以「移除并轮换」会生成新 AK′，用 AK′ 重新封装所有 CK（只重写封装，不重加密内容），并给剩下的设备各发一份。旧设备仍能解开它已经缓存了 CK 的条目，这一点要在界面上说清。
+- **移除设备并轮换**：被移除的设备可能已缓存 AK，所以轮换生成新 AK′，用 AK′ 重新封装所有 CK（FFI `rewrap_content_key`，只重写封装，不重加密内容），给留下的设备各发一份，并生成新恢复码（旧恢复码作废）。旧设备仍能解开它已经缓存了 CK 的条目，界面上要说清。
+- **轮换证明**：发起轮换的设备附上 `rotation_proof` = HKDF-SHA256(ikm = 旧 AK, salt = `"dd-rotate-v1"`, info = 新 epoch（8 字节大端）‖ 新 AK)（测试向量见 `e2ee_vectors.json` 的 `rotation`）。其他持有旧 AK 的设备在 `state` 里看到 epoch 加一时，先解开自己那份新 AK，用旧 AK 校验证明，通过才换上；不通过（服务端塞进自己的 AK）、或一次跳过多个 epoch 时，扔掉这份密钥、换一对新的设备密钥（服务端随之清掉那份封装），回到等待批准（核对安全码）或输入恢复码。被移除的设备在服务端已没有记录，用原密钥对登记为等待批准。证明不泄露新 AK，被移除的设备拿到它也算不出新 AK。
+- **epoch**：本地保存的 AK 带 `account_epoch`（旧数据视为 1）。新条目、批准别的设备（`PUT …/devices/{id}` 的 `key_epoch`）都用它；与服务端当前 epoch 不一致时服务端返回 409。外链记录创建时的 epoch（`share_links.e2ee_key_epoch`），只有 epoch 等于当前值时客户端才能重算 `#k=`；旧链接仍能被持有完整地址的人打开。
 - **服务端从不校验解密**：服务端只存取不透明的字节，不知道密钥对不对。
 
 ## 4. 协议与服务端改动
@@ -105,7 +108,8 @@ ALTER TABLE share_links ADD COLUMN encrypted INTEGER NOT NULL DEFAULT 0;
 - `POST /api/e2ee/enable`：首次开启，提交 `device_id`、本设备公钥、封装给本设备的 AK（`wrapped_account_key`，80 字节）、恢复码封装的 AK（`recovery_wrapped_key`，60 字节）。已开启时返回 409，设备不是本账号的返回 404。
 - `PUT /api/e2ee/devices/{id}`：`{public_key, wrapped_account_key?}`。只带公钥是这台设备登记自己、等待批准（换了公钥会清掉旧的那份 AK）；带 `wrapped_account_key` 是另一台设备批准它，或它自己用恢复码解开后写回。批准时公钥必须和登记的一致，否则 409（设备期间换了密钥）。账号未开启时带 AK 返回 409。
 - 每次变化给本账号所有设备发 `e2ee_changed`，客户端重新取 `state`。
-- `POST /api/e2ee/rotate`（第四阶段）：提交新的 `key_epoch`、每台留下设备的新封装 AK、所有条目重新封装的 CK（分批，带 `expected_epoch` 防并发）。
+- `GET /api/e2ee/items`：本账号个人抽屉里每个加密条目的 `{id, key_id, wrapped_key}`，供轮换。
+- `POST /api/e2ee/rotate`：`{expected_epoch, recovery_wrapped_key, rotation_proof, devices: {device_id: 封装给它的新 AK}, items: {item_id: 新封装的 CK}}`，一个事务（请求体上限 32 MiB、最多 10 万个条目）。`expected_epoch` 不是当前值、`items` 与当前加密条目集合不完全一致时 409（客户端重取后重试）；`devices` 里有未登记的设备 404、为空 400。不在 `devices` 里的已有密钥设备记录被删除，等待批准的保留。成功后 epoch 加一，替换恢复码封装和轮换证明，广播 `e2ee_changed`。`state` 返回最近一次的 `rotation_proof`。
 - 配对：`pair/start` 加可选 `e2ee_public_key`，`inspect` 原样返回给批准方；`approve` 加可选 `e2ee_sealed_key`（只在请求带了公钥时保存）；`poll` 的会话里带回 `e2ee_sealed_key`。字段都可选，旧客户端不受影响。批准方应在界面上显示公钥的短指纹，让用户和新设备上显示的核对，防止服务端换掉公钥。
 
 ### 4.3 条目与上传
@@ -115,7 +119,9 @@ ALTER TABLE share_links ADD COLUMN encrypted INTEGER NOT NULL DEFAULT 0;
 - `blake3_hash`（P2P 副本匹配用）对加密条目改成「用 AK 派生的键做 keyed BLAKE3」，同账号设备仍能匹配副本，服务端看不出两个条目内容相同。P2P 本身传明文（链路已加密），接收方按明文 BLAKE3 校验，这个值由发送方在令牌里给。
 - `text_content`、`thumbnail_base64` 对加密条目存 `DDE1` 密文的 base64。服务端的文字长度限额按密文算。
 - 加密条目的上传大小必须等于条目的 `size`（`routes/items.rs::encrypted_size_matches`，流式上传、直传计划和直传确认都查）：客户端出错把明文传上来时被拒绝，不会存进别的设备要解密的条目。
-- 推送（4b）对加密条目不变：只含设备名和文件名；第三阶段加密文件名后，推送改成「一个文件」。
+- 文件名：客户端用条目自己的 CK 加密文件名（`encrypt_bytes`），放在 `encryption.sealed_name`（≤ 2048 字符，`DDE1` base64），条目的 `name` 填占位名 `encrypted`（`protocol::SEALED_FILE_NAME`），不带 `mime_type`；服务端收到 `sealed_name` 时也强制改成占位名、去掉类型。客户端解开后显示真名，没有 AK 时显示「加密文件」。
+- 推送（4b）和下载提醒：加密文件名的条目只说「一个文件」；外链下载提醒在第一个文件名加密时不带名称。
+- 外链：分享页从 `encryption.sealed_name` 解开文件名；分享主人没起标题时（`meta.titled` / 列表的 `titled` 为假），服务端给的名称以占位名开头，分享页和客户端外链列表用解开的名字重新拼。
 
 ### 4.4 外链分享
 
@@ -128,9 +134,15 @@ ALTER TABLE share_links ADD COLUMN encrypted INTEGER NOT NULL DEFAULT 0;
 - **禁用**：设备直传给浏览器（`browser_share.rs`：中转时服务端会看到明文）、外部预览服务和 WOPI（`preview_external.rs`）、取件码（4l：`/p` 跳转会丢掉 `#k=`，6 位码熵太低，不能当密钥），服务端缩略图。交互 HTML 仍按管理端设置在独立预览源里运行：内容在浏览器里解密后才交给外壳，不经过服务端。
 - 举报（`share_reports`）照常可以停用链接；按内容哈希屏蔽（`blocked_content`）对加密条目无效，管理端要标明。
 
+### 4.5 剪贴板
+
+- 账号开启加密后，剪贴板文字以 `ClipboardSet { text, sealed: true }` 发送：`text` = base64(salt(16) ‖ `DDE1`)，密钥 = HKDF-SHA256(ikm = AK, salt = `"dd-clip-v1"`, info = salt)，块大小 64 KiB（FFI `clipboard_seal` / `clipboard_open`，测试向量见 `clipboard`）。
+- 服务端（`crate::clipboard::relay`）只检查格式和长度：开启加密的账号只转发 `sealed` 的文字，未开启的只转发明文，不符合的丢弃。转发事件带同样的 `sealed`。
+- 没有 AK 的设备不发送；收到解不开的文字直接丢弃。
+
 ## 5. 客户端
 
-- **Rust 内核**：`e2ee.rs` 提供分块加解密、CK/AK 封装、X25519 封装、恢复码编解码，经一个 FFI 入口 `dropdrawer_p2p_e2ee(req_json)` 导出（`ffi/e2ee.rs`，按 `op` 分派：`new_account`、`device_keypair`、`seal`、`open`、`recover`、`new_content_key`、`unwrap_content_key`、`encrypt_file`、`decrypt_file`、`encrypt_bytes`、`decrypt_bytes`、`encrypted_len`、`fingerprint`、`new_share_key`、`share_key`、`wrap_for_share`；密钥和小段数据用 base64）。新增操作不用新增符号。Flutter 和 iOS 都调它，不各写一份。
+- **Rust 内核**：`e2ee.rs` 提供分块加解密、CK/AK 封装、X25519 封装、恢复码编解码，经一个 FFI 入口 `dropdrawer_p2p_e2ee(req_json)` 导出（`ffi/e2ee.rs`，按 `op` 分派：`new_account`、`device_keypair`、`seal`、`open`、`recover`、`new_content_key`、`unwrap_content_key`、`encrypt_file`、`decrypt_file`、`encrypt_bytes`、`decrypt_bytes`、`encrypted_len`、`fingerprint`、`new_share_key`、`share_key`、`wrap_for_share`、`rewrap_content_key`、`rotation_proof`、`verify_rotation`、`clipboard_seal`、`clipboard_open`；密钥和小段数据用 base64）。新增操作不用新增符号。Flutter 和 iOS 都调它，不各写一份。
 - **大文件**：FFI 按文件路径加密到临时文件（同卷），不经 Dart/Swift 内存；上传完删临时文件。解密也是写同卷临时文件再原子改名（沿用第 7 条）。
 - **Flutter**（已完成）：
   - `state/e2ee_session.dart` 持有本设备的密钥和账号状态，所有密码学操作都经 `P2pFfiBridge.e2ee`（大文件在后台 isolate 里跑）；`drawer_controller_e2ee.dart` 负责和服务端交互：`refreshE2ee`（登录后和收到 `e2ee_changed` 时运行，登记本设备公钥、取回别的设备交来的 AK）、`enableE2ee`（先存 AK 再通知服务端，返回只显示一次的恢复码）、`recoverE2ee`、`approveE2eeDevice`。
@@ -143,14 +155,15 @@ ALTER TABLE share_links ADD COLUMN encrypted INTEGER NOT NULL DEFAULT 0;
   - `E2ee.swift`：模型、`E2eeCrypto`（直接调 `dropdrawer_p2p_e2ee`，无状态，大文件在后台任务里跑）、`E2eeSession`、`KeychainE2eeKeyStore`；`APIClient+E2ee.swift`；`DropDrawerStore+E2ee.swift`；设置页 `E2eeView.swift`。
   - 密钥存本机 Keychain（`AfterFirstUnlockThisDeviceOnly`，写入后读回核对），不放进 App Group，也不像登录令牌那样在模拟器上退回 UserDefaults。分享扩展只把内容排进 App Group 队列，由主应用加密后上传，所以它不需要密钥。
   - `DrawerItem` 拆到 `DrawerItem.swift`，`size` 是明文大小，`storedSize` 是服务端大小。
-- **设置**：「端到端加密」开关、显示 / 重新生成恢复码、「移除设备并轮换密钥」。开启后新条目默认加密；已有条目不自动重加密，提供手动「加密已有云端文件」。
+- **轮换**（Flutter `rotateE2ee` / iOS `DropDrawerStore+E2eeRotation.swift`）：设置页「更换加密密钥」勾选保留的设备 → 取状态和条目密钥 → 生成新 AK 和恢复码 → 封装给保留的设备、重新封装所有 CK、算证明 → `POST /rotate`（409 时最多重试两次）→ 服务端接受后才保存新 AK → 显示新恢复码、重新取条目。其他设备在 `refreshE2ee` 里按 3 节校验证明后跟上，epoch 变化时重新取条目。
+- **设置**：「端到端加密」开关、恢复码、批准设备、更换加密密钥。开启后新条目默认加密；已有条目不自动重加密。
 
 ## 6. 分阶段
 
 1. **内核**（已完成）：`e2ee.rs` + 单元测试 + 固定测试向量（`crates/p2p-core/tests/e2ee_vectors.json`，用 `node:crypto` 独立生成；`e2ee_vectors.test.mjs` 用 WebCrypto 解密同一组向量）。FFI 导出留到第二阶段和客户端一起做。
 2. **账号与条目**：数据表、接口、配对带密钥（服务端已完成）；Flutter 和 iOS 上传下载加密、文字和缩略图加密（已完成）。
 3. **分享页**（已完成）：`e2ee.mjs`、分享密钥、下载与内置预览；测试在 `crates/server/tests/e2ee_shares.rs`、`share_e2ee.test.mjs`（对照测试向量）和 `public_share_preview.test.mjs`（页面行为）。
-4. **元数据与剪贴板**：文件名加密、剪贴板同步加密、轮换密钥。
+4. **元数据与剪贴板**（已完成）：文件名加密、剪贴板同步加密、轮换密钥（带轮换证明）；测试在 `crates/server/tests/e2ee_rotation.rs`、Flutter `test/e2ee_rotation_test.dart`、iOS `E2eeRotationTests.swift`。
 
 每个阶段都要能单独发布：旧客户端看到带 `encryption` 的条目时显示「需要新版本才能打开」，不能当明文下载。
 

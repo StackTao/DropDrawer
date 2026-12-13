@@ -16,8 +16,19 @@ const MIN_INTERVAL: Duration = Duration::from_millis(300);
 
 /// Relays `text` from `device` to the account's other devices. Returns false
 /// when it was dropped (empty, too large or too soon after the last one).
-pub fn relay(state: &AppState, user_id: &str, device: &str, text: &str) -> bool {
-    if text.is_empty() || text.len() > MAX_BYTES {
+/// With end-to-end encryption on, only `sealed` texts are relayed
+/// (docs/E2EE.md §4.5): a device without the key can't sync the clipboard.
+pub fn relay(state: &AppState, user_id: &str, device: &str, text: &str, sealed: bool) -> bool {
+    let well_formed = if sealed {
+        crate::e2ee::is_sealed_clip(text, MAX_BYTES)
+    } else {
+        !text.is_empty() && text.len() <= MAX_BYTES
+    };
+    if !well_formed {
+        return false;
+    }
+    let encrypted_account = state.db.e2ee_account(user_id).ok().flatten().is_some();
+    if encrypted_account != sealed {
         return false;
     }
     let now = Instant::now();
@@ -39,6 +50,7 @@ pub fn relay(state: &AppState, user_id: &str, device: &str, text: &str) -> bool 
         WsEvent::ClipboardChanged {
             text: text.to_string(),
             from_device_id: device.to_string(),
+            sealed,
         },
     );
     true

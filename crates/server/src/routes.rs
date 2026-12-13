@@ -225,6 +225,11 @@ pub fn build_router_with_cors(state: Arc<AppState>, allowed_origins: Option<&[St
         .route("/api/e2ee/state", get(e2ee::get_state))
         .route("/api/e2ee/enable", post(e2ee::enable))
         .route("/api/e2ee/devices/{id}", put(e2ee::put_device_key))
+        .route("/api/e2ee/items", get(e2ee::item_keys))
+        .route(
+            "/api/e2ee/rotate",
+            post(e2ee::rotate).layer(axum::extract::DefaultBodyLimit::max(e2ee::ROTATE_BODY_LIMIT)),
+        )
         // Real-time WebSocket
         .route("/ws", get(ws_upgrade))
         .layer(cors)

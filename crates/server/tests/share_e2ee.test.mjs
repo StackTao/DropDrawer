@@ -108,8 +108,11 @@ test("items open with the link key; without it they stay sealed", async () => {
     { id: v.item_id, kind: "text", text_content: Buffer.from(seal(ck, Buffer.from("秘密"))).toString("base64"), encryption },
     { id: "plain", kind: "text", text_content: "hi" },
     { id: "moved", kind: "file", encryption },
+    { id: v.item_id, kind: "file", name: "encrypted",
+      encryption: { ...encryption, sealed_name: Buffer.from(seal(ck, Buffer.from("报告.pdf"))).toString("base64") } },
   ];
-  const [text, open, moved] = await openItems(items, fromHex(v.share_key));
+  const [text, open, moved, named] = await openItems(items, fromHex(v.share_key));
+  assert.equal(named.name, "报告.pdf");
   assert.equal(text.text_content, "秘密");
   assert.equal(open, items[1]);
   assert.equal(moved.sealed, "damaged", "a key bound to another item doesn't open");

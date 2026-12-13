@@ -359,7 +359,9 @@ const T = EN ? {
   reportSubmit: "Send report", reportCancel: "Cancel", reportClose: "Close",
   riskyFile: "This share contains a program or installer. Only run it if you trust the sender; programs can take over your device.",
   reportSent: "Thanks. The administrator will review this share.",
+  bundleName: (first, n) => `${first} and ${n - 1} more ${n === 2 ? "item" : "items"}`,
   sealed: {
+    fileName: "Encrypted file",
     note: "End-to-end encrypted. Files are decrypted in this browser; the server can't read them.",
     nokey: "This link is missing its key. Open the complete link from the sender. Reloading the page also drops the key.",
     damaged: "Can't decrypt this item. The link may be incomplete, or the file is damaged.",
@@ -452,7 +454,9 @@ const T = EN ? {
   reportSubmit: "提交举报", reportCancel: "取消", reportClose: "关闭",
   riskyFile: "此分享包含程序或安装包。只在信任发送方时运行，程序可以控制你的设备。",
   reportSent: "已收到举报，管理员会尽快处理。",
+  bundleName: (first, n) => `${first} 等 ${n} 项`,
   sealed: {
+    fileName: "加密文件",
     note: "端到端加密：文件在此浏览器中解密，服务器无法读取。",
     nokey: "链接缺少密钥。请打开发送方给你的完整链接；刷新页面也会丢失密钥。",
     damaged: "无法解密此条目，链接可能不完整或文件已损坏。",
@@ -484,6 +488,14 @@ async function openSealed(items) {
   } catch {
     return items.map(item => item.encryption ? { ...item, text_content: null, sealed: "unavailable" } : item);
   }
+}
+// Encrypted names that couldn't be opened show as such; an untitled share is
+// named after its items, as the server would have named it (format_share_display_name).
+function sealedNames(d, items) {
+  const shown = items.map(item => item.encryption?.sealed_name && item.sealed ? { ...item, name: T.sealed.fileName } : item);
+  const named = d.titled === false && shown.some(item => item.encryption?.sealed_name);
+  const name = !named || !shown.length ? d.name : shown.length === 1 ? shown[0].name : T.bundleName(shown[0].name, shown.length);
+  return { name, items: shown };
 }
 function sealedNotice(items) {
   if (!items.some(item => item.encryption)) return "";
@@ -643,7 +655,7 @@ async function load(errMsg, preloaded) {
   }
   visitsEnabled = !!d.visit_supported;
   if (d.visit) rememberVisit(d, Date.now());
-  const items = await openSealed(Array.isArray(d.items) ? d.items : []);
+  const { name: shareName, items } = sealedNames(d, await openSealed(Array.isArray(d.items) ? d.items : []));
   const sealedNote = sealedNotice(items);
   const countInfo = d.item_count > 1 ? T.count(d.item_count) : "";
   const limitInfo = `<span id="usage">${T.downloads(d.download_count, d.max_downloads)}</span>`;
@@ -698,7 +710,7 @@ async function load(errMsg, preloaded) {
     }).join("");
 
     el.innerHTML = `
-      <p class="name">${esc(d.name)}</p>
+      <p class="name">${esc(shareName)}</p>
       <p class="meta">${countInfo}${fmtBytes(d.size)}${limitInfo}${expInfo}</p>
       ${notice}
       <div class="bundle-list">${rowsHtml}</div>
@@ -710,7 +722,7 @@ async function load(errMsg, preloaded) {
   if (d.kind === "text") {
     const text = items[0] && items[0].encryption ? items[0].text_content : d.text_content;
     el.innerHTML = `
-      <p class="name">${esc(d.name)}</p>
+      <p class="name">${esc(shareName)}</p>
       <p class="meta">${T.textSnippet} · ${fmtBytes(d.size)}${expInfo}</p>
       ${sealedNote}
       <pre class="text-box" id="txt">${esc(text || "")}</pre>
@@ -721,7 +733,7 @@ async function load(errMsg, preloaded) {
   }
 
   el.innerHTML = `
-    <p class="name">${esc(d.name)}</p>
+    <p class="name">${esc(shareName)}</p>
     <p class="meta">${fmtBytes(d.size)}${limitInfo}${expInfo}</p>
     ${notice}
     ${viewerAvailable ? previewButton(items[0], 0, "preview-single") : ""}

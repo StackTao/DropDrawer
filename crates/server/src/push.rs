@@ -404,6 +404,9 @@ fn item_notification(item: &DrawerItem) -> (String, String) {
     let body = match item.kind {
         // Never send the text itself through Apple or Google.
         DrawerItemKind::Text => t!("一段文字", "A text snippet").to_string(),
+        DrawerItemKind::File if item.encryption.as_ref().is_some_and(|e| e.sealed_name.is_some()) => {
+            t!("一个文件", "A file").to_string()
+        }
         DrawerItemKind::File => item.name.clone(),
     };
     (title, body)

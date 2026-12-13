@@ -9,10 +9,10 @@
     "开启端到端加密" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Turn on end-to-end encryption" } } } },
     "输入恢复码" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Enter recovery code" } } } },
     "在另一台已有密钥的设备上打开「端到端加密」批准这台设备，或输入恢复码。" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Approve this device from End-to-end encryption on a device that has the key, or enter the recovery code." } } } },
-    "开启后，新放进个人抽屉的文件、文字和缩略图在本机加密后再上传，服务器只存密文。文件名、大小和时间仍是明文。" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "When on, new files, text and thumbnails in your own drawer are encrypted on this device before upload; the server stores only ciphertext. Names, sizes and times stay readable." } } } },
+    "开启后，新放进个人抽屉的文件、文件名、文字和缩略图在本机加密后再上传，服务器只存密文；剪贴板同步也只传密文。大小和时间仍是明文。" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "When on, new files, file names, text and thumbnails in your own drawer are encrypted on this device before upload, and clipboard sync sends only ciphertext; the server stores only ciphertext. Sizes and times stay readable." } } } },
     "等待批准的设备" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Devices waiting for the key" } } } },
     "批准" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Approve" } } } },
-    "分享页暂不能打开加密条目，加密条目不能生成外链。团队抽屉暂不加密。" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Share pages can't open encrypted items yet, so they can't be shared by link. Team drawers aren't encrypted yet." } } } },
+    "加密条目的外链在浏览器里解密，密钥只在链接里；它们不能用取件码和外部预览服务。团队抽屉暂不加密。" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Links to encrypted items are decrypted in the browser, with the key only in the link; they can't use pickup codes or external preview services. Team drawers aren't encrypted yet." } } } },
     "开启" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Turn On" } } } },
     "开启后会生成一个恢复码。丢失所有设备又没有恢复码时，加密内容将无法找回，服务器也帮不了你。" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Turning it on creates a recovery code. If you lose every device and the code, encrypted content can't be recovered, not even by the server." } } } },
     "56 位字母和数字，可以带空格或连字符" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "56 letters and digits; spaces and hyphens are fine" } } } },
@@ -3426,7 +3426,12 @@
           }
         }
       }
-    }
+    },
+    "更换加密密钥" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Replace encryption key" } } } },
+    "生成新的账号密钥和恢复码，旧恢复码随即作废。取消勾选的设备会失去密钥，要重新批准才能打开加密内容。已有外链仍能打开，但这台设备不能再复制它们的完整地址。" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Makes a new account key and recovery code; the old recovery code stops working. Devices you turn off lose the key and need approval again to open encrypted items. Existing links still open, but this device can no longer copy their full address." } } } },
+    "保留这些设备" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Keep these devices" } } } },
+    "这台设备" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "This device" } } } },
+    "更换" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Replace" } } } }
   },
   "version": "1.0"
 }
