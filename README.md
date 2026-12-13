@@ -240,6 +240,8 @@ cargo test --workspace
 (cd apple/DropDrawerCore && swift test)
 ```
 
+For Flutter line coverage, run `cargo build --locked -p p2p-core` and then `(cd app && python3 tool/test_coverage.py)` after fetching Flutter dependencies. This also checks the compiled Chinese and English messages against both ARB files. The report is written to `app/coverage/lcov.info`.
+
 To test P2P independently, run `cargo run --bin dropdrawer-p2p-cli -- seed ./sample.zip` to generate a transfer ticket and a one-run token. On the receiving device, run `cargo run --bin dropdrawer-p2p-cli -- pull '<TICKET_JSON>' <TOKEN> ./received.zip`.
 
 Join the discussion on [LINUX DO](https://linux.do/).

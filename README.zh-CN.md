@@ -238,6 +238,8 @@ cargo test --workspace
 (cd apple/DropDrawerCore && swift test)
 ```
 
+验证 Flutter 行覆盖率时，先准备好 Flutter 依赖，运行 `cargo build --locked -p p2p-core`，再运行 `(cd app && python3 tool/test_coverage.py)`。该命令还会将编译后的中英文文案与两份 ARB 文件逐条核对，报告写入 `app/coverage/lcov.info`。
+
 如需独立验证 P2P，可用 `cargo run --bin dropdrawer-p2p-cli -- seed ./sample.zip` 生成传输票据和本次运行的令牌，再在另一端运行 `cargo run --bin dropdrawer-p2p-cli -- pull '<TICKET_JSON>' <TOKEN> ./received.zip`。
 
 欢迎到 [LINUX DO 社区](https://linux.do/) 交流。
