@@ -44,15 +44,15 @@ class DesktopDelivery {
 
   // Stage on the destination volume. On Unix createTemp creates a private
   // directory, and the discovery file must stay private after the rename.
-  Future<void> _write(File dest, List<int> data, {bool private = false}) async {
+  Future<void> _write(File dest, List<int> data, {int? mode}) async {
     await dest.parent.create(recursive: true);
     final staging = await dest.parent.createTemp('.dropdrawer-');
     try {
       final file = File(p.join(staging.path, 'new'));
       await file.writeAsBytes(data, flush: true);
-      if (private && !Platform.isWindows) {
-        final mode = await Process.run('/bin/chmod', ['600', file.path]);
-        if (mode.exitCode != 0) throw const FileSystemException('chmod');
+      if (mode != null && !Platform.isWindows) {
+        final result = await Process.run('/bin/chmod', [mode.toRadixString(8), file.path]);
+        if (result.exitCode != 0) throw const FileSystemException('chmod');
       }
       await file.rename(dest.path);
     } finally {
@@ -117,18 +117,18 @@ class DesktopDelivery {
 
   /// Writes every change, or none: a failure puts back what was written.
   Future<void> _applyAll(
-    List<({File file, List<int> data, List<int>? old, bool private})> writes,
+    List<({File file, List<int> data, List<int>? old, int? mode})> writes,
   ) async {
     var applied = 0;
     try {
       for (final change in writes) {
-        await _write(change.file, change.data, private: change.private);
+        await _write(change.file, change.data, mode: change.mode);
         applied++;
       }
     } catch (_) {
       for (final change in writes.take(applied).toList().reversed) {
         if (change.old case final data?) {
-          await _write(change.file, data, private: change.private);
+          await _write(change.file, data, mode: change.mode);
         } else {
           await change.file.delete();
         }
@@ -148,7 +148,7 @@ class DesktopDelivery {
     );
     final folders = await _skillFolders();
     final writes =
-        <({File file, List<int> data, List<int>? old, bool private})>[];
+        <({File file, List<int> data, List<int>? old, int? mode})>[];
     for (final folder in folders) {
       final file = File(p.join(folder, 'SKILL.md'));
       if (await Link(file.path).exists()) {
@@ -170,7 +170,7 @@ class DesktopDelivery {
         }
       }
       writes.add(
-        (file: file, data: utf8.encode(markdown), old: old, private: false),
+        (file: file, data: utf8.encode(markdown), old: old, mode: null),
       );
     }
     await _applyAll(writes);
@@ -210,12 +210,6 @@ class DesktopDelivery {
     };
   }
 
-  static bool _isHelperEntry(Object? entry) {
-    final command = entry is Map ? entry['command'] : null;
-    return command is String &&
-        p.basenameWithoutExtension(command) == 'dropdrawer-push';
-  }
-
   /// Adds the helper's MCP server to installed AI tools (their folder
   /// exists) and returns their names. Leaves alone a file that isn't JSON,
   /// a link, and a `dropdrawer` server the user set up themselves (such as
@@ -225,19 +219,19 @@ class DesktopDelivery {
     final entry = mcpEntry(await _existingHelper(helper));
     final names = <String>[];
     final writes =
-        <({File file, List<int> data, List<int>? old, bool private})>[];
+        <({File file, List<int> data, List<int>? old, int? mode})>[];
     for (final MapEntry(key: name, value: file) in _mcpConfigs().entries) {
       if (!await file.parent.exists() || await Link(file.path).exists()) {
         continue;
       }
       var config = <String, dynamic>{};
       List<int>? old;
-      var private = false;
+      int? mode;
       if (await file.exists()) {
         old = await file.readAsBytes();
-        private = !Platform.isWindows && (await file.stat()).mode & 0x3f == 0;
+        if (!Platform.isWindows) mode = (await file.stat()).mode & 0x1ff;
         try {
-          final parsed = old.isEmpty ? <String, dynamic>{} : jsonDecode(utf8.decode(old));
+          final parsed = jsonDecode(utf8.decode(old));
           if (parsed is! Map<String, dynamic>) continue;
           config = parsed;
         } on FormatException {
@@ -248,7 +242,7 @@ class DesktopDelivery {
       if (servers is! Map<String, dynamic>) continue;
       final current = servers[mcpName];
       final same = jsonEncode(current) == jsonEncode(entry);
-      if (current != null && !same && !_isHelperEntry(current)) continue;
+      if (servers.containsKey(mcpName) && !same) continue;
       names.add(name);
       if (same) continue;
       final updated = {
@@ -261,7 +255,7 @@ class DesktopDelivery {
           '${const JsonEncoder.withIndent('  ').convert(updated)}\n',
         ),
         old: old,
-        private: private,
+        mode: mode,
       ));
     }
     await _applyAll(writes);
@@ -278,7 +272,7 @@ class DesktopDelivery {
         utf8.encode(
           jsonEncode({'port': server.port, 'key': key, 'proof': proof}),
         ),
-        private: true,
+        mode: 0x180,
       );
       _server = server;
       server.listen((request) => _handle(request, key, proof));

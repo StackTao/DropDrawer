@@ -91,7 +91,7 @@ void main() {
       },
     };
     await cursor.writeAsString(jsonEncode(others));
-    if (!Platform.isWindows) await Process.run('/bin/chmod', ['600', cursor.path]);
+    if (!Platform.isWindows) await Process.run('/bin/chmod', ['640', cursor.path]);
     expect(await bridge.installMcp(helper: helper), ['Claude Desktop', 'Cursor']);
     final merged = jsonDecode(await cursor.readAsString());
     expect(merged['theme'], 'dark');
@@ -99,7 +99,7 @@ void main() {
     expect(merged['mcpServers']['dropdrawer'], entry);
     expect(jsonDecode(await claude.readAsString())['mcpServers']['dropdrawer'], entry);
     if (!Platform.isWindows) {
-      expect((await cursor.stat()).mode & 0x3f, 0, reason: 'a private file stays private');
+      expect((await cursor.stat()).mode & 0x1ff, 0x1a0, reason: 'preserve 0640');
     }
 
     // Again: nothing changes. A dropdrawer server the user set up stays theirs,
@@ -109,7 +109,7 @@ void main() {
     expect(await claude.lastModified(), before);
     final own = {
       'mcpServers': {
-        'dropdrawer': {'command': '/usr/local/bin/dropdrawer', 'args': ['mcp']},
+        'dropdrawer': {'command': '/usr/local/bin/dropdrawer-push', 'args': ['mcp'], 'env': {'CUSTOM': '1'}},
       },
     };
     await claude.writeAsString(jsonEncode(own));

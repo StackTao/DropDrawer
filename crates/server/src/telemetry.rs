@@ -25,9 +25,11 @@ pub enum InvalidReport {
     Platform,
 }
 
-fn short_code(value: &str) -> bool {
-    (1..=48).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-}
+const ERRORS: &[&str] = &[
+    "network", "timeout", "file_system", "relay", "integrity", "disk_full",
+    "unauthorized", "other", "relay_timeout", "user_cancel",
+];
+const PLATFORMS: &[&str] = &["macos", "windows", "linux", "android", "ios"];
 
 /// Checks that every field is one of the known values, so labels stay
 /// bounded and no file name or message can reach the metrics.
@@ -41,10 +43,10 @@ pub fn validate(report: &TransferReport) -> Result<(), InvalidReport> {
     if !OUTCOMES.contains(&report.outcome.as_str()) {
         return Err(InvalidReport::Outcome);
     }
-    if report.error.as_deref().is_some_and(|e| !short_code(e)) {
+    if report.error.as_deref().is_some_and(|e| !ERRORS.contains(&e)) {
         return Err(InvalidReport::Error);
     }
-    if report.platform.as_deref().is_some_and(|p| !short_code(p)) {
+    if report.platform.as_deref().is_some_and(|p| !PLATFORMS.contains(&p)) {
         return Err(InvalidReport::Platform);
     }
     Ok(())
@@ -119,7 +121,11 @@ mod tests {
     }
 
     #[test]
-    fn error_codes_are_short_snake_case() {
+    fn report_fields_use_known_codes() {
+        assert_eq!(validate(&report(Some("custom_label"))), Err(InvalidReport::Error));
+        let mut unknown = report(None);
+        unknown.platform = Some("custom_label".into());
+        assert_eq!(validate(&unknown), Err(InvalidReport::Platform));
         assert!(validate(&report(Some("relay_timeout"))).is_ok());
         assert_eq!(validate(&report(Some("Timeout"))), Err(InvalidReport::Error));
         assert_eq!(validate(&report(Some("/home/a"))), Err(InvalidReport::Error));
