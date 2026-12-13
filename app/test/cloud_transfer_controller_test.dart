@@ -317,7 +317,7 @@ void main() {
     await preparing;
     expect(api.downloads, isEmpty);
     await c.downloadItem(remote);
-    expect(c.activeTransfers[remote.id]!.savedPath, '${dir.path}/remote.txt');
+    expect(c.activeTransfers[remote.id]!.savedPath, dir.uri.resolve('remote.txt').toFilePath());
   });
 
   test('batch download excludes failed and unavailable sources from success count', () async {
