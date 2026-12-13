@@ -1,6 +1,10 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "恢复码不正确" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "That recovery code isn't right" } } } },
+    "这台设备还没有端到端加密密钥，请先在「端到端加密」里批准或输入恢复码" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "This device doesn't have the encryption key yet. Approve it or enter the recovery code in End-to-end encryption." } } } },
+    "端到端加密状态刷新失败" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Couldn't refresh end-to-end encryption" } } } },
+    "文字" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Text" } } } },
     "请先登录，再打开团队邀请" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Sign in first, then open the team invite" } } } },
     "邀请链接无效，或不属于当前服务器" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "This invite link is invalid or belongs to a different server" } } } },
     "操作失败，请稍后再试" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "That didn't work. Please try again later" } } } },

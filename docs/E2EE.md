@@ -1,6 +1,6 @@
 # 云端端到端加密设计（路线图 #22）
 
-状态：第一阶段（加密内核 `crates/p2p-core/src/e2ee.rs`）已实现。第二阶段的服务端已实现：`crate::e2ee`（格式校验）、`db/e2ee.rs`、`routes/e2ee.rs`、配对带密钥、条目的 `encryption` 字段（测试在 `crates/server/tests/e2ee.rs`）。Flutter 客户端已接入（见第 5 节）。
+状态：第一阶段（加密内核 `crates/p2p-core/src/e2ee.rs`）已实现。第二阶段的服务端已实现：`crate::e2ee`（格式校验）、`db/e2ee.rs`、`routes/e2ee.rs`、配对带密钥、条目的 `encryption` 字段（测试在 `crates/server/tests/e2ee.rs`）。Flutter 和 iOS 客户端已接入（见第 5 节）。
 
 ## 1. 目标与范围
 
@@ -137,13 +137,16 @@ ALTER TABLE share_links ADD COLUMN encrypted INTEGER NOT NULL DEFAULT 0;
   - 条目到达时（列表、WebSocket、新建）用 AK 解开文字和缩略图；没有 AK 时显示「已加密，这台设备还没有密钥」，大小显示 `plain_size`。
   - 扫码配对时新设备在 `start` 里带公钥，等待页显示它的安全码；批准的设备显示同一个安全码，确认后把 AK 封装给它。
   - 设置页「端到端加密」（`ui/e2ee_view.dart`）：开启、输入恢复码、批准等待中的设备（显示安全码）。
-- **iOS**：`APIClient.swift`；AK 存 Keychain，访问组用 App Group 让分享扩展也能加密上传。
+- **iOS**（已完成，与 Flutter 行为一致）：
+  - `E2ee.swift`：模型、`E2eeCrypto`（直接调 `dropdrawer_p2p_e2ee`，无状态，大文件在后台任务里跑）、`E2eeSession`、`KeychainE2eeKeyStore`；`APIClient+E2ee.swift`；`DropDrawerStore+E2ee.swift`；设置页 `E2eeView.swift`。
+  - 密钥存本机 Keychain（`AfterFirstUnlockThisDeviceOnly`，写入后读回核对），不放进 App Group，也不像登录令牌那样在模拟器上退回 UserDefaults。分享扩展只把内容排进 App Group 队列，由主应用加密后上传，所以它不需要密钥。
+  - `DrawerItem` 拆到 `DrawerItem.swift`，`size` 是明文大小，`storedSize` 是服务端大小。
 - **设置**：「端到端加密」开关、显示 / 重新生成恢复码、「移除设备并轮换密钥」。开启后新条目默认加密；已有条目不自动重加密，提供手动「加密已有云端文件」。
 
 ## 6. 分阶段
 
 1. **内核**（已完成）：`e2ee.rs` + 单元测试 + 固定测试向量（`crates/p2p-core/tests/e2ee_vectors.json`，用 `node:crypto` 独立生成；`e2ee_vectors.test.mjs` 用 WebCrypto 解密同一组向量）。FFI 导出留到第二阶段和客户端一起做。
-2. **账号与条目**：数据表、接口、配对带密钥（服务端已完成）；Flutter 上传下载加密、文字和缩略图加密（已完成）；iOS。
+2. **账号与条目**：数据表、接口、配对带密钥（服务端已完成）；Flutter 和 iOS 上传下载加密、文字和缩略图加密（已完成）。
 3. **分享页**：`e2ee.mjs`、分享密钥、下载与内置预览；`public_share_preview.test.mjs` 加加密分享用例。
 4. **元数据与剪贴板**：文件名加密、剪贴板同步加密、轮换密钥。
 

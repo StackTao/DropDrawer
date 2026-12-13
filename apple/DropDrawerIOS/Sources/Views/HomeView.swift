@@ -693,7 +693,12 @@ struct HomeItemRow: View {
                                 .lineLimit(1)
                         }
 
-                        if item.isText,
+                        if item.isLocked {
+                            Label(String(localized: "已加密，这台设备还没有密钥"), systemImage: "lock.fill")
+                                .font(.footnote)
+                                .foregroundStyle(.tertiary)
+                                .lineLimit(1)
+                        } else if item.isText,
                            let preview = item.textContent?.trimmingCharacters(in: .whitespacesAndNewlines),
                            !preview.isEmpty, preview != item.name {
                             Text(preview)

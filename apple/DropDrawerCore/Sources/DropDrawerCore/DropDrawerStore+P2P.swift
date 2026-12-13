@@ -64,7 +64,7 @@ extension DropDrawerStore {
         async let refreshedConfig: Void = refreshClientConfig()
 
         if let list = try? await fetchedItems, self.api === api, space == teamId {
-            items = list.filter { $0.isForDevice(deviceId) }
+            items = list.filter { $0.isForDevice(deviceId) }.map(e2ee.readable)
         }
         if let list = try? await fetchedTeams, self.api === api { applyTeams(list) }
         if let devs = try? await fetchedDevices, self.api === api { devices = devs }

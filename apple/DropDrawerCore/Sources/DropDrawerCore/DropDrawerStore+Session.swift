@@ -210,6 +210,8 @@ extension DropDrawerStore {
         startP2P()
         await registerCurrentDevice()
         guard self.api === api else { return }
+        await refreshE2ee()
+        guard self.api === api else { return }
         await refreshAll()
         guard self.api === api else { return }
         connectWebSocket()
@@ -240,6 +242,7 @@ extension DropDrawerStore {
         lanOnlyNode = nil
         // Nearby sharing keeps working signed out, on a node of its own.
         Task { await lan.nodeRestarted() }
+        forgetE2eeKeys()
         api = nil
         user = nil
         accountInfo = nil

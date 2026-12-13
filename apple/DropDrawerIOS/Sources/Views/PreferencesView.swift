@@ -102,6 +102,22 @@ struct PreferencesView: View {
                     }
                 }
 
+                if store.e2ee.status != .unavailable {
+                    NavigationLink {
+                        E2eeView(store: store)
+                    } label: {
+                        LabeledContent {
+                            Text(E2eeView.statusText(store.e2ee.status))
+                        } label: {
+                            Label {
+                                Text(String(localized: "端到端加密"))
+                            } icon: {
+                                SettingsIconBadge(systemImage: "lock.shield.fill", color: .green)
+                            }
+                        }
+                    }
+                }
+
                 if let billing = store.billing {
                     NavigationLink {
                         BillingView(store: store)

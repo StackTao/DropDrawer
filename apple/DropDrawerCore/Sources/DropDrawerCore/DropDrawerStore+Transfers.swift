@@ -88,9 +88,12 @@ extension DropDrawerStore {
 
             cloudTransferSpeedMeters[item.id] = TransferSpeedMeter()
             transferReports.begin("cloud:\(item.id)")
-            let saved = try await api.downloadFromCloud(
+            // Encrypted content lands beside the destination first, then is
+            // decrypted into place.
+            let fetchURL = item.encryption == nil ? destURL : sealedDownloadURL(for: destURL, itemId: item.id)
+            var saved = try await api.downloadFromCloud(
                 cloud: cloud,
-                destURL: destURL,
+                destURL: fetchURL,
                 onProgress: { [weak self] received, total in
                     Task { @MainActor in
                         guard let self, self.activeCancelTokens[item.id] === cancelToken,
@@ -99,7 +102,7 @@ extension DropDrawerStore {
                         self.updateTransfer(TransferProgress(
                             itemId: item.id,
                             transferred: received,
-                            total: total > 0 ? total : item.size,
+                            total: total > 0 ? total : item.storedSize,
                             speedBps: speedBps,
                             channel: "cloud",
                             finished: false
@@ -108,6 +111,11 @@ extension DropDrawerStore {
                 },
                 cancelToken: cancelToken
             )
+            if let record = item.encryption {
+                defer { try? FileManager.default.removeItem(at: saved) }
+                try await openDownload(record, sealed: saved, dest: destURL)
+                saved = destURL
+            }
             guard self.api === api else { return }
             localFilePaths[item.id] = saved.path
             storage.localFilePaths = localFilePaths

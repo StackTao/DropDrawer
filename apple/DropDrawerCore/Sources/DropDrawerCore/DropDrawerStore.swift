@@ -267,6 +267,9 @@ public final class DropDrawerStore: ObservableObject {
     @Published public var sendTargets: Set<String> = []
     /// A scanned sign-in QR code waiting for the user to approve it.
     @Published public var pendingPairing: PairTarget?
+    /// End-to-end encryption keys and state (`DropDrawerStore+E2ee.swift`).
+    @Published public internal(set) var e2ee = E2eeSession()
+    var e2eeKeyStore: any E2eeKeyStore = KeychainE2eeKeyStore()
 
     var wsTask: URLSessionWebSocketTask?
     var wsLoopTask: Task<Void, Never>?

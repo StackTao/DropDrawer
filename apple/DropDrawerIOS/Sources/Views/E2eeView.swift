@@ -1,0 +1,149 @@
+import DropDrawerCore
+import SwiftUI
+
+/// End-to-end encryption for the account (docs/E2EE.md): turn it on and keep
+/// the recovery code, get the key onto this device, hand it to others.
+struct E2eeView: View {
+    @ObservedObject var store: DropDrawerStore
+    @State private var busy = false
+    @State private var confirmTurnOn = false
+    @State private var recoveryCode: String?
+    @State private var enteringCode = false
+    @State private var typedCode = ""
+    @State private var approving: E2eeDeviceKey?
+    @State private var errorText: String?
+
+    static func statusText(_ status: E2eeStatus) -> String {
+        switch status {
+        case .unavailable: String(localized: "这个版本或服务器不支持端到端加密")
+        case .off: String(localized: "未开启")
+        case .locked: String(localized: "已开启，这台设备还没有密钥")
+        case .ready: String(localized: "已开启")
+        }
+    }
+
+    var body: some View {
+        let status = store.e2ee.status
+        List {
+            Section {
+                LabeledContent(String(localized: "端到端加密")) {
+                    if busy { ProgressView() } else { Text(Self.statusText(status)) }
+                }
+                if status == .off {
+                    Button(String(localized: "开启端到端加密")) { confirmTurnOn = true }.disabled(busy)
+                }
+                if status == .locked {
+                    Button(String(localized: "输入恢复码")) { enteringCode = true }.disabled(busy)
+                }
+            } footer: {
+                Text(status == .locked
+                    ? String(localized: "在另一台已有密钥的设备上打开「端到端加密」批准这台设备，或输入恢复码。")
+                    : String(localized: "开启后，新放进个人抽屉的文件、文字和缩略图在本机加密后再上传，服务器只存密文。文件名、大小和时间仍是明文。"))
+            }
+            let waiting = status == .ready ? store.e2ee.waitingDevices(except: store.deviceId) : []
+            if !waiting.isEmpty {
+                Section(String(localized: "等待批准的设备")) {
+                    ForEach(waiting) { device in
+                        HStack {
+                            Text(device.deviceName)
+                            Spacer()
+                            Button(String(localized: "批准")) { approving = device }.disabled(busy)
+                        }
+                    }
+                }
+            }
+            if let errorText {
+                Text(errorText).font(.footnote).foregroundStyle(.red)
+            }
+            if status != .unavailable {
+                Section {
+                } footer: {
+                    Text(String(localized: "分享页暂不能打开加密条目，加密条目不能生成外链。团队抽屉暂不加密。"))
+                }
+            }
+        }
+        .navigationTitle(String(localized: "端到端加密"))
+        .task { await store.refreshE2ee() }
+        .alert(String(localized: "开启端到端加密"), isPresented: $confirmTurnOn) {
+            Button(String(localized: "取消"), role: .cancel) {}
+            Button(String(localized: "开启")) { run { recoveryCode = try await store.enableE2ee() } }
+        } message: {
+            Text(String(localized: "开启后会生成一个恢复码。丢失所有设备又没有恢复码时，加密内容将无法找回，服务器也帮不了你。"))
+        }
+        .alert(String(localized: "输入恢复码"), isPresented: $enteringCode) {
+            TextField(String(localized: "56 位字母和数字，可以带空格或连字符"), text: $typedCode)
+                .textInputAutocapitalization(.characters)
+                .autocorrectionDisabled()
+            Button(String(localized: "取消"), role: .cancel) { typedCode = "" }
+            Button(String(localized: "确定")) {
+                let code = typedCode
+                typedCode = ""
+                run { try await store.recoverE2ee(code: code) }
+            }
+        }
+        .alert(
+            approving.map { String(localized: "批准「\($0.deviceName)」") } ?? "",
+            isPresented: Binding(get: { approving != nil }, set: { if !$0 { approving = nil } }),
+            presenting: approving
+        ) { device in
+            Button(String(localized: "取消"), role: .cancel) {}
+            Button(String(localized: "批准")) { run { try await store.approveE2eeDevice(device) } }
+        } message: { device in
+            Text(String(localized: "只批准你自己的设备。确认后这台设备可以解开所有加密内容。")
+                + "\n\n" + (store.fingerprint(of: device) ?? ""))
+        }
+        .sheet(item: Binding(get: { recoveryCode.map(RecoveryCode.init) }, set: { recoveryCode = $0?.code })) { shown in
+            RecoveryCodeSheet(code: shown.code) { recoveryCode = nil }
+        }
+    }
+
+    private func run(_ action: @escaping @MainActor () async throws -> Void) {
+        Task { @MainActor in
+            busy = true
+            defer { busy = false }
+            do {
+                try await action()
+                errorText = nil
+            } catch {
+                errorText = error.localizedDescription
+            }
+        }
+    }
+}
+
+private struct RecoveryCode: Identifiable {
+    let code: String
+    var id: String { code }
+}
+
+/// Shown once after turning encryption on.
+private struct RecoveryCodeSheet: View {
+    let code: String
+    let done: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 16) {
+                Text(String(localized: "把下面的恢复码抄下来或存进密码管理器。它只显示这一次。"))
+                    .foregroundStyle(.secondary)
+                Text(code)
+                    .font(.body.monospaced())
+                    .textSelection(.enabled)
+                    .padding()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
+                Button(String(localized: "拷贝")) { UIPasteboard.general.string = code }
+                Spacer()
+            }
+            .padding(20)
+            .navigationTitle(String(localized: "保存恢复码"))
+            .navigationBarTitleDisplayMode(.inline)
+            .interactiveDismissDisabled()
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(String(localized: "我已保存"), action: done)
+                }
+            }
+        }
+    }
+}

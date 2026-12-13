@@ -162,7 +162,7 @@ extension DropDrawerStore {
                let itemsData = try? JSONSerialization.data(withJSONObject: itemsObj),
                let parsed = try? JSONDecoder().decode([DrawerItem].self, from: itemsData) {
                 let previousIDs = Set(items.map(\.id))
-                items = parsed
+                items = parsed.map(e2ee.readable)
                 reRegisterLocalFilesForP2P(parsed.filter { !previousIDs.contains($0.id) })
                 resumePendingCloudUploads()
             }
@@ -189,18 +189,20 @@ extension DropDrawerStore {
         case "item_added":
             guard let payload,
                   let pData = try? JSONSerialization.data(withJSONObject: payload),
-                  let item = try? JSONDecoder().decode(DrawerItem.self, from: pData),
-                  item.teamId == teamId
+                  let decoded = try? JSONDecoder().decode(DrawerItem.self, from: pData),
+                  decoded.teamId == teamId
             else { return }
+            let item = e2ee.readable(decoded)
             items.removeAll { $0.id == item.id }
             items.insert(item, at: 0)
             // Only addFiles knows which local placeholder this request owns.
         case "item_updated":
             guard let payload,
                   let pData = try? JSONSerialization.data(withJSONObject: payload),
-                  let item = try? JSONDecoder().decode(DrawerItem.self, from: pData),
-                  item.teamId == teamId
+                  let decoded = try? JSONDecoder().decode(DrawerItem.self, from: pData),
+                  decoded.teamId == teamId
             else { return }
+            let item = e2ee.readable(decoded)
             if let idx = items.firstIndex(where: { $0.id == item.id }) {
                 items[idx] = item
             } else {
@@ -208,6 +210,8 @@ extension DropDrawerStore {
             }
         case "teams_changed":
             Task { await refreshTeams() }
+        case "e2ee_changed":
+            Task { await refreshE2ee() }
         case "item_deleted":
             guard let dict = payload as? [String: Any],
                   let itemId = dict["item_id"] as? String

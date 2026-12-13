@@ -43,6 +43,13 @@ struct PairingSignInSheet: View {
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
+                    // The approving device shows the same code before it
+                    // hands over the encryption key.
+                    if let code = store.ownPairingFingerprint {
+                        Text(String(localized: "核对安全码：\(code)"))
+                            .font(.footnote.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
                 } else {
                     ProgressView().padding(60)
                 }
@@ -122,8 +129,16 @@ struct ApprovePairingSheet: View {
                         Text(String(localized: "允许「\(info.deviceName)」登录你的账号？"))
                             .font(.headline)
                         LabeledContent(String(localized: "平台"), value: info.platform)
+                        if let code = store.pairingFingerprint(info.e2eePublicKey) {
+                            LabeledContent(String(localized: "安全码"), value: code)
+                                .font(.body.monospacedDigit())
+                        }
                     } footer: {
-                        Text(String(localized: "只批准你自己正在使用的设备。它登录后可以看到你抽屉里的全部内容。"))
+                        if store.pairingFingerprint(info.e2eePublicKey) != nil {
+                            Text(String(localized: "确认新设备上显示的安全码相同，再批准。"))
+                        } else {
+                            Text(String(localized: "只批准你自己正在使用的设备。它登录后可以看到你抽屉里的全部内容。"))
+                        }
                     }
                 } else {
                     Section {
@@ -180,7 +195,7 @@ struct ApprovePairingSheet: View {
         busy = true
         defer { busy = false }
         do {
-            try await store.approvePairing(target)
+            try await store.approvePairing(target, e2eePublicKey: info?.e2eePublicKey)
             dismiss()
         } catch {
             info = nil

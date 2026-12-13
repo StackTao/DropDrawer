@@ -71,7 +71,7 @@ struct ItemDetailView: View {
     private var heroSection: some View {
         if item.isText {
             Section {
-                Text(item.textContent ?? item.name)
+                Text(item.isLocked ? String(localized: "已加密，这台设备还没有密钥") : (item.textContent ?? item.name))
                     .font(.body)
                     .textSelection(.enabled)
                     .padding(.vertical, 6)

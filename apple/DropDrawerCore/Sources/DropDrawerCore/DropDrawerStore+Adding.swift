@@ -23,24 +23,28 @@ extension DropDrawerStore {
         let firstLine = trimmed.split(whereSeparator: \.isNewline).first.map(String.init) ?? trimmed
         let title = firstLine.count > 48 ? String(firstLine.prefix(48)) + "…" : firstLine
         let size = Int64(trimmed.utf8.count)
+        // Queued share-extension entries always go to the account's own drawer.
+        let space = retryKey == nil ? teamId : nil
         do {
+            let sealed = try sealNewItem(plainSize: size, text: trimmed, thumbnail: nil, forTeam: space != nil)
             let created = try await api.createItem(
                 deviceId: deviceId,
                 kind: "text",
-                name: title,
-                size: size,
+                // An encrypted text's name must not carry its words.
+                name: sealed.record == nil ? title : String(localized: "文字", bundle: Bundle.module),
+                size: sealed.size,
                 mimeType: "text/plain",
-                textContent: trimmed,
+                textContent: sealed.text,
                 transferMode: "cloud_cached",
                 ttlHours: defaultTtlHours > 0 ? defaultTtlHours : nil,
                 retryKey: retryKey,
                 targetDeviceIds: activeSendTargets,
-                // Queued share-extension entries always go to the account's own drawer.
-                teamId: retryKey == nil ? teamId : nil
+                teamId: space,
+                encryption: sealed.record
             )
             guard self.api === api else { return false }
             items.removeAll { $0.id == created.id }
-            items.insert(created, at: 0)
+            items.insert(e2ee.readable(created), at: 0)
             showToast(String(localized: "已同步文本", bundle: Bundle.module))
             return true
         } catch {
@@ -117,19 +121,22 @@ extension DropDrawerStore {
                 }
             }
 
-            let created = try await api.createItem(
+            let space = retryKey == nil ? teamId : nil
+            let sealed = try sealNewItem(plainSize: size, text: nil, thumbnail: thumb, forTeam: space != nil)
+            let created = e2ee.readable(try await api.createItem(
                 deviceId: deviceId,
                 kind: "file",
                 name: name,
-                size: size,
+                size: sealed.size,
                 mimeType: mime,
-                thumbnailBase64: thumb,
+                thumbnailBase64: sealed.thumbnail,
                 transferMode: canUploadToCloud ? transferMode : "p2p_only",
                 ttlHours: defaultTtlHours > 0 ? defaultTtlHours : nil,
                 retryKey: retryKey,
                 targetDeviceIds: activeSendTargets,
-                teamId: retryKey == nil ? teamId : nil
-            )
+                teamId: space,
+                encryption: sealed.record
+            ))
             guard self.api === api else { return false }
             // A prior run may have saved the managed copy before the queue entry was removed.
             let localCopy: URL
@@ -247,10 +254,17 @@ extension DropDrawerStore {
             finished: false
         ))
         syncBackgroundExecutionGuard()
+        var upload: URL?
+        defer {
+            if let upload, upload != fileURL { try? FileManager.default.removeItem(at: upload) }
+        }
         do {
+            // Encrypted items upload an encrypted copy.
+            let source = try await uploadCopy(itemId: itemId, file: fileURL)
+            upload = source
             let updated = try await api.uploadItemFile(
                 itemId: itemId,
-                fileURL: fileURL,
+                fileURL: source,
                 onProgress: { [weak self] sent, total in
                     Task { @MainActor in
                         guard let self, self.activeCancelTokens[itemId] === cancelToken,
@@ -290,7 +304,7 @@ extension DropDrawerStore {
             pendingCloudUploads.removeValue(forKey: itemId)
             storage.pendingCloudUploads = pendingCloudUploads
             if let idx = items.firstIndex(where: { $0.id == updated.id }) {
-                items[idx] = updated
+                items[idx] = e2ee.readable(updated)
             }
             activeTransfers.removeValue(forKey: itemId)
             activeCancelTokens.removeValue(forKey: itemId)

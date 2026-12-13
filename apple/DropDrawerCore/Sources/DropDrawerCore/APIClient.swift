@@ -816,7 +816,8 @@ public final class APIClient: @unchecked Sendable {
         ttlHours: Int? = nil,
         retryKey: String? = nil,
         targetDeviceIds: [String] = [],
-        teamId: String? = nil
+        teamId: String? = nil,
+        encryption: ItemEncryption? = nil
     ) async throws -> DrawerItem {
         var body: [String: Any] = [
             "device_id": deviceId,
@@ -832,6 +833,7 @@ public final class APIClient: @unchecked Sendable {
             "ttl_hours": ttlHours ?? NSNull(),
         ]
         if !targetDeviceIds.isEmpty { body["target_device_ids"] = targetDeviceIds }
+        if let encryption { body["encryption"] = encryption.json }
         var req = try makeRequest("/api/drawer/items\(Self.spaceQuery(teamId))", method: "POST", jsonBody: body)
         if let retryKey { req.setValue(retryKey, forHTTPHeaderField: "Idempotency-Key") }
         let data = try await perform(req)
