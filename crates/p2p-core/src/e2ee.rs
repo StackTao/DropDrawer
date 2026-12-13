@@ -302,9 +302,21 @@ pub fn key_fingerprint(public_key: &Key) -> String {
     format!("{:04} {:04}", n / 10_000, n % 10_000)
 }
 
-/// Binds a content key wrapped for a share link to that share and item.
-pub fn share_key_aad(share_code: &str, item_id: &str) -> Vec<u8> {
-    [b"dd-share-v1\0".as_slice(), share_code.as_bytes(), b"\0", item_id.as_bytes()].concat()
+/// Binds a content key wrapped for a share link to that share (its key id,
+/// chosen by the client before the server assigns the share code) and item.
+pub fn share_key_aad(share_key_id: &str, item_id: &str) -> Vec<u8> {
+    [b"dd-share-v1\0".as_slice(), share_key_id.as_bytes(), b"\0", item_id.as_bytes()].concat()
+}
+
+/// A share link's key: derived from the account key, so every device of the
+/// account can rebuild the link from the share's key id. It travels only in
+/// the link's `#k=` fragment, never to the server.
+pub fn share_key(account_key: &Key, share_key_id: &str) -> Zeroizing<Key> {
+    let mut okm = Zeroizing::new([0u8; 32]);
+    Hkdf::<Sha256>::new(Some(b"dd-share-key-v1"), account_key)
+        .expand(share_key_id.as_bytes(), okm.as_mut())
+        .expect("32 bytes is a valid HKDF-SHA256 length");
+    okm
 }
 
 /// An X25519 key pair for a device. The secret stays in the device's keychain.

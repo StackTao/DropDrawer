@@ -2114,5 +2114,6 @@
       }
     }
   },
-  "e2eeTextItemName": "文字"
+  "e2eeTextItemName": "文字",
+  "e2eeShareNeedsKey": "这台设备还没有加密密钥，不能为加密条目生成外链。请先在「端到端加密」里恢复或批准这台设备。"
 }

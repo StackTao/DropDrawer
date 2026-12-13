@@ -75,7 +75,7 @@ class _ShareViewState extends State<ShareView> {
   }
 
   String _formatCopyText(ShareLinkInfo link, {String? plainPasscode}) {
-    final url = widget.controller.buildFullShareUrl(link.sharePath);
+    final url = widget.controller.shareLinkUrl(link);
     if (plainPasscode != null && plainPasscode.isNotEmpty) {
       return l10n.shareClipboardText(url, plainPasscode);
     }
@@ -448,10 +448,8 @@ class _ShareViewState extends State<ShareView> {
                   title: l10n.openInBrowser,
                   action: true,
                   onTap: () {
-                    final base = c.buildFullShareUrl(created.sharePath);
-                    final pass = _justCreatedPasscode;
                     c.windowService.openExternalUrl(
-                      pass != null ? '$base?p=${Uri.encodeQueryComponent(pass)}' : base,
+                      c.shareLinkUrl(created, passcode: _justCreatedPasscode),
                     );
                   },
                 ),
@@ -479,7 +477,7 @@ class _ShareViewState extends State<ShareView> {
 
   Widget _buildPhoneLinkRow(DropDrawerController c, ShareLinkInfo link) {
     final material = usesMaterialChrome(context);
-    final fullUrl = c.buildFullShareUrl(link.sharePath);
+    final fullUrl = c.shareLinkUrl(link);
     final inactive = link.isExpired || link.isExhausted;
     final meta = <String>[
       if (link.itemCount > 1) l10n.bundleOfItems(link.itemCount),
@@ -529,7 +527,8 @@ class _ShareViewState extends State<ShareView> {
             materialIcon: Icons.open_in_browser,
             onSelected: () => c.windowService.openExternalUrl(fullUrl),
           ),
-          if (!inactive)
+          // `/p` would lead to the page without the link's key.
+          if (!inactive && link.e2eeKeyId == null)
             PhoneMenuEntry(
               label: l10n.pickupCode,
               icon: CupertinoIcons.number,
@@ -834,13 +833,9 @@ class _ShareViewState extends State<ShareView> {
                         tooltip: l10n.previewInBrowser,
                         size: 13.5,
                         onPressed: () {
-                          final base = c.buildFullShareUrl(
-                            _justCreated!.sharePath,
+                          c.windowService.openExternalUrl(
+                            c.shareLinkUrl(_justCreated!, passcode: _justCreatedPasscode),
                           );
-                          final url = _justCreatedPasscode != null
-                              ? '$base?p=${Uri.encodeQueryComponent(_justCreatedPasscode!)}'
-                              : base;
-                          c.windowService.openExternalUrl(url);
                         },
                       ),
                     ],
@@ -867,7 +862,7 @@ class _ShareViewState extends State<ShareView> {
   }
 
   Widget _buildShareCard(DropDrawerController c, ShareLinkInfo link) {
-    final fullUrl = c.buildFullShareUrl(link.sharePath);
+    final fullUrl = c.shareLinkUrl(link);
     final inactive = link.isExpired || link.isExhausted;
 
     final meta = <String>[
@@ -960,12 +955,13 @@ class _ShareViewState extends State<ShareView> {
             size: 13.5,
             onPressed: () => c.windowService.openExternalUrl(fullUrl),
           ),
-          MacIconButton(
-            icon: CupertinoIcons.number,
-            tooltip: l10n.pickupCode,
-            size: 13.5,
-            onPressed: () => showPickupCodeDialog(context, c, link.code),
-          ),
+          if (link.e2eeKeyId == null)
+            MacIconButton(
+              icon: CupertinoIcons.number,
+              tooltip: l10n.pickupCode,
+              size: 13.5,
+              onPressed: () => showPickupCodeDialog(context, c, link.code),
+            ),
           MacIconButton(
             icon: CupertinoIcons.trash,
             tooltip: l10n.revokeLink,

@@ -1081,14 +1081,16 @@ public final class APIClient: @unchecked Sendable {
         itemId: String,
         passcode: String? = nil,
         expiresHours: Int? = nil,
-        maxDownloads: Int? = nil
+        maxDownloads: Int? = nil,
+        e2ee: [String: Any]? = nil
     ) async throws -> ShareLinkInfo {
         let trimmedPass = passcode?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let body: [String: Any] = [
+        var body: [String: Any] = [
             "passcode": (trimmedPass?.isEmpty == false) ? trimmedPass! : NSNull(),
             "expires_hours": expiresHours ?? NSNull(),
             "max_downloads": maxDownloads ?? NSNull(),
         ]
+        if let e2ee { body["e2ee"] = e2ee }
         let req = try makeRequest("/api/drawer/items/\(itemId)/share", method: "POST", jsonBody: body)
         let data = try await perform(req)
         return try JSONDecoder().decode(ShareLinkInfo.self, from: data)
@@ -1099,17 +1101,19 @@ public final class APIClient: @unchecked Sendable {
         title: String? = nil,
         passcode: String? = nil,
         expiresHours: Int? = nil,
-        maxDownloads: Int? = nil
+        maxDownloads: Int? = nil,
+        e2ee: [String: Any]? = nil
     ) async throws -> ShareLinkInfo {
         let trimmedTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedPass = passcode?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let body: [String: Any] = [
+        var body: [String: Any] = [
             "item_ids": itemIds,
             "title": (trimmedTitle?.isEmpty == false) ? trimmedTitle! : NSNull(),
             "passcode": (trimmedPass?.isEmpty == false) ? trimmedPass! : NSNull(),
             "expires_hours": expiresHours ?? NSNull(),
             "max_downloads": maxDownloads ?? NSNull(),
         ]
+        if let e2ee { body["e2ee"] = e2ee }
         let req = try makeRequest("/api/shares", method: "POST", jsonBody: body)
         let data = try await perform(req)
         return try JSONDecoder().decode(ShareLinkInfo.self, from: data)

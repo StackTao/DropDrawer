@@ -41,7 +41,8 @@ function extensionOf(name) {
  * cloud copy themselves, so files without one keep the built-in viewers.
  */
 function previewProvider(item) {
-  if (!PREVIEW_CONFIG.enabled || !item || item.kind !== "file" || !item.cloud_ready) return null;
+  // An outside service would get ciphertext, and must never get the key.
+  if (!PREVIEW_CONFIG.enabled || !item || item.kind !== "file" || !item.cloud_ready || item.encryption) return null;
   const ext = extensionOf(item.name);
   return PREVIEW_CONFIG.providers.find(p => ext && p.extensions.includes(ext) && item.size <= p.max_bytes) || null;
 }
@@ -53,6 +54,11 @@ function previewType(item) {
 
 function builtinType(item) {
   if (!PREVIEW_CONFIG.enabled || !item || item.kind !== "file") return null;
+  // Encrypted files are read whole and decrypted here: no ranged reads.
+  if (item.encryption) {
+    if (!item.contentKey || !item.cloud_ready) return null;
+    item = { ...item, cloud_ready: false };
+  }
   const ext = extensionOf(item.name);
   if (!ext) return null;
   const format = PREVIEW_CONFIG.formats.find(f => f.extensions.includes(ext));

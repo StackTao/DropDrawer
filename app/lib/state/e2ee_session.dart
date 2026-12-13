@@ -113,6 +113,29 @@ class E2eeSession {
     'wrapped_key': record.wrappedKey,
   })['content_key'] as String;
 
+  /// A new share link's key, derived from the account key and a fresh id, so
+  /// any device with the account key can rebuild it from the id
+  /// (docs/E2EE.md §4.4).
+  ({String keyId, String key}) newShareKey() {
+    final k = _call({'op': 'new_share_key', 'account_key': accountKey!});
+    return (keyId: k['share_key_id'] as String, key: k['share_key'] as String);
+  }
+
+  /// The key of an existing link, or null without the account key.
+  String? shareKey(String keyId) => accountKey == null
+      ? null
+      : _call({'op': 'share_key', 'account_key': accountKey!, 'share_key_id': keyId})['share_key'] as String;
+
+  /// [record]'s content key wrapped for a share link, bound to the link's key
+  /// id and the item.
+  String wrapForShare(({String keyId, String key}) share, String itemId, ItemEncryption record) => _call({
+    'op': 'wrap_for_share',
+    'share_key': share.key,
+    'share_key_id': share.keyId,
+    'item_id': itemId,
+    'content_key': contentKeyFor(record),
+  })['wrapped_key'] as String;
+
   /// base64 `DDE1` ciphertext of [plain].
   String sealBytes(String contentKey, List<int> plain) =>
       _call({'op': 'encrypt_bytes', 'content_key': contentKey, 'data': base64Encode(plain)})['data'] as String;

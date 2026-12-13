@@ -138,15 +138,16 @@ struct ShareLinksView: View {
         ) {
             if let link = selectedLink {
                 Button(String(localized: "复制链接")) {
-                    UIPasteboard.general.string = store.buildFullShareURL(link.sharePath)
+                    UIPasteboard.general.string = store.shareURL(for: link)
                     store.showToast(String(localized: "已复制外链"))
                 }
-                if let url = URL(string: store.buildFullShareURL(link.sharePath)) {
+                if let url = URL(string: store.shareURL(for: link)) {
                     Button(String(localized: "在浏览器中打开")) {
                         openURL(url)
                     }
                 }
-                if !(link.isExpired || link.isExhausted) {
+                // `/p` would lead to the page without the link's key.
+                if !(link.isExpired || link.isExhausted), link.e2eeKeyId == nil {
                     Button(String(localized: "生成取件码")) {
                         Task {
                             do {
@@ -373,7 +374,7 @@ struct ShareLinksView: View {
     }
 
     private func formatCopyText(_ link: ShareLinkInfo, plainPasscode: String?) -> String {
-        let url = store.buildFullShareURL(link.sharePath)
+        let url = store.shareURL(for: link)
         if let pass = plainPasscode, !pass.isEmpty {
             return String(localized: "\(url)\n提取码：\(pass)")
         }
@@ -381,12 +382,7 @@ struct ShareLinksView: View {
     }
 
     private func shareOpenURL(_ link: ShareLinkInfo, plainPasscode: String?) -> URL? {
-        let base = store.buildFullShareURL(link.sharePath)
-        if let pass = plainPasscode, !pass.isEmpty,
-           let encoded = pass.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
-            return URL(string: "\(base)?p=\(encoded)")
-        }
-        return URL(string: base)
+        URL(string: store.shareURL(for: link, passcode: plainPasscode))
     }
 
     private func randomPasscode() -> String {

@@ -9,17 +9,15 @@ pub(super) async fn create_share_link(
     Path(id): Path<String>,
     Json(req): Json<CreateShareRequest>,
 ) -> Result<Json<ShareLinkInfo>, (StatusCode, String)> {
-    create_share_for_items(
-        &state,
-        &auth.user_id,
-        vec![id],
-        None,
-        req.passcode,
-        req.expires_hours,
-        req.max_downloads,
-    )
-    .await
-    .map(Json)
+    let req = protocol::CreateBatchShareRequest {
+        item_ids: vec![id],
+        title: None,
+        passcode: req.passcode,
+        expires_hours: req.expires_hours,
+        max_downloads: req.max_downloads,
+        e2ee: req.e2ee,
+    };
+    create_share_for_items(&state, &auth.user_id, req).await.map(Json)
 }
 
 pub(super) async fn create_batch_share_link(
@@ -27,17 +25,7 @@ pub(super) async fn create_batch_share_link(
     State(state): State<Arc<AppState>>,
     Json(req): Json<CreateBatchShareRequest>,
 ) -> Result<Json<ShareLinkInfo>, (StatusCode, String)> {
-    create_share_for_items(
-        &state,
-        &auth.user_id,
-        req.item_ids,
-        req.title,
-        req.passcode,
-        req.expires_hours,
-        req.max_downloads,
-    )
-    .await
-    .map(Json)
+    create_share_for_items(&state, &auth.user_id, req).await.map(Json)
 }
 
 pub(super) fn format_share_display_name(custom_title: Option<&str>, items: &[DrawerItemRow]) -> String {
@@ -60,12 +48,10 @@ pub(super) fn format_share_display_name(custom_title: Option<&str>, items: &[Dra
 pub(super) async fn create_share_for_items(
     state: &Arc<AppState>,
     user_id: &str,
-    raw_item_ids: Vec<String>,
-    title: Option<String>,
-    passcode: Option<String>,
-    expires_hours: Option<u64>,
-    max_downloads: Option<u64>,
+    req: protocol::CreateBatchShareRequest,
 ) -> Result<ShareLinkInfo, (StatusCode, String)> {
+    let protocol::CreateBatchShareRequest { item_ids: raw_item_ids, title, passcode, expires_hours, max_downloads, e2ee } =
+        req;
     let mut unique_ids = Vec::new();
     for id in raw_item_ids {
         if !unique_ids.contains(&id) {
@@ -86,14 +72,16 @@ pub(super) async fn create_share_for_items(
             .filter(|item| !item.is_expired(Utc::now()))
             .ok_or_else(|| (StatusCode::NOT_FOUND, t!("抽屉条目不存在", "Drawer item not found").to_string()))?;
 
-        // Share pages can't decrypt yet (docs/E2EE.md §6, phase 3).
-        if item.encryption.is_some() {
-            return Err((
-                StatusCode::BAD_REQUEST,
-                t!("端到端加密的条目暂时不能生成外链", "End-to-end encrypted items can't be shared by link yet").to_string(),
-            ));
-        }
         items.push(item);
+    }
+    // Encrypted items need their content keys wrapped for this link; the
+    // link's own key stays in its `#k=` fragment (docs/E2EE.md §4.4).
+    let encrypted: Vec<&str> = items.iter().filter(|it| it.encryption.is_some()).map(|it| it.id.as_str()).collect();
+    if crate::e2ee::check_share_keys(e2ee.as_ref(), &encrypted).is_err() {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            t!("外链缺少加密条目的解密密钥，请更新应用后重试", "The link is missing keys for its encrypted items. Update the app and try again.").to_string(),
+        ));
     }
     if state.db.items_blocked(user_id, &unique_ids).map_err(internal_err)? {
         return Err(removed_for_abuse());
@@ -127,7 +115,7 @@ pub(super) async fn create_share_for_items(
 
     let primary_item_id = items[0].id.clone();
     let display_name = format_share_display_name(clean_title.as_deref(), &items);
-    let total_size: u64 = items.iter().map(|it| it.size).sum();
+    let total_size: u64 = items.iter().map(DrawerItemRow::display_size).sum();
     let item_count = items.len() as u64;
     let primary_kind = if items.iter().any(|it| it.kind == DrawerItemKind::File) {
         DrawerItemKind::File
@@ -148,7 +136,7 @@ pub(super) async fn create_share_for_items(
     };
     state
         .db
-        .create_share_link(&row, &unique_ids)
+        .create_share_link_with_keys(&row, &unique_ids, e2ee.as_ref())
         .map_err(internal_err)?;
     let mut teams: Vec<&str> = items.iter().filter_map(|it| it.team_id.as_deref()).collect();
     teams.sort_unstable();
@@ -172,6 +160,7 @@ pub(super) async fn create_share_for_items(
         expires_at,
         created_at: now,
         share_path: format!("/s/{code}"),
+        e2ee_key_id: e2ee.map(|k| k.key_id),
     })
 }
 
@@ -183,6 +172,7 @@ pub(super) async fn list_share_links(
         .db
         .list_share_links(&auth.user_id)
         .map_err(internal_err)?;
+    let mut key_ids = state.db.share_key_ids(&auth.user_id).map_err(internal_err)?;
     let mut out = Vec::new();
     for r in rows {
         let items = state
@@ -193,12 +183,13 @@ pub(super) async fn list_share_links(
             continue;
         }
         let display_name = format_share_display_name(r.title.as_deref(), &items);
-        let total_size: u64 = items.iter().map(|it| it.size).sum();
+        let total_size: u64 = items.iter().map(DrawerItemRow::display_size).sum();
         let primary_kind = if items.iter().any(|it| it.kind == DrawerItemKind::File) {
             DrawerItemKind::File
         } else {
             DrawerItemKind::Text
         };
+        let e2ee_key_id = key_ids.remove(&r.code);
         out.push(ShareLinkInfo {
             share_path: format!("/s/{}", r.code),
             code: r.code,
@@ -212,6 +203,7 @@ pub(super) async fn list_share_links(
             download_count: r.download_count,
             expires_at: r.expires_at,
             created_at: r.created_at,
+            e2ee_key_id,
         });
     }
     Ok(Json(out))
@@ -340,7 +332,7 @@ pub(super) async fn public_share_meta(
         && items.iter().any(|it| it.kind == DrawerItemKind::Text);
     let mut download_count = share.download_count;
     let mut visit = None;
-    let total_size: u64 = items.iter().map(|it| it.size).sum();
+    let total_size: u64 = items.iter().map(DrawerItemRow::display_size).sum();
     let primary_kind = if items.iter().any(|it| it.kind == DrawerItemKind::File) {
         DrawerItemKind::File
     } else {
@@ -359,14 +351,29 @@ pub(super) async fn public_share_meta(
         .db
         .range_backends(visible_items.iter().filter_map(|it| it.storage_backend_id.as_deref()))
         .map_err(internal_err)?;
+    let share_keys = if visible_items.iter().any(|it| it.encryption.is_some()) {
+        state.db.share_item_keys(&share.code).map_err(internal_err)?
+    } else {
+        Default::default()
+    };
     let serialized_items: Vec<serde_json::Value> = visible_items
         .iter()
         .map(|it| {
+            // Encrypted items: the page decrypts with the link's `#k=` key.
+            // Only the share-wrapped content key is given out, never the
+            // copy wrapped by the account key.
+            let encryption = it.encryption_record().map(|e| serde_json::json!({
+                "chunk_size": e.chunk_size,
+                "stored_size": it.size,
+                "key_id": share_keys.key_id,
+                "wrapped_key": share_keys.items.get(&it.id),
+            }));
             serde_json::json!({
                 "id": it.id,
                 "name": it.name,
                 "kind": it.kind,
-                "size": it.size,
+                "size": it.display_size(),
+                "encryption": encryption,
                 "cloud_ready": it.cloud_ready,
                 "ranges": it.cloud_ready && it.storage_backend_id.as_ref().is_some_and(|id| range_backends.contains(id)),
                 "text_content": if !locked && it.kind == DrawerItemKind::Text {
@@ -684,6 +691,7 @@ const DOCUMENT_ASSETS: &[(&str, &str, &[u8])] = &[
     ("text.mjs", "text/javascript", include_bytes!("preview/text.mjs")),
     ("heic_worker.js", "text/javascript", include_bytes!("preview/heic_worker.js")),
     ("archive.mjs", "text/javascript", include_bytes!("preview/archive.mjs")),
+    ("e2ee.mjs", "text/javascript", include_bytes!("preview/e2ee.mjs")),
     ("epub.mjs", "text/javascript", include_bytes!("preview/epub.mjs")),
     ("model.mjs", "text/javascript", include_bytes!("preview/model.mjs")),
     ("font.mjs", "text/javascript", include_bytes!("preview/font.mjs")),

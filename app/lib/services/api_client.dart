@@ -1060,6 +1060,7 @@ class ApiClient {
     String? passcode,
     int? expiresHours,
     int? maxDownloads,
+    Map<String, dynamic>? e2ee,
   }) async {
     final resp = await http.post(
       Uri.parse('$_cleanBase/api/drawer/items/$itemId/share'),
@@ -1070,6 +1071,7 @@ class ApiClient {
             : null,
         'expires_hours': expiresHours,
         'max_downloads': maxDownloads,
+        'e2ee': ?e2ee,
       }),
     );
     _check(resp);
@@ -1084,6 +1086,7 @@ class ApiClient {
     String? passcode,
     int? expiresHours,
     int? maxDownloads,
+    Map<String, dynamic>? e2ee,
   }) async {
     final resp = await http.post(
       Uri.parse('$_cleanBase/api/shares'),
@@ -1096,6 +1099,7 @@ class ApiClient {
             : null,
         'expires_hours': expiresHours,
         'max_downloads': maxDownloads,
+        'e2ee': ?e2ee,
       }),
     );
     _check(resp);

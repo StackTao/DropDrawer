@@ -33,7 +33,47 @@ pub(super) fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     if !has_column {
         conn.execute("ALTER TABLE drawer_items ADD COLUMN encryption TEXT", [])?;
     }
+    // Share links to encrypted items (§4.4): the id the link's key is derived
+    // from, and each item's content key wrapped by that key.
+    for (table, column) in [("share_links", "e2ee_key_id"), ("share_link_items", "wrapped_key")] {
+        let exists: bool = conn.query_row(
+            &format!("SELECT EXISTS(SELECT 1 FROM pragma_table_info('{table}') WHERE name = '{column}')"),
+            [],
+            |r| r.get(0),
+        )?;
+        if !exists {
+            conn.execute(&format!("ALTER TABLE {table} ADD COLUMN {column} TEXT"), [])?;
+        }
+    }
     Ok(())
+}
+
+/// A share link's key id and its items' wrapped content keys.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ShareItemKeys {
+    pub key_id: Option<String>,
+    pub items: std::collections::HashMap<String, String>,
+}
+
+impl Database {
+    /// The key id of each of `user_id`'s links to encrypted items.
+    pub fn share_key_ids(&self, user_id: &str) -> anyhow::Result<std::collections::HashMap<String, String>> {
+        let conn = self.lock_conn();
+        let mut stmt = conn.prepare("SELECT code, e2ee_key_id FROM share_links WHERE user_id = ?1 AND e2ee_key_id IS NOT NULL")?;
+        let rows = stmt.query_map(params![user_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn share_item_keys(&self, code: &str) -> anyhow::Result<ShareItemKeys> {
+        let conn = self.lock_conn();
+        let key_id = conn
+            .query_row("SELECT e2ee_key_id FROM share_links WHERE code = ?1", params![code], |r| r.get::<_, Option<String>>(0))
+            .optional()?
+            .flatten();
+        let mut stmt = conn.prepare("SELECT item_id, wrapped_key FROM share_link_items WHERE share_code = ?1 AND wrapped_key IS NOT NULL")?;
+        let rows = stmt.query_map(params![code], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        Ok(ShareItemKeys { key_id, items: rows.collect::<rusqlite::Result<_>>()? })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

@@ -267,6 +267,7 @@ async fn test_public_share_link_passcode_limit_and_revoke() {
             passcode: Some("8421".to_string()),
             expires_hours: Some(24),
             max_downloads: Some(1),
+            e2ee: None,
         })
         .unwrap()),
     )
@@ -459,6 +460,7 @@ async fn test_public_share_link_passcode_limit_and_revoke() {
             passcode: Some("9999".to_string()),
             expires_hours: Some(24),
             max_downloads: None,
+            e2ee: None,
         })
         .unwrap()),
     )

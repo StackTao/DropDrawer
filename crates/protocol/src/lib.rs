@@ -529,6 +529,9 @@ pub struct CreateShareRequest {
     /// Optional max download count (e.g. Some(1) for burn-after-download).
     #[serde(default)]
     pub max_downloads: Option<u64>,
+    /// Content keys wrapped for this link, when it shares encrypted items.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub e2ee: Option<ShareKeys>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -543,6 +546,8 @@ pub struct CreateBatchShareRequest {
     pub expires_hours: Option<u64>,
     #[serde(default)]
     pub max_downloads: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub e2ee: Option<ShareKeys>,
 }
 
 fn default_share_item_count() -> u64 {
@@ -565,6 +570,22 @@ pub struct ShareLinkInfo {
     pub created_at: DateTime<Utc>,
     /// Relative public URL path, e.g. "/s/a8k2m9xq".
     pub share_path: String,
+    /// For a link to encrypted items: the id its key is derived from, so a
+    /// device with the account key can rebuild the full link (`#k=`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub e2ee_key_id: Option<String>,
+}
+
+/// Content keys of a link's encrypted items, each wrapped by the link's
+/// share key (docs/E2EE.md §4.4). The share key itself never reaches the
+/// server.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ShareKeys {
+    /// Client-chosen id the share key is derived from; bound into each
+    /// wrapped key with the item id.
+    pub key_id: String,
+    /// Item id → wrapped content key (base64).
+    pub items: std::collections::BTreeMap<String, String>,
 }
 
 // ============================================================================

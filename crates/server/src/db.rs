@@ -35,7 +35,7 @@ mod e2ee;
 pub use backends::{owner_team, storage_namespace, team_owner};
 pub use billing::{BillingOrder, PaymentOutcome, SubscriptionRow};
 pub use branding::{BrandingSaved, BrandingUpdate, TeamBranding};
-pub use e2ee::{DeviceKeySaved, E2eeAccount, E2eeDeviceKey};
+pub use e2ee::{DeviceKeySaved, E2eeAccount, E2eeDeviceKey, ShareItemKeys};
 pub use push::PushTokenRecord;
 pub use teams::{JoinOutcome, TeamAuditRow, TeamMemberRow, TeamRole, TeamRow, MAX_TEAMS_PER_USER, MAX_TEAM_MEMBERS};
 pub use reports::{BlockedContentRow, ReportFiled, ShareReportRow};
@@ -175,6 +175,17 @@ impl DrawerItemRow {
     /// (and retries when storage deletion fails), so reads must not serve them.
     pub fn is_expired(&self, now: DateTime<Utc>) -> bool {
         self.expires_at.is_some_and(|expires| expires <= now)
+    }
+
+    /// The encryption record of an end-to-end encrypted item.
+    pub fn encryption_record(&self) -> Option<protocol::ItemEncryption> {
+        self.encryption.as_deref().and_then(|e| serde_json::from_str(e).ok())
+    }
+
+    /// The size people see: the plaintext size of an encrypted item, whose
+    /// `size` is its ciphertext.
+    pub fn display_size(&self) -> u64 {
+        self.encryption_record().map_or(self.size, |e| e.plain_size)
     }
 }
 

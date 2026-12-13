@@ -1,6 +1,6 @@
 # 云端端到端加密设计（路线图 #22）
 
-状态：第一阶段（加密内核 `crates/p2p-core/src/e2ee.rs`）已实现。第二阶段的服务端已实现：`crate::e2ee`（格式校验）、`db/e2ee.rs`、`routes/e2ee.rs`、配对带密钥、条目的 `encryption` 字段（测试在 `crates/server/tests/e2ee.rs`）。Flutter 和 iOS 客户端已接入（见第 5 节）。
+状态：第一阶段（加密内核 `crates/p2p-core/src/e2ee.rs`）已实现。第二阶段的服务端已实现：`crate::e2ee`（格式校验）、`db/e2ee.rs`、`routes/e2ee.rs`、配对带密钥、条目的 `encryption` 字段（测试在 `crates/server/tests/e2ee.rs`）。Flutter 和 iOS 客户端已接入（见第 5 节）。第三阶段（分享页在浏览器里解密）已实现（见 4.4 节）。
 
 ## 1. 目标与范围
 
@@ -95,7 +95,7 @@ ALTER TABLE share_links ADD COLUMN encrypted INTEGER NOT NULL DEFAULT 0;
   "wrapped_key": "<base64: nonce ‖ 密文 ‖ 标签>", "key_id": "<随机 ID>", "plain_size": 12345 }
 ```
 
-`share_links.encrypted` 留到第三阶段（分享页解密）再加；在那之前加密条目不能生成外链（`400`）。
+外链（第三阶段）：`share_links.e2ee_key_id` 是链接密钥的 ID，`share_link_items.wrapped_key` 是每个加密条目用链接密钥封装的 CK（迁移在 `db/e2ee.rs`）。
 
 封装后的 AK 和 CK 本身就是密文，不需要再经 `secret_box`（4a 只针对服务端自己的凭据）。
 
@@ -119,16 +119,18 @@ ALTER TABLE share_links ADD COLUMN encrypted INTEGER NOT NULL DEFAULT 0;
 
 ### 4.4 外链分享
 
-- 加密条目的分享：创建分享时客户端生成分享密钥 SK，把每个条目的 CK 用 SK 封装（AAD = `"dd-share-v1" ‖ share_code ‖ item_id`）上传，SK 只放在客户端生成的链接 `#k=<base64url>` 里，不发给服务端。
-- `public_share.html` 从 `location.hash` 读 SK，读完立刻 `history.replaceState` 去掉 hash，避免被截图或复制时带出去。没有 `#k=` 时提示「链接不完整」，仍允许下载密文（不推荐，默认隐藏）。
-- 下载：`routes/preview/e2ee.mjs` 用 WebCrypto 流式解密（`ReadableStream` 每读满一块解一块），大文件优先 Service Worker / `showSaveFilePicker`，退回 Blob。
-- 内置预览：先解密成 Blob，再交给现有查看器（images / text / documents 等都已经支持 Blob 地址）。压缩包预览需要随机读，按块对齐取密文区间后解密。
-- **禁用**：外部预览服务和 WOPI（`preview_external.rs`）、交互 HTML 外壳（4g）、取件码（4l：`/p` 跳转会丢掉 `#k=`，6 位码熵太低，不能当密钥），服务端缩略图。
+- 链接密钥 SK = HKDF-SHA256(ikm = AK, salt = `"dd-share-key-v1"`, info = 分享密钥 ID)，ID 由客户端随机生成（FFI `new_share_key`）。有 AK 的设备都能凭 ID 重新算出 SK（`share_key`），所以外链列表里的旧链接仍能复制出完整地址，SK 本身不存任何地方。
+- 创建分享时客户端一步提交 `e2ee: { key_id, items: { item_id: 封装后的 CK } }`（`wrap_for_share`，AAD = `"dd-share-v1\0" ‖ key_id ‖ "\0" ‖ item_id`，测试向量见 `e2ee_vectors.json` 的 `share`）。服务端（`crate::e2ee::check_share_keys`）要求每个加密条目恰好一个 60 字节的封装密钥、普通条目没有；缺了就 `400`。没有 AK 的设备不能为加密条目生成外链。
+- SK 只放在客户端拼出的链接 `#k=<base64url>` 里（Flutter `shareLinkUrl`、iOS `E2eeSession.shareAddress`），浏览器不会把片段发给服务端。`/api/s/{code}/meta` 对加密条目给出明文大小和 `encryption: { chunk_size, stored_size, key_id, wrapped_key }`，`wrapped_key` 是用 SK 封装的那份，用 AK 封装的那份不出现在公开接口里；加密文字的 `text_content` 是密文。
+- `public_share.html` 读到 `#k=` 后立刻 `history.replaceState` 去掉它，只留在本页内存里（刷新页面会丢失，页面会提示重新打开完整链接）。没有 `#k=` 或解不开时提示原因，加密条目不能复制、预览或下载。
+- 下载：`routes/preview/e2ee.mjs` 的 `readSealed` 边下载边解密；浏览器支持 `showSaveFilePicker` 时直接写到用户选的文件，否则攒成 Blob 再保存。截断、多余字节或任一块被改都会失败。
+- 内置预览：整份读取、解密成 Blob 后交给现有查看器；不做分段读取，所以媒体和压缩包只在整份大小限制内预览。
+- **禁用**：设备直传给浏览器（`browser_share.rs`：中转时服务端会看到明文）、外部预览服务和 WOPI（`preview_external.rs`）、取件码（4l：`/p` 跳转会丢掉 `#k=`，6 位码熵太低，不能当密钥），服务端缩略图。交互 HTML 仍按管理端设置在独立预览源里运行：内容在浏览器里解密后才交给外壳，不经过服务端。
 - 举报（`share_reports`）照常可以停用链接；按内容哈希屏蔽（`blocked_content`）对加密条目无效，管理端要标明。
 
 ## 5. 客户端
 
-- **Rust 内核**：`e2ee.rs` 提供分块加解密、CK/AK 封装、X25519 封装、恢复码编解码，经一个 FFI 入口 `dropdrawer_p2p_e2ee(req_json)` 导出（`ffi/e2ee.rs`，按 `op` 分派：`new_account`、`device_keypair`、`seal`、`open`、`recover`、`new_content_key`、`unwrap_content_key`、`encrypt_file`、`decrypt_file`、`encrypt_bytes`、`decrypt_bytes`、`encrypted_len`、`fingerprint`；密钥和小段数据用 base64）。新增操作不用新增符号。Flutter 和 iOS 都调它，不各写一份。
+- **Rust 内核**：`e2ee.rs` 提供分块加解密、CK/AK 封装、X25519 封装、恢复码编解码，经一个 FFI 入口 `dropdrawer_p2p_e2ee(req_json)` 导出（`ffi/e2ee.rs`，按 `op` 分派：`new_account`、`device_keypair`、`seal`、`open`、`recover`、`new_content_key`、`unwrap_content_key`、`encrypt_file`、`decrypt_file`、`encrypt_bytes`、`decrypt_bytes`、`encrypted_len`、`fingerprint`、`new_share_key`、`share_key`、`wrap_for_share`；密钥和小段数据用 base64）。新增操作不用新增符号。Flutter 和 iOS 都调它，不各写一份。
 - **大文件**：FFI 按文件路径加密到临时文件（同卷），不经 Dart/Swift 内存；上传完删临时文件。解密也是写同卷临时文件再原子改名（沿用第 7 条）。
 - **Flutter**（已完成）：
   - `state/e2ee_session.dart` 持有本设备的密钥和账号状态，所有密码学操作都经 `P2pFfiBridge.e2ee`（大文件在后台 isolate 里跑）；`drawer_controller_e2ee.dart` 负责和服务端交互：`refreshE2ee`（登录后和收到 `e2ee_changed` 时运行，登记本设备公钥、取回别的设备交来的 AK）、`enableE2ee`（先存 AK 再通知服务端，返回只显示一次的恢复码）、`recoverE2ee`、`approveE2eeDevice`。
@@ -147,7 +149,7 @@ ALTER TABLE share_links ADD COLUMN encrypted INTEGER NOT NULL DEFAULT 0;
 
 1. **内核**（已完成）：`e2ee.rs` + 单元测试 + 固定测试向量（`crates/p2p-core/tests/e2ee_vectors.json`，用 `node:crypto` 独立生成；`e2ee_vectors.test.mjs` 用 WebCrypto 解密同一组向量）。FFI 导出留到第二阶段和客户端一起做。
 2. **账号与条目**：数据表、接口、配对带密钥（服务端已完成）；Flutter 和 iOS 上传下载加密、文字和缩略图加密（已完成）。
-3. **分享页**：`e2ee.mjs`、分享密钥、下载与内置预览；`public_share_preview.test.mjs` 加加密分享用例。
+3. **分享页**（已完成）：`e2ee.mjs`、分享密钥、下载与内置预览；测试在 `crates/server/tests/e2ee_shares.rs`、`share_e2ee.test.mjs`（对照测试向量）和 `public_share_preview.test.mjs`（页面行为）。
 4. **元数据与剪贴板**：文件名加密、剪贴板同步加密、轮换密钥。
 
 每个阶段都要能单独发布：旧客户端看到带 `encryption` 的条目时显示「需要新版本才能打开」，不能当明文下载。

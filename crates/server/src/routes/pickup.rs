@@ -45,6 +45,20 @@ pub(super) async fn create_code(
                 .to_string(),
             )
         })?;
+    // `/p` redirects to `/s/{code}` and would drop the link's `#k=` key; six
+    // digits can't stand in for it (docs/E2EE.md §4.4).
+    let encrypted = state
+        .db
+        .get_share_link_items(&share.code, &share.item_id)
+        .map_err(internal_err)?
+        .iter()
+        .any(|it| it.encryption.is_some());
+    if encrypted {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            t!("加密条目的外链不能生成取件码", "Links to encrypted items can't have a pickup code").to_string(),
+        ));
+    }
     let pickup_code = state
         .db
         .create_pickup_code(&share.code, Duration::minutes(LIFETIME_MINUTES))

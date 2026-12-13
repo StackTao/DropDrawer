@@ -870,5 +870,6 @@
   "e2eePairFingerprint": "Check the security code: {code}",
   "e2eePairFingerprintHint": "Make sure the new device shows the same code before you approve.",
   "e2eeFailed": "End-to-end encryption failed: {error}",
-  "e2eeTextItemName": "Text"
+  "e2eeTextItemName": "Text",
+  "e2eeShareNeedsKey": "This device doesn't have the encryption key yet, so it can't share encrypted items by link. Recover or approve this device under End-to-end encryption first."
 }

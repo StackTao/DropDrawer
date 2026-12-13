@@ -41,6 +41,10 @@ async fn resolve(
     kind: &str,
 ) -> Result<(String, DrawerItemRow, StdDuration, ExternalProvider, String), (StatusCode, String)> {
     let (share, item, remaining) = granted_item(state, ip, code, &request.item_id, &request.grant, false).await?;
+    // An outside service would only get ciphertext, and must not get the key.
+    if item.encryption.is_some() {
+        return Err(refused());
+    }
     let settings = state.runtime_settings().preview;
     let provider = settings
         .provider_for(&request.provider_id, &item.name, item.size)
@@ -340,7 +344,7 @@ async fn wopi_item(
     };
     let (_, item, _) = granted_item(state, ip, code, item_id, &token, false).await?;
     let settings = state.runtime_settings().preview;
-    if !settings.enabled || !settings.providers.iter().any(|p| p.kind == KIND_WOPI && p.claims(&item.name, item.size)) {
+    if item.encryption.is_some() || !settings.enabled || !settings.providers.iter().any(|p| p.kind == KIND_WOPI && p.claims(&item.name, item.size)) {
         return Err(refused());
     }
     Ok((item, token))

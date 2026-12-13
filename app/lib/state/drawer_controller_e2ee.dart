@@ -186,6 +186,32 @@ extension DrawerE2ee on DropDrawerController {
   }
 
   /// Forgets this device's keys for the account being signed out.
+  /// Wrapped content keys for a new link to [targets], or null when none is
+  /// encrypted. Without the account key such a link can't be made.
+  Map<String, dynamic>? _shareKeys(List<DrawerItem> targets) {
+    final sealed = targets.where((item) => item.encryption != null).toList();
+    if (sealed.isEmpty) return null;
+    if (e2ee.accountKey == null) throw StateError(l10n.e2eeShareNeedsKey);
+    final share = e2ee.newShareKey();
+    return {
+      'key_id': share.keyId,
+      'items': {for (final item in sealed) item.id: e2ee.wrapForShare(share, item.id, item.encryption!)},
+    };
+  }
+
+  /// The address to hand out for [link]: with its passcode when given, and
+  /// for encrypted items the key in the fragment, which browsers never send
+  /// to the server.
+  String shareLinkUrl(ShareLinkInfo link, {String? passcode}) {
+    final base = buildFullShareUrl(link.sharePath);
+    final query = passcode == null || passcode.isEmpty ? '' : '?p=${Uri.encodeQueryComponent(passcode)}';
+    final keyId = link.e2eeKeyId;
+    final key = keyId == null ? null : e2ee.shareKey(keyId);
+    if (key == null) return '$base$query';
+    final fragment = base64Url.encode(base64Decode(key)).replaceAll('=', '');
+    return '$base$query#k=$fragment';
+  }
+
   Future<void> _forgetE2eeKeys() async {
     final userId = _e2eeUser;
     e2ee.reset();

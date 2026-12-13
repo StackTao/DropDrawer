@@ -608,6 +608,9 @@ class ShareLinkInfo {
   final DateTime? expiresAt;
   final DateTime createdAt;
   final String sharePath;
+  /// Set for links to end-to-end encrypted items: the link's key is derived
+  /// from it, and travels only in the address's `#k=` fragment.
+  final String? e2eeKeyId;
 
   ShareLinkInfo({
     required this.code,
@@ -622,6 +625,7 @@ class ShareLinkInfo {
     this.expiresAt,
     required this.createdAt,
     required this.sharePath,
+    this.e2eeKeyId,
   });
 
   factory ShareLinkInfo.fromJson(Map<String, dynamic> json) => ShareLinkInfo(
@@ -640,6 +644,7 @@ class ShareLinkInfo {
         createdAt: DateTime.tryParse(json['created_at'] as String? ?? '') ??
             DateTime.now(),
         sharePath: json['share_path'] as String,
+        e2eeKeyId: json['e2ee_key_id'] as String?,
       );
 
   bool get isExpired =>

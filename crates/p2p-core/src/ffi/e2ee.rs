@@ -40,6 +40,12 @@ enum Request {
     /// The stored size of `plain_size` bytes.
     EncryptedLen { plain_size: u64, #[serde(default)] chunk_size: Option<u32> },
     Fingerprint { public_key: String },
+    /// A new share key id and the share key derived from it.
+    NewShareKey { account_key: String },
+    /// The share key for an existing share's key id.
+    ShareKey { account_key: String, share_key_id: String },
+    /// A content key wrapped by a share key for one item of that share.
+    WrapForShare { share_key: String, share_key_id: String, item_id: String, content_key: String },
 }
 
 fn b64(bytes: &[u8]) -> String {
@@ -148,6 +154,23 @@ fn handle(req: Request) -> Result<Value, String> {
             json!({ "stored_size": e2ee::encrypted_len(plain_size, chunk_size.unwrap_or(e2ee::DEFAULT_CHUNK)) })
         }
         Request::Fingerprint { public_key } => json!({ "fingerprint": e2ee::key_fingerprint(&*key(&public_key)?) }),
+        Request::NewShareKey { account_key } => {
+            let share_key_id = new_key_id();
+            let share_key = e2ee::share_key(&*key(&account_key)?, &share_key_id);
+            json!({ "share_key_id": share_key_id, "share_key": b64(share_key.as_ref()) })
+        }
+        Request::ShareKey { account_key, share_key_id } => {
+            if share_key_id.is_empty() {
+                return Err("missing share key id".into());
+            }
+            let share_key = e2ee::share_key(&*key(&account_key)?, &share_key_id);
+            json!({ "share_key": b64(share_key.as_ref()) })
+        }
+        Request::WrapForShare { share_key, share_key_id, item_id, content_key } => {
+            let aad = e2ee::share_key_aad(&share_key_id, &item_id);
+            let wrapped = e2ee::wrap_key(&*key(&share_key)?, &*key(&content_key)?, &aad);
+            json!({ "wrapped_key": b64(&wrapped) })
+        }
     })
 }
 
@@ -199,6 +222,25 @@ mod tests {
 
         let fp = ok(json!({"op": "fingerprint", "public_key": s(&device, "public_key")}));
         assert_eq!(s(&fp, "fingerprint").len(), 9);
+    }
+
+    #[test]
+    fn share_links_carry_a_key_every_device_can_rebuild() {
+        let account = ok(json!({"op": "new_account", "user_id": "u1"}));
+        let ak = s(&account, "account_key");
+        let share = ok(json!({"op": "new_share_key", "account_key": ak}));
+        let id = s(&share, "share_key_id");
+        let again = ok(json!({"op": "share_key", "account_key": ak, "share_key_id": id}));
+        assert_eq!(s(&again, "share_key"), s(&share, "share_key"));
+        let ck = ok(json!({"op": "new_content_key", "account_key": ak}));
+        let wrapped = ok(json!({
+            "op": "wrap_for_share", "share_key": s(&share, "share_key"), "share_key_id": id,
+            "item_id": "item-1", "content_key": s(&ck, "content_key"),
+        }));
+        let sk = key(&s(&share, "share_key")).unwrap();
+        let opened = e2ee::unwrap_key(&sk, &data(&s(&wrapped, "wrapped_key")).unwrap(), &e2ee::share_key_aad(&id, "item-1")).unwrap();
+        assert_eq!(b64(opened.as_ref()), s(&ck, "content_key"));
+        assert!(call(&json!({"op": "share_key", "account_key": ak, "share_key_id": ""}).to_string()).is_err());
     }
 
     #[test]

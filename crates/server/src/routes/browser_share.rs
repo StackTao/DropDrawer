@@ -227,7 +227,7 @@ async fn transfer_item(
     if let Some(token) = grant {
         let (share, item, _) = super::preview_grants::granted_item(state, ip, code, item_id, token, true).await?;
         validate_share_access(state, &share, passcode, false).await?;
-        return Ok((share, item));
+        return plain_only(share, item);
     }
     let share = lookup_public_share(state, ip, code)?;
     policy::ensure_share_access(state, &share.user_id)?;
@@ -244,7 +244,17 @@ async fn transfer_item(
                 t!("文件不在此分享中", "The file isn't part of this share").to_owned(),
             )
         })?;
-    Ok((share, item))
+    plain_only(share, item)
+}
+
+/// A device would send an encrypted item's plaintext, through this server
+/// when the direct path fails: encrypted items come only from the cloud copy,
+/// decrypted in the browser.
+fn plain_only(
+    share: crate::db::ShareLinkRow,
+    item: DrawerItemRow,
+) -> Result<(crate::db::ShareLinkRow, DrawerItemRow), Error> {
+    if item.encryption.is_some() { Err(unavailable()) } else { Ok((share, item)) }
 }
 
 pub(super) async fn offer(

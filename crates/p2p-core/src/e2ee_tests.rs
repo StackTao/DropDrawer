@@ -197,6 +197,25 @@ fn matches_the_published_test_vectors() {
     }
 }
 
+/// Share links: the share key comes from the account key and the share's
+/// key id, and wraps each item's content key for that share and item.
+#[test]
+fn matches_the_published_share_vectors() {
+    let raw = include_str!("../tests/e2ee_vectors.json");
+    let vectors: serde_json::Value = serde_json::from_str(raw).unwrap();
+    for v in vectors["share"].as_array().unwrap() {
+        let account: Key = hex(&v["account_key"]).try_into().unwrap();
+        let id = v["share_key_id"].as_str().unwrap();
+        let share = share_key(&account, id);
+        assert_eq!(share.to_vec(), hex(&v["share_key"]));
+        let aad = share_key_aad(id, v["item_id"].as_str().unwrap());
+        let content = unwrap_key(&share, &hex(&v["wrapped_key"]), &aad).unwrap();
+        assert_eq!(content.to_vec(), hex(&v["content_key"]));
+        assert_eq!(unwrap_key(&share, &hex(&v["wrapped_key"]), &share_key_aad(id, "other")), Err(E2eeError::Decrypt));
+        assert_ne!(*share_key(&account, "other"), *share);
+    }
+}
+
 fn hex(value: &serde_json::Value) -> Vec<u8> {
     let s = value.as_str().unwrap();
     (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()

@@ -249,8 +249,11 @@ extension DrawerSettings on DropDrawerController {
       throw StateError(l10n.selectAtLeastOneItem);
     }
 
+    // Only the cloud copy of an encrypted file can be decrypted in a browser.
+    final shareKeys = _shareKeys(targets);
     for (final item in targets) {
-      if (!browserShareEnabled && item.kind == 'file' && !item.cloudReady) {
+      final needsCloud = !browserShareEnabled || item.encryption != null;
+      if (needsCloud && item.kind == 'file' && !item.cloudReady) {
         final localPath = localFilePaths[item.id];
         if (localPath == null || !File(localPath).existsSync()) {
           throw StateError(l10n.fileOnlyOnSourceDevice(item.name));
@@ -274,6 +277,7 @@ extension DrawerSettings on DropDrawerController {
             passcode: passcode,
             expiresHours: expiresHours,
             maxDownloads: maxDownloads,
+            e2ee: shareKeys,
           )
         : await api.createBatchShareLink(
             itemIds: targets.map((e) => e.id).toList(),
@@ -281,11 +285,12 @@ extension DrawerSettings on DropDrawerController {
             passcode: passcode,
             expiresHours: expiresHours,
             maxDownloads: maxDownloads,
+            e2ee: shareKeys,
           );
     checkSession();
     await refreshShareLinks();
     checkSession();
-    statusBanner = l10n.shareLinkCreated(buildFullShareUrl(link.sharePath));
+    statusBanner = l10n.shareLinkCreated(shareLinkUrl(link));
     _changed();
     return link;
   }

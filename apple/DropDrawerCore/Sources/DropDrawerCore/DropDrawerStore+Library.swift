@@ -25,8 +25,10 @@ extension DropDrawerStore {
            (passcode ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             throw APIError.message(String(localized: "服务器要求外链必须设置提取码", bundle: Bundle.module))
         }
-        // Older servers require a cloud copy before creating a file share.
-        for item in targetItems where !browserShareEnabled && !item.isText && !item.cloudReady {
+        let shareKeys = try e2ee.shareKeys(for: targetItems)
+        // Older servers require a cloud copy before creating a file share, and
+        // only the cloud copy of an encrypted file can be opened in a browser.
+        for item in targetItems where (!browserShareEnabled || item.encryption != nil) && !item.isText && !item.cloudReady {
             guard self.api === api else { throw CancellationError() }
             if let local = localFileURL(for: item.id) {
                 await cacheItemToCloud(itemId: item.id, fileURL: local)
@@ -39,7 +41,8 @@ extension DropDrawerStore {
                 itemId: only.id,
                 passcode: passcode,
                 expiresHours: expiresHours,
-                maxDownloads: maxDownloads
+                maxDownloads: maxDownloads,
+                e2ee: shareKeys
             )
         } else {
             info = try await api.createBatchShareLink(
@@ -47,7 +50,8 @@ extension DropDrawerStore {
                 title: title,
                 passcode: passcode,
                 expiresHours: expiresHours,
-                maxDownloads: maxDownloads
+                maxDownloads: maxDownloads,
+                e2ee: shareKeys
             )
         }
         guard self.api === api else { throw CancellationError() }

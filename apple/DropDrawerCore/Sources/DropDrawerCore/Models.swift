@@ -341,6 +341,9 @@ public struct ShareLinkInfo: Codable, Sendable, Equatable, Identifiable {
     public let expiresAt: Date?
     public let createdAt: Date
     public let sharePath: String
+    /// Set for links to end-to-end encrypted items: the link's key is derived
+    /// from it and travels only in the address's `#k=` fragment.
+    public let e2eeKeyId: String?
 
     enum CodingKeys: String, CodingKey {
         case code
@@ -355,6 +358,7 @@ public struct ShareLinkInfo: Codable, Sendable, Equatable, Identifiable {
         case expiresAt = "expires_at"
         case createdAt = "created_at"
         case sharePath = "share_path"
+        case e2eeKeyId = "e2ee_key_id"
     }
 
     public init(from decoder: Decoder) throws {
@@ -371,6 +375,7 @@ public struct ShareLinkInfo: Codable, Sendable, Equatable, Identifiable {
         expiresAt = DateParsing.parse(try c.decodeIfPresent(String.self, forKey: .expiresAt))
         createdAt = DateParsing.parse(try c.decodeIfPresent(String.self, forKey: .createdAt)) ?? Date()
         sharePath = try c.decode(String.self, forKey: .sharePath)
+        e2eeKeyId = try c.decodeIfPresent(String.self, forKey: .e2eeKeyId)
     }
 
     public var isExpired: Bool {

@@ -8,6 +8,17 @@ impl Database {
         row: &ShareLinkRow,
         item_ids: &[String],
     ) -> anyhow::Result<()> {
+        self.create_share_link_with_keys(row, item_ids, None)
+    }
+
+    /// Creates a link; `keys` holds the wrapped content keys of its encrypted
+    /// items, written in the same transaction.
+    pub fn create_share_link_with_keys(
+        &self,
+        row: &ShareLinkRow,
+        item_ids: &[String],
+        keys: Option<&protocol::ShareKeys>,
+    ) -> anyhow::Result<()> {
         let mut conn = self.lock_conn();
         // All or nothing: a failure part way must not leave a live share
         // exposing only some of the selected items.
@@ -29,10 +40,13 @@ impl Database {
         )?;
         for (idx, iid) in item_ids.iter().enumerate() {
             tx.execute(
-                "INSERT OR IGNORE INTO share_link_items (share_code, item_id, position)
-                 VALUES (?1, ?2, ?3)",
-                params![row.code, iid, idx as i64],
+                "INSERT OR IGNORE INTO share_link_items (share_code, item_id, position, wrapped_key)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![row.code, iid, idx as i64, keys.and_then(|k| k.items.get(iid))],
             )?;
+        }
+        if let Some(keys) = keys {
+            tx.execute("UPDATE share_links SET e2ee_key_id = ?1 WHERE code = ?2", params![keys.key_id, row.code])?;
         }
         tx.commit()?;
         Ok(())

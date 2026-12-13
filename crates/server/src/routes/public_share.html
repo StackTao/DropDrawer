@@ -359,6 +359,14 @@ const T = EN ? {
   reportSubmit: "Send report", reportCancel: "Cancel", reportClose: "Close",
   riskyFile: "This share contains a program or installer. Only run it if you trust the sender; programs can take over your device.",
   reportSent: "Thanks. The administrator will review this share.",
+  sealed: {
+    note: "End-to-end encrypted. Files are decrypted in this browser; the server can't read them.",
+    nokey: "This link is missing its key. Open the complete link from the sender. Reloading the page also drops the key.",
+    damaged: "Can't decrypt this item. The link may be incomplete, or the file is damaged.",
+    unavailable: "Can't load decryption. Open the complete link again.",
+    notUploaded: "This encrypted file hasn't finished uploading. Try again later.",
+  },
+  decrypting: n => `Downloading and decrypting… ${n}%`,
 } : {
   cantOpen: "无法访问该分享",
   count: n => `共 ${n} 项 · `,
@@ -444,11 +452,44 @@ const T = EN ? {
   reportSubmit: "提交举报", reportCancel: "取消", reportClose: "关闭",
   riskyFile: "此分享包含程序或安装包。只在信任发送方时运行，程序可以控制你的设备。",
   reportSent: "已收到举报，管理员会尽快处理。",
+  sealed: {
+    note: "端到端加密：文件在此浏览器中解密，服务器无法读取。",
+    nokey: "链接缺少密钥。请打开发送方给你的完整链接；刷新页面也会丢失密钥。",
+    damaged: "无法解密此条目，链接可能不完整或文件已损坏。",
+    unavailable: "无法加载解密组件，请重新打开完整链接。",
+    notUploaded: "这个加密文件还没上传完，请稍后再试。",
+  },
+  decrypting: n => `正在下载并解密… ${n}%`,
 };
 let currentPasscode = new URLSearchParams(location.search).get("p") || "";
 
-// A sandboxed srcdoc inherits its base URL. Keep legacy passcodes out of it.
-if (currentPasscode) history.replaceState(null, "", location.pathname);
+// A sandboxed srcdoc inherits its base URL. Keep legacy passcodes and the key
+// of an encrypted share (`#k=`, docs/E2EE.md §4.4) out of it: memory only.
+const linkHash = location.hash;
+if (currentPasscode || /(^#|&)k=/.test(linkHash)) history.replaceState(null, "", location.pathname);
+let e2eeModule = null;
+function e2eeKit() {
+  e2eeModule ??= import("/api/preview/docs/__DOC_VERSION__/e2ee.mjs").catch(() => {
+    e2eeModule = null;
+    throw new Error(T.sealed.unavailable);
+  });
+  return e2eeModule;
+}
+// Encrypted items get their content key and opened text, or `sealed` saying why not.
+async function openSealed(items) {
+  if (!items.some(item => item.encryption)) return items;
+  try {
+    const kit = await e2eeKit();
+    return await kit.openItems(items, kit.linkKeyFromHash(linkHash));
+  } catch {
+    return items.map(item => item.encryption ? { ...item, text_content: null, sealed: "unavailable" } : item);
+  }
+}
+function sealedNotice(items) {
+  if (!items.some(item => item.encryption)) return "";
+  const problem = items.find(item => item.sealed)?.sealed;
+  return problem ? `<p class="err">${T.sealed[problem]}</p>` : `<p class="preview-note">${T.sealed.note}</p>`;
+}
 const embedded = /MicroMessenger|\bQQ\/|QQTheme|Qzone/i.test(window.navigator && window.navigator.userAgent || "");
 
 function fmtBytes(b) {
@@ -602,7 +643,8 @@ async function load(errMsg, preloaded) {
   }
   visitsEnabled = !!d.visit_supported;
   if (d.visit) rememberVisit(d, Date.now());
-  const items = Array.isArray(d.items) ? d.items : [];
+  const items = await openSealed(Array.isArray(d.items) ? d.items : []);
+  const sealedNote = sealedNotice(items);
   const countInfo = d.item_count > 1 ? T.count(d.item_count) : "";
   const limitInfo = `<span id="usage">${T.downloads(d.download_count, d.max_downloads)}</span>`;
   usage = { count: d.download_count, max: d.max_downloads };
@@ -626,7 +668,7 @@ async function load(errMsg, preloaded) {
   const hint = [viewerAvailable ? "" : viewerNotice,
     d.max_downloads && (visitsEnabled || (viewerAvailable && items.some(previewType))) ? T.counted : ""
   ].filter(Boolean).join(" ");
-  const notice = riskNotice(items) + (items.some(item => item.kind === "file")
+  const notice = sealedNote + riskNotice(items) + (items.some(item => item.kind === "file")
     ? `<p id="viewer-notice" class="preview-note" ${hint ? "" : "hidden"}>${hint}</p>` : "");
   if (items.length > 1) {
     const fileItems = items.filter(it => it.kind === "file");
@@ -638,7 +680,7 @@ async function load(errMsg, preloaded) {
               <div class="bundle-title">${esc(it.name)}</div>
               <div class="bundle-sub">${T.textSnippet} · ${fmtBytes(it.size)}</div>
             </div>
-            <button class="mini-btn" onclick="copyBundleText(${idx}, this)">${T.copyText}</button>
+            <button class="mini-btn" ${it.sealed ? "disabled" : ""} onclick="copyBundleText(${idx}, this)">${T.copyText}</button>
           </div>
         `;
       }
@@ -666,13 +708,15 @@ async function load(errMsg, preloaded) {
   }
 
   if (d.kind === "text") {
+    const text = items[0] && items[0].encryption ? items[0].text_content : d.text_content;
     el.innerHTML = `
       <p class="name">${esc(d.name)}</p>
       <p class="meta">${T.textSnippet} · ${fmtBytes(d.size)}${expInfo}</p>
-      <pre class="text-box" id="txt">${esc(d.text_content || "")}</pre>
-      <button onclick="copyTxt(this)">${T.copyAllText}</button>
+      ${sealedNote}
+      <pre class="text-box" id="txt">${esc(text || "")}</pre>
+      <button ${text == null ? "disabled" : ""} onclick="copyTxt(this)">${T.copyAllText}</button>
     `;
-    window._sharedText = d.text_content || "";
+    window._sharedText = text || "";
     return;
   }
 
@@ -876,7 +920,7 @@ function offerSaveOptions(item, blob, output, cloud) {
 }
 
 function savePreview(item, blob, output) {
-  offerSaveOptions(item, blob, output, item.cloud_ready && liveGrant(item));
+  offerSaveOptions(item, blob, output, item.cloud_ready && !item.encryption && liveGrant(item));
   // Never expose uploaded HTML as a same-origin navigable HTML blob.
   const url = URL.createObjectURL(blob.slice(0, undefined, "application/octet-stream"));
   const link = document.createElement("a");
@@ -917,7 +961,8 @@ async function receiveLan(item, ...args) {
 }
 
 async function readPreview(item, signal, url, progress = text => { message.textContent = text; }) {
-  if (!embedded || !item.cloud_ready) {
+  // A device would hand over plaintext; encrypted items come from the cloud copy.
+  if ((!embedded || !item.cloud_ready) && !item.encryption) {
     try {
       return await receiveLan(item,
         n => { if (!signal.aborted) progress(T.transferring(n)); },
@@ -938,6 +983,7 @@ async function readCloudBlob(item, url, signal, progress) {
     throw new Error(T.stopped);
   }
   if (!response.ok) throw new Error(await response.text());
+  if (item.encryption) return readSealedBlob(item, response, signal, progress);
   if (!response.body || !response.body.getReader) {
     const blob = await response.blob();
     if (blob.size !== item.size) throw new Error(T.previewError);
@@ -965,6 +1011,51 @@ async function readCloudBlob(item, url, signal, progress) {
   return new Blob(chunks);
 }
 
+async function readSealedBlob(item, response, signal, progress) {
+  const kit = await e2eeKit();
+  const parts = [];
+  try {
+    await kit.readSealed(response, item, part => {
+      if (signal.aborted) throw new Error(T.stopped);
+      parts.push(part);
+    }, n => progress(T.cloud + " · " + n + "%"));
+  } catch (error) {
+    throw error instanceof kit.SealedError ? new Error(T.sealed.damaged) : error;
+  }
+  return new Blob(parts);
+}
+
+// A file picker writes a large decrypted file straight to disk. It needs the
+// click, so it is asked for before anything is awaited.
+async function sealedTarget(item) {
+  if (embedded || typeof window.showSaveFilePicker !== "function") return null;
+  try {
+    return await (await window.showSaveFilePicker({ suggestedName: item.name })).createWritable();
+  } catch (error) {
+    if (error.name === "AbortError") throw new Error(T.stopped);
+    return null;
+  }
+}
+
+async function saveSealed(item, url, sink, output) {
+  const kit = await e2eeKit();
+  try {
+    const source = url ? url + "&download=1" : await buildDlUrl(item.id);
+    const response = await fetch(source, { cache: "no-store", signal: pageLifetime?.signal });
+    if (!response.ok) throw new Error((await response.text()) || T.cantOpen);
+    const parts = [];
+    await kit.readSealed(response, item, part => sink ? sink.write(part) : parts.push(part),
+      n => { output().textContent = T.decrypting(n); });
+    if (sink) await sink.close();
+    output().textContent = T.saved;
+    if (!sink) savePreview(item, new Blob(parts), output());
+    if (url) refreshUsage(url);
+  } catch (error) {
+    if (sink) sink.abort().catch(() => {});
+    throw error instanceof kit.SealedError ? new Error(T.sealed.damaged) : error;
+  }
+}
+
 let expiryTimer;
 function showExpiry(item) {
   clearTimeout(expiryTimer);
@@ -973,7 +1064,7 @@ function showExpiry(item) {
   const warning = 5 * 60 * 1000;
   document.getElementById("preview-expiry").textContent = remaining <= 0 ? T.ended :
     remaining <= warning ? T.expiring : T.grantUntil(new Date(expires).toLocaleString(LOCALE));
-  if (remaining > 0 && item.cloud_ready) {
+  if (remaining > 0 && item.cloud_ready && !item.encryption) {
     document.getElementById("preview-expiry").append(" · ", cloudLink(item, liveGrant(item)));
   }
   if (remaining > 0) expiryTimer = setTimeout(() => showExpiry(item),
@@ -1094,7 +1185,7 @@ async function openPreview(idx, external = false, interactive = false) {
   // Ranged reads of the cloud copy: no waiting for the whole file, and seeking
   // works. External services read the same grant URL from their servers.
   const ranged = type === "external"
-    || ((media || type === "pdf" || type === "archive") && item.cloud_ready && !previews.has(item.id));
+    || (!item.encryption && (media || type === "pdf" || type === "archive") && item.cloud_ready && !previews.has(item.id));
   let url = null;
   let receiving = false;
   try {
@@ -1275,11 +1366,15 @@ async function downloadFile(idx, fromViewer = false) {
   button.disabled = true;
   if (fromViewer) save.disabled = true;
   try {
+    if (item.encryption && !item.contentKey) throw new Error(T.sealed[item.sealed || "nokey"]);
+    if (item.encryption && !item.cloud_ready) throw new Error(T.sealed.notUploaded);
+    const sink = item.encryption ? await sealedTarget(item) : null;
     // Once a grant exists, never silently switch to a separately counted URL.
     const signal = pageLifetime?.signal;
     const attachment = s => requestGrant(item, s, true);
     const url = visitsEnabled ? await (signal ? withIdleLimit(signal, attachment) : attachment())
       : grants.has(item.id) ? await previewGrant(item, signal) : null;
+    if (item.encryption) return await saveSealed(item, url, sink, output);
     const token = url ? (visitsEnabled ? downloads : grants).get(item.id).grant : undefined;
     output().textContent = T.connecting;
     try {

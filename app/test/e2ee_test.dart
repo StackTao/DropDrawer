@@ -147,6 +147,60 @@ void main() {
     expect(controller.items.single.textContent, 'hi');
   }, skip: native ? false : 'native library not built');
 
+  test('links to encrypted items carry wrapped keys, and the key only in the fragment', () async {
+    SharedPreferences.setMockInitialValues({});
+    final controller = DropDrawerController();
+    addTearDown(controller.dispose);
+    controller.deviceId = 'local';
+    controller.serverUrl = 'https://drop.example.com/';
+    expect(controller.p2p.loadLibrary(), isTrue);
+    final e2ee = controller.e2ee..store = MemoryE2eeKeyStore();
+    final account = e2ee.newAccount('u1');
+    e2ee.state = const E2eeState(enabled: true, keyEpoch: 1);
+    e2ee.keys = e2ee.newDeviceKeys().withAccountKey(account.accountKey);
+    final content = e2ee.newContent(10);
+    final sealed = DrawerItem.fromJson({..._itemJson(encryption: content.record.toJson(), size: e2ee.storedSize(10)), 'id': 'f1'});
+    final plain = DrawerItem.fromJson({..._itemJson(), 'id': 'p1'});
+
+    final sent = <Map<String, dynamic>>[];
+    final client = MockClient((req) async {
+      if (req.method == 'GET') return http.Response('[]', 200);
+      final body = jsonDecode(req.body) as Map<String, dynamic>;
+      sent.add(body);
+      final keyId = (body['e2ee'] as Map<String, dynamic>?)?['key_id'];
+      return http.Response(jsonEncode({
+        'code': 'c1', 'item_id': 'f1', 'item_name': 'n', 'has_passcode': false, 'download_count': 0,
+        'created_at': '2026-12-13T00:00:00Z', 'share_path': '/s/c1', 'e2ee_key_id': ?keyId,
+      }), 200);
+    });
+    controller.debugApi = ApiClient(baseUrl: 'https://drop.example.com', token: 't');
+    final link = await http.runWithClient(
+      () => controller.createShareLinkForItems([sealed, plain], title: 'both'),
+      () => client,
+    );
+    final keys = sent.single['e2ee'] as Map<String, dynamic>;
+    expect((keys['items'] as Map).keys, ['f1'], reason: 'only encrypted items get a key');
+    expect(link.e2eeKeyId, keys['key_id']);
+
+    // The link's key, rebuilt from its id, opens the wrapped content key
+    // under the share's own AAD (the browser does the same).
+    final shareKey = e2ee.shareKey(link.e2eeKeyId!)!;
+    final url = controller.shareLinkUrl(link, passcode: 'ab 1');
+    expect(url, startsWith('https://drop.example.com/s/c1?p=ab+1#k='));
+    expect(base64Url.decode(base64Url.normalize(url.split('#k=').last)), base64Decode(shareKey));
+    final rewrapped = e2ee.wrapForShare((keyId: link.e2eeKeyId!, key: shareKey), 'f1', content.record);
+    expect(base64Decode(rewrapped).length, base64Decode(keys['items']['f1'] as String).length);
+
+    // Without the account key there is no link key, and no new keyed link.
+    e2ee.keys = E2eeKeys(secretKey: e2ee.keys!.secretKey, publicKey: e2ee.keys!.publicKey);
+    expect(controller.shareLinkUrl(link), 'https://drop.example.com/s/c1');
+    await expectLater(
+      http.runWithClient(() => controller.createShareLinkForItems([sealed]), () => client),
+      throwsStateError,
+    );
+    expect(sent, hasLength(1));
+  }, skip: native ? false : 'native library not built');
+
   test('the memory key store keeps keys per server and account', () async {
     final store = MemoryE2eeKeyStore();
     const keys = E2eeKeys(secretKey: 's', publicKey: 'p', accountKey: 'a');

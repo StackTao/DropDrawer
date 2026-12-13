@@ -161,6 +161,8 @@ public enum E2eeCrypto {
         var data: String?
         var stored_size: Int64?
         var fingerprint: String?
+        var share_key_id: String?
+        var share_key: String?
     }
 
     private struct Envelope: Decodable {
@@ -243,6 +245,25 @@ public enum E2eeCrypto {
             "op": "unwrap_content_key", "account_key": accountKey,
             "key_id": record.keyId, "wrapped_key": record.wrappedKey,
         ]).content_key)
+    }
+
+    /// A new share link's key, derived from the account key and a fresh id,
+    /// so any device with the account key rebuilds it (docs/E2EE.md §4.4).
+    public static func newShareKey(accountKey: String) throws -> (keyId: String, key: String) {
+        let k = try call(["op": "new_share_key", "account_key": accountKey])
+        return (try field(k.share_key_id), try field(k.share_key))
+    }
+
+    public static func shareKey(accountKey: String, keyId: String) throws -> String {
+        try field(call(["op": "share_key", "account_key": accountKey, "share_key_id": keyId]).share_key)
+    }
+
+    /// A content key wrapped for a share link, bound to its key id and the item.
+    public static func wrapForShare(shareKey: String, keyId: String, itemId: String, contentKey: String) throws -> String {
+        try field(call([
+            "op": "wrap_for_share", "share_key": shareKey, "share_key_id": keyId,
+            "item_id": itemId, "content_key": contentKey,
+        ]).wrapped_key)
     }
 
     /// base64 `DDE1` ciphertext of `plain`.
@@ -369,6 +390,40 @@ public struct E2eeSession: Sendable, Equatable {
     /// Devices waiting for the account key, other than `thisDevice`.
     public func waitingDevices(except thisDevice: String?) -> [E2eeDeviceKey] {
         state.devices.filter { $0.waiting && $0.deviceId != thisDevice }
+    }
+
+    /// Wrapped content keys for a new link to `items` (the request's `e2ee`
+    /// field), or nil when none is encrypted.
+    public func shareKeys(for items: [DrawerItem]) throws -> [String: Any]? {
+        let sealed = items.filter { $0.encryption != nil }
+        guard !sealed.isEmpty else { return nil }
+        guard let accountKey else { throw E2eeError.needsKey }
+        let share = try E2eeCrypto.newShareKey(accountKey: accountKey)
+        var wrapped: [String: String] = [:]
+        for item in sealed {
+            let ck = try E2eeCrypto.contentKey(accountKey: accountKey, record: item.encryption!)
+            wrapped[item.id] = try E2eeCrypto.wrapForShare(shareKey: share.key, keyId: share.keyId, itemId: item.id, contentKey: ck)
+        }
+        return ["key_id": share.keyId, "items": wrapped]
+    }
+
+    /// `base` (the link's address) with its passcode, and for a link to
+    /// encrypted items the key in the `#k=` fragment, which browsers never
+    /// send to the server. Without the account key, no fragment.
+    public func shareAddress(_ base: String, link: ShareLinkInfo, passcode: String? = nil) -> String {
+        var url = base
+        if let passcode, !passcode.isEmpty,
+           let encoded = passcode.addingPercentEncoding(withAllowedCharacters: .alphanumerics) {
+            url += "?p=\(encoded)"
+        }
+        guard let keyId = link.e2eeKeyId, let accountKey,
+              let key = try? E2eeCrypto.shareKey(accountKey: accountKey, keyId: keyId),
+              let raw = Data(base64Encoded: key) else { return url }
+        let fragment = raw.base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+        return url + "#k=" + fragment
     }
 
     /// `item` with its text and thumbnail decrypted when this device can;

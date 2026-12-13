@@ -40,7 +40,7 @@ export const defaultConfig = {
   formats: allFormatsConfig.formats.filter(f => !OFF_BY_DEFAULT.includes(f.category)),
 };
 
-function page(items = [], userAgent = "", config = allFormatsConfig) {
+function page(items = [], userAgent = "", config = allFormatsConfig, extra = {}) {
   const elements = new Map();
   const saved = [];
   const element = () => ({
@@ -74,6 +74,8 @@ function page(items = [], userAgent = "", config = allFormatsConfig) {
   let issued = 0;
   const context = vm.createContext({
     fetch: async (url, options) => {
+      const answer = extra.fetch && await extra.fetch(url, options);
+      if (answer) return answer;
       if (url.endsWith("/preview-grant")) return Response.json({ grant: "test-" + ++issued, expires_in: 7200 });
       if (options.method === "HEAD") return new Response(null, { headers: { "x-share-download-count": String(issued) } });
       throw new Error("unexpected request");
@@ -87,6 +89,7 @@ function page(items = [], userAgent = "", config = allFormatsConfig) {
     Option: class { constructor(text, value) { this.text = text; this.value = value; } },
     crypto, URLSearchParams, Blob, AbortController, TextDecoder, clearTimeout, setTimeout: () => 1,
     URL: { createObjectURL: () => "blob:test", revokeObjectURL() {} },
+    ...extra.globals,
   });
   vm.runInContext(viewer, context);
   vm.runInContext(script, context);
@@ -954,4 +957,103 @@ test("preview refusal distinguishes unsupported media from the limited page cach
   vm.runInContext("usage = { max: 1 }", p);
   assert.match(p.previewButton(file("clip.avi"), 0, ""), /can't play/);
   assert.match(p.previewButton({ ...file("clip.mp4", 65 * MB), cloud_ready: false }, 0, ""), /64 MiB/);
+});
+
+// Encrypted shares (docs/E2EE.md §4.4): the key comes from `#k=`, leaves the
+// address bar at once, and everything is read from the cloud copy and
+// decrypted here. Content is sealed independently with node:crypto.
+async function sealedShare() {
+  const { createCipheriv, randomBytes } = await import("node:crypto");
+  const e2ee = await import("../src/routes/preview/e2ee.mjs");
+  const linkKey = randomBytes(32);
+  const keyId = "s7Kq2LmZ";
+  const wrap = (id, ck) => {
+    const nonce = randomBytes(12);
+    const c = createCipheriv("aes-256-gcm", linkKey, nonce);
+    c.setAAD(Buffer.from(`dd-share-v1\0${keyId}\0${id}`));
+    return Buffer.concat([nonce, c.update(ck), c.final(), c.getAuthTag()]).toString("base64");
+  };
+  const seal = (ck, plain) => {
+    const header = Buffer.alloc(17);
+    header.write("DDE1");
+    header[4] = 1;
+    header.writeUInt32BE(4096, 6);
+    randomBytes(7).copy(header, 10);
+    const parts = [header];
+    const count = Math.max(1, Math.ceil(plain.length / 4096));
+    for (let i = 0; i < count; i++) {
+      const iv = Buffer.concat([header.subarray(10), Buffer.alloc(5)]);
+      iv.writeUInt32BE(i, 7);
+      iv[11] = i === count - 1 ? 1 : 0;
+      const c = createCipheriv("aes-256-gcm", ck, iv);
+      c.setAAD(header);
+      parts.push(c.update(plain.subarray(i * 4096, (i + 1) * 4096)), c.final(), c.getAuthTag());
+    }
+    return Buffer.concat(parts);
+  };
+  const plain = Buffer.from("secret notes\n".repeat(700));
+  const [ckText, ckFile] = [randomBytes(32), randomBytes(32)];
+  const sealedFile = seal(ckFile, plain);
+  const encryption = (id, ck, stored) => ({ chunk_size: 4096, stored_size: stored, key_id: keyId, wrapped_key: wrap(id, ck) });
+  const sealedText = seal(ckText, Buffer.from("你好"));
+  const items = [
+    { id: "t1", name: "Text", kind: "text", size: 6, text_content: sealedText.toString("base64"), encryption: encryption("t1", ckText, sealedText.length) },
+    { ...file("notes.txt", plain.length), encryption: encryption("f1", ckFile, sealedFile.length), id: "f1" },
+  ];
+  const meta = { items, item_count: 2, download_count: 0, max_downloads: null, size: 6 + plain.length };
+  const requests = [];
+  const replaced = [];
+  const blobs = [];
+  const config = { ...allFormatsConfig, providers: [{ name: "Viewer", extensions: ["docx"], max_bytes: MB }] };
+  const open = hash => page([], "", config, {
+    fetch: async url => {
+      requests.push(url);
+      return url.includes("/preview/f1") || url.includes("item_id=f1") ? new Response(sealedFile) : null;
+    },
+    globals: {
+      location: { search: "", hash, pathname: "/s/x", origin: "https://drawer.example" },
+      history: { replaceState: (...args) => replaced.push(args) },
+      URL: { createObjectURL: blob => { blobs.push(blob); return "blob:test"; }, revokeObjectURL() {} },
+    },
+  });
+  return { e2ee, meta, plain, requests, replaced, blobs, open, hash: "#k=" + linkKey.toString("base64url") };
+}
+
+test("an encrypted share opens with the link's key and is read only from the cloud copy", async () => {
+  const s = await sealedShare();
+  const { context: p, get, saved } = s.open(s.hash);
+  assert.equal(s.replaced.length, 1, "the key leaves the address bar");
+  p.e2eeKit = async () => s.e2ee;
+  // A device would hand over plaintext.
+  let lan = 0;
+  p.window.receiveLanShare = async () => { lan++; return new Blob(["plain"]); };
+  await p.load(null, s.meta);
+  assert.match(get("app").innerHTML, /End-to-end encrypted/);
+  assert.equal(p.window._bundleItems[0].text_content, "你好");
+  const sealedFile = p.window._bundleItems[1];
+  assert.equal(p.previewType(sealedFile), "text");
+  assert.equal(p.previewProvider({ ...sealedFile, name: "x.docx" }), null);
+  assert.ok(p.previewProvider({ ...sealedFile, encryption: undefined, name: "x.docx" }), "the service is there for plain files");
+
+  await p.downloadFile(1);
+  assert.deepEqual(saved, ["notes.txt"]);
+  assert.equal(get("status-1").textContent, vm.runInContext("T.saved", p));
+  assert.equal(await s.blobs[0].text(), s.plain.toString(), "the saved file is the plaintext");
+  await p.openPreview(1);
+  assert.equal(get("preview-body").child.textContent, s.plain.toString());
+  assert.ok(s.requests.some(url => url.includes("/preview/f1")), "the preview read the cloud copy");
+  assert.equal(lan, 0);
+});
+
+test("without the key an encrypted share stays locked", async () => {
+  const s = await sealedShare();
+  const { context: p, get } = s.open("");
+  p.e2eeKit = async () => s.e2ee;
+  await p.load(null, s.meta);
+  assert.match(get("app").innerHTML, /missing its key/);
+  assert.equal(p.window._bundleItems[0].text_content, null);
+  assert.equal(p.previewType(p.window._bundleItems[1]), null);
+  await p.downloadFile(1);
+  assert.match(get("status-1").textContent, /missing its key/);
+  assert.equal(s.requests.length, 0);
 });

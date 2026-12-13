@@ -3364,4 +3364,8 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get e2eeTextItemName => 'Text';
+
+  @override
+  String get e2eeShareNeedsKey =>
+      'This device doesn\'t have the encryption key yet, so it can\'t share encrypted items by link. Recover or approve this device under End-to-end encryption first.';
 }

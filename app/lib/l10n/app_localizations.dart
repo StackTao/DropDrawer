@@ -5337,6 +5337,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'文字'**
   String get e2eeTextItemName;
+
+  /// No description provided for @e2eeShareNeedsKey.
+  ///
+  /// In zh, this message translates to:
+  /// **'这台设备还没有加密密钥，不能为加密条目生成外链。请先在「端到端加密」里恢复或批准这台设备。'**
+  String get e2eeShareNeedsKey;
 }
 
 class _AppLocalizationsDelegate

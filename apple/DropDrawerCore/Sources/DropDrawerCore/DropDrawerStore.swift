@@ -382,6 +382,11 @@ public final class DropDrawerStore: ObservableObject {
         return "\(base)\(sharePath)"
     }
 
+    /// The address to hand out for `link`; see `E2eeSession.shareAddress`.
+    public func shareURL(for link: ShareLinkInfo, passcode: String? = nil) -> String {
+        e2ee.shareAddress(buildFullShareURL(link.sharePath), link: link, passcode: passcode)
+    }
+
     public func privacyNoticeURL() -> URL? {
         let base = serverUrl
             .trimmingCharacters(in: .whitespacesAndNewlines)

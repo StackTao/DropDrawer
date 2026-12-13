@@ -3,7 +3,7 @@
 //! key that opens anything. `DDE1` sizes follow `p2p-core/src/e2ee.rs`.
 
 use base64::{engine::general_purpose::STANDARD, Engine};
-use protocol::ItemEncryption;
+use protocol::{ItemEncryption, ShareKeys};
 
 pub const SCHEME: &str = "dde1";
 pub const MAGIC: &[u8; 4] = b"DDE1";
@@ -65,11 +65,27 @@ pub fn check_item(
     let well_formed = enc.scheme == SCHEME
         && (MIN_CHUNK..=MAX_CHUNK).contains(&enc.chunk_size)
         && is_key(&enc.wrapped_key, WRAPPED_KEY_LEN)
-        && (1..=64).contains(&enc.key_id.len())
-        && enc.key_id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        && is_key_id(&enc.key_id)
         && encrypted_len(enc.plain_size, enc.chunk_size) == Some(size)
         && text.is_none_or(is_sealed_inline)
         && thumbnail.is_none_or(is_sealed_inline);
+    if well_formed { Ok(()) } else { Err(Invalid::Malformed) }
+}
+
+fn is_key_id(id: &str) -> bool {
+    (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+
+/// Checks a new share link's wrapped keys: exactly one per encrypted item
+/// (`encrypted`), none otherwise. A link without encrypted items has no keys.
+pub fn check_share_keys(keys: Option<&ShareKeys>, encrypted: &[&str]) -> Result<(), Invalid> {
+    let Some(keys) = keys else {
+        return if encrypted.is_empty() { Ok(()) } else { Err(Invalid::Malformed) };
+    };
+    let well_formed = !encrypted.is_empty()
+        && is_key_id(&keys.key_id)
+        && keys.items.len() == encrypted.len()
+        && encrypted.iter().all(|id| keys.items.get(*id).is_some_and(|w| is_key(w, WRAPPED_KEY_LEN)));
     if well_formed { Ok(()) } else { Err(Invalid::Malformed) }
 }
 
@@ -86,6 +102,25 @@ mod tests {
             key_id: "4f1c".into(),
             plain_size,
         }
+    }
+
+    #[test]
+    fn share_keys_cover_exactly_the_encrypted_items() {
+        let wrapped = STANDARD.encode([7u8; WRAPPED_KEY_LEN]);
+        let keys = |pairs: &[(&str, &str)]| ShareKeys {
+            key_id: "s7Kq2".into(),
+            items: pairs.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect(),
+        };
+        assert_eq!(check_share_keys(None, &[]), Ok(()));
+        assert_eq!(check_share_keys(None, &["a"]), Err(Invalid::Malformed));
+        assert_eq!(check_share_keys(Some(&keys(&[("a", &wrapped)])), &["a"]), Ok(()));
+        assert_eq!(check_share_keys(Some(&keys(&[("a", &wrapped)])), &[]), Err(Invalid::Malformed));
+        assert_eq!(check_share_keys(Some(&keys(&[("a", &wrapped), ("b", &wrapped)])), &["a"]), Err(Invalid::Malformed));
+        assert_eq!(check_share_keys(Some(&keys(&[("b", &wrapped)])), &["a"]), Err(Invalid::Malformed));
+        assert_eq!(check_share_keys(Some(&keys(&[("a", "c2hvcnQ=")])), &["a"]), Err(Invalid::Malformed));
+        let mut bad_id = keys(&[("a", &wrapped)]);
+        bad_id.key_id = "a b".into();
+        assert_eq!(check_share_keys(Some(&bad_id), &["a"]), Err(Invalid::Malformed));
     }
 
     #[test]

@@ -111,6 +111,41 @@ struct E2eeTests {
         #expect(team.record == nil && team.text == "hi" && team.size == 2)
     }
 
+    @Test("Links to encrypted items carry wrapped keys, and the key only in the fragment")
+    func shareLinks() throws {
+        let account = try E2eeCrypto.newAccount(userId: "u1")
+        var session = E2eeSession()
+        session.state = E2eeState(enabled: true, keyEpoch: 1)
+        session.keys = try E2eeCrypto.newDeviceKeys().with(accountKey: account.accountKey)
+        let content = try E2eeCrypto.newContent(accountKey: account.accountKey, keyEpoch: 1, plainSize: 10)
+        let sealed = try JSONDecoder().decode(DrawerItem.self, from: itemJSON(
+            encryption: content.record, size: E2eeCrypto.storedSize(plainSize: 10)))
+        let plain = try JSONDecoder().decode(DrawerItem.self, from: itemJSON(encryption: nil, size: 3))
+
+        #expect(try session.shareKeys(for: [plain]) == nil)
+        let keys = try #require(try session.shareKeys(for: [sealed]))
+        let keyId = try #require(keys["key_id"] as? String)
+        let wrapped = try #require(keys["items"] as? [String: String])
+        #expect(Array(wrapped.keys) == [sealed.id])
+        #expect(Data(base64Encoded: wrapped[sealed.id]!)?.count == 60)
+
+        let json = #"{"code":"c1","item_id":"i","item_name":"n","created_at":"2026-12-13T00:00:00Z","share_path":"/s/c1","e2ee_key_id":"\#(keyId)"}"#
+        let link = try JSONDecoder().decode(ShareLinkInfo.self, from: Data(json.utf8))
+        #expect(link.e2eeKeyId == keyId)
+        let url = session.shareAddress("https://drop.example.com/s/c1", link: link, passcode: "a b")
+        #expect(url.hasPrefix("https://drop.example.com/s/c1?p=a%20b#k="))
+        var fragment = String(url.split(separator: "#k=").last!)
+            .replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        while fragment.count % 4 != 0 { fragment += "=" }
+        let shareKey = try E2eeCrypto.shareKey(accountKey: account.accountKey, keyId: keyId)
+        #expect(Data(base64Encoded: fragment) == Data(base64Encoded: shareKey))
+
+        // Without the account key: no link key, and no new keyed link.
+        session.keys = try E2eeCrypto.newDeviceKeys()
+        #expect(session.shareAddress("https://x/s/c1", link: link) == "https://x/s/c1")
+        #expect(throws: E2eeError.needsKey) { try session.shareKeys(for: [sealed]) }
+    }
+
     @Test("Pairing carries the new device's key and the sealed account key")
     func pairingFields() throws {
         let info = try JSONDecoder().decode(PairInfo.self, from: Data(#"{"device_name":"Mac","platform":"macos","expires_in":90,"e2ee_public_key":"pk"}"#.utf8))

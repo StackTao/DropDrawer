@@ -109,6 +109,8 @@ class DropDrawerController extends ChangeNotifier {
   );
 
   ApiClient? _api;
+  @visibleForTesting
+  set debugApi(ApiClient api) => _api = api;
   late final _delivery = DesktopDelivery(() {
     final api = _api, profile = user, device = deviceId;
     return api == null || profile == null || device == null

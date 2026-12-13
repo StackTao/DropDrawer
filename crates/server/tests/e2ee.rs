@@ -133,7 +133,7 @@ fn encrypted_item(device: &str, plain: u64, epoch: i64, size: u64) -> Value {
 }
 
 #[tokio::test]
-async fn encrypted_items_must_fit_the_account_and_cannot_be_shared_yet() {
+async fn encrypted_items_must_fit_the_account() {
     let (app, _state, _tmp) = server();
     let alice = register(&app, "alice").await;
     let mac = device(&app, &alice, "Mac").await;
@@ -163,7 +163,7 @@ async fn encrypted_items_must_fit_the_account_and_cannot_be_shared_yet() {
     text["text_content"] = json!(STANDARD.encode([b"DDE1".as_slice(), &[0u8; 34]].concat()));
     assert_eq!(call(&app, "POST", "/api/drawer/items", Some(&alice), Some(text)).await.0, StatusCode::OK);
 
-    // Share pages can't decrypt yet, so no links for encrypted items.
+    // A link to encrypted items must carry their share-wrapped keys (tests/e2ee_shares.rs).
     let id = created["id"].as_str().unwrap();
 
     // Only the ciphertext the item was made for can be uploaded: a plaintext
