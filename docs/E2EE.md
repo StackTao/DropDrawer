@@ -27,7 +27,7 @@ P2P 直连本来就是 iroh QUIC 端到端加密，服务端看不到内容。�
 - **Nonce**：12 字节 = 7 字节随机前缀（每个文件一个）‖ 4 字节大端块序号 ‖ 1 字节「最后一块」标记（`0x01` 最后一块，否则 `0x00`）。这就是 age / Tink 的 STREAM 构造：截断、重排、删块都会解密失败。
 - **附加数据（AAD）**：完整的 17 字节文件头（见下），把方案版本、块大小和前缀绑定进每一块。
 - **每个条目一把随机文件密钥（CK，32 字节）**，只用一次，所以不存在 nonce 复用。
-- **密钥封装**：用账号主密钥（AK）以 AES-256-GCM 封装 CK（随机 12 字节 nonce，AAD = `"dd-ck-v1" ‖ item_id`，防止把一个条目的密钥搬到另一个条目）。
+- **密钥封装**：用账号主密钥（AK）以 AES-256-GCM 封装 CK（随机 12 字节 nonce，AAD = `"dd-ck-v1\0" ‖ key_id`）。`key_id` 是客户端建条目时随机取的（条目 ID 由服务端分配，那时还不知道），和封装的 CK 一起存在 `encryption` 里。恢复码那份 AK 的 AAD 是 `"dd-ak-recovery-v1\0" ‖ user_id`。
 - **设备间传递 AK**：X25519 + HKDF-SHA256 + AES-256-GCM（等同 HPKE base 模式的简化版）。浏览器端不需要这一步。
 - **恢复码**：32 字节随机数，显示成 Crockford Base32 分 8 组。恢复码经 HKDF-SHA256 派生成 KEK 来封装 AK。恢复码本身是高熵随机数，不需要 Argon2。
 
@@ -92,7 +92,7 @@ ALTER TABLE share_links ADD COLUMN encrypted INTEGER NOT NULL DEFAULT 0;
 
 ```json
 { "scheme": "dde1", "chunk_size": 1048576, "key_epoch": 3,
-  "wrapped_key": "<base64: nonce ‖ 密文 ‖ 标签>", "plain_size": 12345 }
+  "wrapped_key": "<base64: nonce ‖ 密文 ‖ 标签>", "key_id": "<随机 ID>", "plain_size": 12345 }
 ```
 
 `share_links.encrypted` 留到第三阶段（分享页解密）再加；在那之前加密条目不能生成外链（`400`）。
@@ -127,7 +127,7 @@ ALTER TABLE share_links ADD COLUMN encrypted INTEGER NOT NULL DEFAULT 0;
 
 ## 5. 客户端
 
-- **Rust 内核**：`e2ee.rs` 提供分块加解密、CK/AK 封装、X25519 封装、恢复码编解码，经 FFI 导出（符号前缀 `dropdrawer_p2p_e2ee_*`，按 4/4n 的规则同步 `p2p_ffi.dart`、两个头文件脚本和 CI 符号检查）。Flutter 和 iOS 都调它，不各写一份。
+- **Rust 内核**：`e2ee.rs` 提供分块加解密、CK/AK 封装、X25519 封装、恢复码编解码，经一个 FFI 入口 `dropdrawer_p2p_e2ee(req_json)` 导出（`ffi/e2ee.rs`，按 `op` 分派：`new_account`、`device_keypair`、`seal`、`open`、`recover`、`new_content_key`、`unwrap_content_key`、`encrypt_file`、`decrypt_file`、`encrypt_bytes`、`decrypt_bytes`、`encrypted_len`、`fingerprint`；密钥和小段数据用 base64）。新增操作不用新增符号。Flutter 和 iOS 都调它，不各写一份。
 - **大文件**：FFI 按文件路径加密到临时文件（同卷），不经 Dart/Swift 内存；上传完删临时文件。解密也是写同卷临时文件再原子改名（沿用第 7 条）。
 - **Flutter**：`api_client.dart` 上传前加密、下载后解密；AK 和设备私钥存 `flutter_secure_storage`（macOS Keychain、Windows DPAPI、Linux libsecret，没有时拒绝开启加密）。
 - **iOS**：`APIClient.swift`；AK 存 Keychain，访问组用 App Group 让分享扩展也能加密上传。

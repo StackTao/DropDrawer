@@ -402,6 +402,8 @@ pub struct ItemEncryption {
     pub key_epoch: i64,
     /// base64 of the content key wrapped by the account key.
     pub wrapped_key: String,
+    /// Random id the client picked; the wrapped key is bound to it.
+    pub key_id: String,
     /// The size before encryption, for display.
     pub plain_size: u64,
 }

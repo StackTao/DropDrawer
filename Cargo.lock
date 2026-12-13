@@ -3438,6 +3438,7 @@ version = "0.1.26"
 dependencies = [
  "aes-gcm 0.10.3",
  "anyhow",
+ "base64 0.22.1",
  "blake3",
  "bytes",
  "chrono",

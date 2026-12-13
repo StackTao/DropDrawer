@@ -41,6 +41,7 @@ char *dropdrawer_p2p_lan_configure(const char *req_json);
 char *dropdrawer_p2p_lan_poll(void);
 char *dropdrawer_p2p_lan_send(const char *req_json);
 char *dropdrawer_p2p_lan_respond(const char *req_json);
+char *dropdrawer_p2p_e2ee(const char *req_json);
 char *dropdrawer_p2p_shutdown(void);
 void dropdrawer_p2p_free_string(char *ptr);
 

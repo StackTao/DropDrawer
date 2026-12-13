@@ -281,9 +281,25 @@ pub fn unwrap_key(kek: &Key, wrapped: &[u8], aad: &[u8]) -> Result<Zeroizing<Key
     Ok(key)
 }
 
-/// Binds an item's content key to that item.
-pub fn content_key_aad(item_id: &str) -> Vec<u8> {
-    [b"dd-ck-v1\0".as_slice(), item_id.as_bytes()].concat()
+/// Binds an item's content key to the item's key id: a random id the client
+/// picks when it creates the item (the server assigns the item id later)
+/// and stores beside the wrapped key.
+pub fn content_key_aad(key_id: &str) -> Vec<u8> {
+    [b"dd-ck-v1\0".as_slice(), key_id.as_bytes()].concat()
+}
+
+/// Binds the recovery copy of the account key to the account.
+pub fn recovery_aad(user_id: &str) -> Vec<u8> {
+    [b"dd-ak-recovery-v1\0".as_slice(), user_id.as_bytes()].concat()
+}
+
+/// A short code both devices show while pairing, so the user can check that
+/// the account key goes to the device in their hand (not one the server
+/// substituted): eight digits from SHA-256 of the public key.
+pub fn key_fingerprint(public_key: &Key) -> String {
+    let digest = Sha256::digest([b"dd-fingerprint-v1\0".as_slice(), public_key].concat());
+    let n = u64::from_be_bytes(digest[..8].try_into().unwrap()) % 100_000_000;
+    format!("{:04} {:04}", n / 10_000, n % 10_000)
 }
 
 /// Binds a content key wrapped for a share link to that share and item.

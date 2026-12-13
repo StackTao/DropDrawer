@@ -65,6 +65,8 @@ pub fn check_item(
     let well_formed = enc.scheme == SCHEME
         && (MIN_CHUNK..=MAX_CHUNK).contains(&enc.chunk_size)
         && is_key(&enc.wrapped_key, WRAPPED_KEY_LEN)
+        && (1..=64).contains(&enc.key_id.len())
+        && enc.key_id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
         && encrypted_len(enc.plain_size, enc.chunk_size) == Some(size)
         && text.is_none_or(is_sealed_inline)
         && thumbnail.is_none_or(is_sealed_inline);
@@ -81,6 +83,7 @@ mod tests {
             chunk_size: 1024 * 1024,
             key_epoch: 1,
             wrapped_key: STANDARD.encode([7u8; WRAPPED_KEY_LEN]),
+            key_id: "4f1c".into(),
             plain_size,
         }
     }
@@ -107,6 +110,9 @@ mod tests {
         let mut odd = record(10);
         odd.chunk_size = 100;
         assert_eq!(check_item(&odd, Some(1), size, None, None), Err(Invalid::Malformed));
+        let mut bad_id = record(10);
+        bad_id.key_id = "a/b".into();
+        assert_eq!(check_item(&bad_id, Some(1), size, None, None), Err(Invalid::Malformed));
         let mut short = record(10);
         short.wrapped_key = STANDARD.encode([1u8; 32]);
         assert_eq!(check_item(&short, Some(1), size, None, None), Err(Invalid::Malformed));

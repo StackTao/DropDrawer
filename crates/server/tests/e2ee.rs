@@ -128,7 +128,7 @@ fn encrypted_item(device: &str, plain: u64, epoch: i64, size: u64) -> Value {
     json!({
         "device_id": device, "kind": "file", "name": "secret.pdf", "size": size,
         "transfer_mode": "cloud_cached",
-        "encryption": {"scheme": "dde1", "chunk_size": 1048576, "key_epoch": epoch, "wrapped_key": key(8, WRAPPED), "plain_size": plain},
+        "encryption": {"scheme": "dde1", "chunk_size": 1048576, "key_epoch": epoch, "wrapped_key": key(8, WRAPPED), "key_id": "9b2e4c", "plain_size": plain},
     })
 }
 

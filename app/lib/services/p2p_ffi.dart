@@ -77,8 +77,12 @@ class P2pFfiBridge {
   _VoidToStrDart? _lanPoll;
   _StrInOutDart? _lanSend;
   _StrInOutDart? _lanRespond;
+  _StrInOutDart? _e2ee;
 
   bool get isAvailable => _lib != null;
+
+  /// Older native libraries have no end-to-end encryption.
+  bool get supportsE2ee => _e2ee != null;
 
   /// Older native libraries have no LAN sharing.
   bool get supportsLan => _lanPoll != null;
@@ -170,7 +174,22 @@ class P2pFfiBridge {
     } on ArgumentError {
       _lanConfigure = _lanPoll = _lanSend = _lanRespond = null;
     }
+    try {
+      _e2ee = lib.lookupFunction<_StrInOutNative, _StrInOutDart>('dropdrawer_p2p_e2ee');
+    } on ArgumentError {
+      _e2ee = null;
+    }
   }
+
+  /// One end-to-end encryption operation (`{"op": …}`, see
+  /// `crates/p2p-core/src/ffi/e2ee.rs`). Fast key operations only: files go
+  /// through [e2eeInWorker] so they don't block the UI.
+  Map<String, dynamic> e2ee(Map<String, dynamic> request) =>
+      _callJson(_e2ee!, request)['data'] as Map<String, dynamic>;
+
+  /// Runs [e2ee] on a background isolate (file encryption, decryption).
+  Future<Map<String, dynamic>> e2eeInWorker(Map<String, dynamic> request) =>
+      Isolate.run(() => _e2eeInWorker(request));
 
   /// Sets who may send to this device and whether to browse for (and, while
   /// visible, announce to) nearby devices. Returns whether it is visible.
@@ -304,6 +323,14 @@ class P2pFfiBridge {
       } catch (_) {}
     }
   }
+}
+
+Map<String, dynamic> _e2eeInWorker(Map<String, dynamic> request) {
+  final bridge = P2pFfiBridge();
+  if (!bridge.loadLibrary() || !bridge.supportsE2ee) {
+    throw StateError('End-to-end encryption is unavailable');
+  }
+  return bridge.e2ee(request);
 }
 
 String _prepareBrowserShareInWorker(Map<String, dynamic> request) {
