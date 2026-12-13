@@ -17,6 +17,7 @@ name = f"dropdrawer-{system}-{arch}"
 skill = ROOT / "skills/dropdrawer-push"
 work.mkdir(parents=True, exist_ok=True)
 subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--onefile", "--noupx",
+                "--hidden-import", "dropdrawer_mcp", "--hidden-import", "install_cli",
                 "--name", name, "--workpath", str(work / "work"), "--specpath", str(work),
                 "--distpath", str(out), "--paths", str(ROOT / "scripts"),
                 "--add-data", f"{skill / 'SKILL.md'}:.", str(skill / "scripts/dropdrawer.py")], check=True)

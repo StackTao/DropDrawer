@@ -21,10 +21,31 @@ import dropdrawer as cli
 
 
 class InteractionTest(unittest.TestCase):
+    def test_mcp_install_merge_uninstall_and_conflicts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = dict(os.environ, HOME=tmp, USERPROFILE=tmp, LOCALAPPDATA=tmp, APPDATA=tmp,
+                       CLAUDE_CONFIG_DIR="", OPENCODE_CONFIG_DIR="", XDG_CONFIG_HOME=tmp, CODEX_HOME="")
+            installer = [sys.executable, str(ROOT / "scripts/install_cli.py")]
+            config = Path(tmp) / ".cursor/mcp.json"
+            config.parent.mkdir()
+            config.write_text('{"mcpServers":{"existing":{}},"other":true}')
+            config.chmod(0o600)
+            before = config.stat().st_mode
+            subprocess.run(installer, env=env, check=True, capture_output=True)
+            value = json.loads(config.read_text())
+            self.assertEqual(value["mcpServers"]["dropdrawer"]["args"][-1], "mcp")
+            self.assertEqual(config.stat().st_mode, before)
+            subprocess.run(installer + ["--uninstall"], env=env, check=True, capture_output=True)
+            self.assertEqual(json.loads(config.read_text()), {"mcpServers":{"existing":{}}, "other":True})
+            for raw in ['{"mcpServers":{"dropdrawer":{"command":"custom"}}}', 'invalid', '[]']:
+                config.write_text(raw)
+                subprocess.run(installer, env=env, check=True, capture_output=True)
+                self.assertEqual(config.read_text(), raw)
+
     def test_install_status_and_safe_uninstall(self):
         with tempfile.TemporaryDirectory(prefix="drawer cli ") as tmp:
             root = Path(tmp)
-            env = dict(os.environ, HOME=tmp, USERPROFILE=tmp, LOCALAPPDATA=tmp,
+            env = dict(os.environ, HOME=tmp, USERPROFILE=tmp, LOCALAPPDATA=tmp, APPDATA=tmp,
                        CLAUDE_CONFIG_DIR="", OPENCODE_CONFIG_DIR="", XDG_CONFIG_HOME=tmp, CODEX_HOME=str(root / "codex"))
             installer = [sys.executable, str(ROOT / "scripts/install_cli.py")]
             exe = root / ("DropDrawerCLI/bin/dropdrawer.cmd" if os.name == "nt" else ".local/bin/dropdrawer")
@@ -115,7 +136,7 @@ class PushTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
             env = {k: v for k, v in os.environ.items() if not k.startswith("DROPDRAWER_")}
-            env.update(HOME=directory, USERPROFILE=directory, LOCALAPPDATA=directory,
+            env.update(HOME=directory, USERPROFILE=directory, LOCALAPPDATA=directory, APPDATA=directory,
                        CLAUDE_CONFIG_DIR="", OPENCODE_CONFIG_DIR="", XDG_CONFIG_HOME=directory, CODEX_HOME=str(work / "codex"))
             with patch.dict(os.environ, env, clear=True):
                 self.exercise(work)

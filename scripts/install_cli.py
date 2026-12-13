@@ -53,6 +53,43 @@ def skill_folders(override):
     return list(dict.fromkeys((root / "skills/dropdrawer-push").resolve() for root in roots))
 
 
+def mcp_changes(exe, packaged, uninstall):
+    home = Path.home()
+    if sys.platform == "darwin":
+        config = home / "Library/Application Support"
+    elif os.name == "nt":
+        config = Path(os.environ.get("APPDATA") or home / "AppData/Roaming")
+    else:
+        config = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config")
+    entry = {"command": str(exe), "args": ["mcp"]}
+    if os.name == "nt" and not packaged:
+        entry = {"command": sys.executable, "args": [str(exe.with_suffix(".py")), "mcp"]}
+    for path in (home / ".cursor/mcp.json", config / "Claude/claude_desktop_config.json"):
+        if not path.parent.is_dir() or path.is_symlink() or (path.exists() and not path.is_file()):
+            continue
+        old = path.read_bytes() if path.exists() else None
+        try:
+            obj = json.loads(old) if old is not None else {}
+        except (ValueError, UnicodeError):
+            continue
+        if not isinstance(obj, dict):
+            continue
+        servers = obj.setdefault("mcpServers", {})
+        if not isinstance(servers, dict):
+            continue
+        if uninstall:
+            if servers.get("dropdrawer") != entry:
+                continue
+            del servers["dropdrawer"]
+        elif "dropdrawer" in servers:
+            continue
+        else:
+            servers["dropdrawer"] = entry
+        mode = path.stat().st_mode & 0o777 if old is not None else 0o600
+        data = (json.dumps(obj, indent=2, ensure_ascii=False) + "\n").encode()
+        yield path, data, mode, old, mode
+
+
 def main(argv=None, *, packaged=False):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--uninstall", action="store_true", help=t("移除工具和 Skill，保留登录会话", "Remove CLI and Skill, keeping the saved session"))
@@ -138,11 +175,13 @@ def main(argv=None, *, packaged=False):
         else:
             changed = old != data or (not windows and old_mode != mode)
         if changed:
-            changes.append((target, data, mode, old, old_mode))
+            changes.append((target, None if args.uninstall else data, mode, old, old_mode))
+    if not args.skill_dir:
+        changes.extend(mcp_changes(exe, packaged, args.uninstall))
     applied = []
     try:
         for target, data, mode, old, old_mode in changes:
-            if args.uninstall:
+            if data is None:
                 target.unlink()
             else:
                 install_file(target, data, mode)

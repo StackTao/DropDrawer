@@ -18,7 +18,7 @@ class PackageTest(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="dropdrawer cli ") as tmp:
             home = Path(tmp)
             windows = os.name == "nt"
-            env = dict(os.environ, HOME=tmp, USERPROFILE=tmp, LOCALAPPDATA=tmp, CODEX_HOME=str(home / "codex"),
+            env = dict(os.environ, HOME=tmp, USERPROFILE=tmp, LOCALAPPDATA=tmp, APPDATA=tmp, CODEX_HOME=str(home / "codex"),
                        CLAUDE_CONFIG_DIR="", OPENCODE_CONFIG_DIR="", XDG_CONFIG_HOME=tmp, PATH=str(home / "empty"))
             if windows:
                 powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
