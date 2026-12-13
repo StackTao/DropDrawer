@@ -47,8 +47,8 @@ pub(super) async fn report_transfers(
     let relayed: u64 = batch
         .reports
         .iter()
-        .filter(|r| r.path == "p2p_relay" && r.direction == "send" && r.outcome == "ok")
-        .map(|r| r.bytes)
+        .filter(|r| r.direction == "send" && r.outcome == "ok")
+        .map(|r| r.relay_bytes.unwrap_or(if r.path == "p2p_relay" { r.bytes } else { 0 }))
         .fold(0, u64::saturating_add);
     state.db.add_relay_usage(&auth.user_id, relayed).map_err(internal_err)?;
     Ok(StatusCode::NO_CONTENT)

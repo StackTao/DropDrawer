@@ -39,8 +39,7 @@ pub fn init(dir: &Path) -> io::Result<()> {
 fn install_panic_hook() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        let thread = std::thread::current();
-        let line = panic_line(thread.name().unwrap_or("unnamed"), &info.to_string());
+        let line = panic_line("p2p", "native panic");
         if let Some(path) = PATH.get() {
             let _ = append(path, &line, MAX_BYTES);
         }
@@ -70,7 +69,18 @@ struct LogSink;
 impl Write for LogSink {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         if let Some(path) = PATH.get() {
-            append(path, &String::from_utf8_lossy(buf), MAX_BYTES)?;
+            let text = String::from_utf8_lossy(buf);
+            let lower = text.to_ascii_lowercase();
+            let sensitive = text.contains(['/', '\\', '?'])
+                || ["bearer ", "token", "password", "secret", "passcode", "key="]
+                    .iter().any(|key| lower.contains(key));
+            if sensitive {
+                let level = if text.contains("ERROR") { "ERROR" } else { "WARN" };
+                let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+                append(path, &format!("{now} {level} p2p <redacted>\n"), MAX_BYTES)?;
+            } else {
+                append(path, &text, MAX_BYTES)?;
+            }
         }
         Ok(buf.len())
     }

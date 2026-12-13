@@ -3,6 +3,7 @@ import SwiftUI
 import UIKit
 
 struct PreferencesView: View {
+    @AppStorage("anonymousCrashes") private var anonymousCrashes = false
     @ObservedObject var store: DropDrawerStore
     @Environment(\.openURL) private var openURL
     @State private var confirmLogout: Bool = false
@@ -257,6 +258,9 @@ struct PreferencesView: View {
                 .foregroundStyle(.primary)
                 .accessibilityHint(String(localized: "在「设置」中更改 DropDrawer 的显示语言"))
                 LabeledContent(String(localized: "版本"), value: appVersion)
+                if store.clientConfig?.sentryDsn != nil || anonymousCrashes {
+                    Toggle(String(localized: "发送匿名崩溃报告"), isOn: $anonymousCrashes)
+                }
                 NavigationLink {
                     DiagnosticLogsView(store: store)
                 } label: {

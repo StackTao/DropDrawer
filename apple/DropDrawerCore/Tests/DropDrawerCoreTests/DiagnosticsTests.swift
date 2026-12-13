@@ -28,7 +28,10 @@ struct DiagnosticsTests {
         let report = log.report(["App version": "1.0"])
         #expect(report.hasPrefix("DropDrawer diagnostics"))
         #expect(report.contains("App version: 1.0"))
-        #expect(report.contains("---- p2p.log ----\nPANIC [tokio] ~/x.rs"))
+        #expect(report.contains("---- p2p.log ----\nPANIC"))
+        #expect(!report.contains("x.rs"))
+        #expect(!report.contains("a.pdf"))
+        #expect(!report.contains("x.example"))
     }
 
     @Test("The log keeps one previous file when it grows too large")
@@ -56,7 +59,9 @@ struct DiagnosticsTests {
         await reporter.flush()
         #expect(sent.count == 1)
         #expect(sent[0][0] == TransferReport(direction: "receive", path: "p2p_relay", outcome: "ok",
-                                             bytes: 4096, durationMs: 1500, error: nil, platform: "ios"))
+                                             bytes: 4096, durationMs: 1500, error: nil,
+                                             version: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
+                                             directBytes: nil, relayBytes: nil, sizeBucket: "lt_1m", platform: "ios"))
         #expect(sent[0][1].error == "timeout")
         #expect(sent[0][1].durationMs == 0)
         #expect(TransferReporter.errorCode(URLError(.notConnectedToInternet)) == "network")

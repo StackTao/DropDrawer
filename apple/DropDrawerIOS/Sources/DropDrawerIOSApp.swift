@@ -1,5 +1,6 @@
 import DropDrawerCore
 import SwiftUI
+import Sentry
 import UIKit
 import UserNotifications
 
@@ -68,6 +69,12 @@ final class DropDrawerIOSAppDelegate: NSObject, UIApplicationDelegate, UNUserNot
 
 @main
 struct DropDrawerIOSApp: App {
+    @AppStorage("anonymousCrashes") private var anonymousCrashes = false
+
+    private var crashDsn: String? {
+        anonymousCrashes && store.isLoggedIn ? store.clientConfig?.sentryDsn : nil
+    }
+
     @UIApplicationDelegateAdaptor(DropDrawerIOSAppDelegate.self) private var appDelegate
     @StateObject private var store = DropDrawerStore(
         storage: SessionStorage(suiteName: SessionStorage.appGroupId)
@@ -78,6 +85,32 @@ struct DropDrawerIOSApp: App {
     var body: some Scene {
         WindowGroup {
             RootView(store: store)
+                .modifier(DrawerWidgetsModifier(store: store))
+                .task(id: crashDsn) {
+                    if SentrySDK.isEnabled { SentrySDK.close() }
+                    guard let dsn = crashDsn, let url = URLComponents(string: dsn),
+                          url.scheme == "https", url.host != nil, url.user != nil,
+                          url.password == nil, url.query == nil, url.fragment == nil else { return }
+                    SentrySDK.start { options in
+                        options.dsn = dsn
+                        options.sendDefaultPii = false
+                        options.enableAutoSessionTracking = false
+                        options.enableAutoPerformanceTracing = false
+                        options.enableAutoBreadcrumbTracking = false
+                        options.enableNetworkTracking = false
+                        options.enableAppHangTracking = false
+                        options.sendClientReports = false
+                        // Build a fresh event. Native stack frames, contexts, tags,
+                        // messages and breadcrumbs can contain arbitrary user data.
+                        options.beforeSend = { event in
+                            guard event.level == .fatal else { return nil }
+                            let clean = Event(level: .fatal)
+                            clean.message = SentryMessage(formatted: "ios_native_crash")
+                            clean.releaseName = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
+                            return clean
+                        }
+                    }
+                }
                 .alert(
                     String(localized: "加入抽屉？"),
                     isPresented: $handoff.isPresenting,
@@ -138,6 +171,8 @@ struct DropDrawerIOSApp: App {
                 return
             }
             await store.addFiles([url])
+        } else if url.scheme?.lowercased() == "dropdrawer", url.host?.lowercased() == "quick-send" {
+            UserDefaults.standard.set(true, forKey: "quickSend")
         } else if url.scheme?.lowercased() == "dropdrawer", url.host?.lowercased() == "pair" {
             store.receivePairLink(url)
         } else if url.scheme?.lowercased() == "dropdrawer", url.host?.lowercased() == "team" {

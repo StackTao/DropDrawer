@@ -207,6 +207,7 @@ extension DrawerP2p on DropDrawerController {
               err == null) {
             statusBanner = l10n.sent;
           }
+          if (!cancelled && err == null) _notifyTransferFinished(itemId);
           outgoingTransfers.remove(transferId);
           if (cancelled) statusBanner = l10n.sendingCanceled;
           if (err != null) statusBanner = l10n.p2pSendFailed(err);
@@ -237,6 +238,7 @@ extension DrawerP2p on DropDrawerController {
         localFilePaths[itemId] = savedPath;
         unawaited(_persistLocalFilePaths());
       }
+      if (finished && err == null) _notifyTransferFinished(itemId);
       if (finished && err != null) {
         final item = items.where((i) => i.id == itemId).firstOrNull;
         if (item != null && wasReplica && token?.isCancelled != true) {
@@ -292,6 +294,8 @@ extension DrawerP2p on DropDrawerController {
           ? TransferOutcome.failed
           : TransferOutcome.ok,
       bytes: (ev['bytes_transferred'] as num?)?.toInt() ?? 0,
+      directBytes: (ev['direct_bytes'] as num?)?.toInt(),
+      relayBytes: (ev['relay_bytes'] as num?)?.toInt(),
       error: err,
     );
     if (err != null) {

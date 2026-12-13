@@ -98,6 +98,36 @@ abstract class AppLocalizations {
     Locale('zh'),
   ];
 
+  /// No description provided for @clipboardTargetsHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'同步到选中的发送设备，未选择时同步到所有设备。'**
+  String get clipboardTargetsHint;
+
+  /// No description provided for @transferFinishedNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'传输完成'**
+  String get transferFinishedNotice;
+
+  /// No description provided for @scanPairCode.
+  ///
+  /// In zh, this message translates to:
+  /// **'扫描登录二维码'**
+  String get scanPairCode;
+
+  /// No description provided for @scanPairUnavailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法扫码，请输入 6 位配对码。'**
+  String get scanPairUnavailable;
+
+  /// No description provided for @anonymousCrashes.
+  ///
+  /// In zh, this message translates to:
+  /// **'发送匿名崩溃报告'**
+  String get anonymousCrashes;
+
   /// No description provided for @manualDownload.
   ///
   /// In zh, this message translates to:

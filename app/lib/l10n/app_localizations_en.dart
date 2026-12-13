@@ -9,6 +9,23 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
+  String get clipboardTargetsHint =>
+      'Sync to selected sending targets, or all devices if none are selected.';
+
+  @override
+  String get transferFinishedNotice => 'Transfer complete';
+
+  @override
+  String get scanPairCode => 'Scan sign-in QR code';
+
+  @override
+  String get scanPairUnavailable =>
+      'Can\'t scan. Enter the six-digit pairing code.';
+
+  @override
+  String get anonymousCrashes => 'Send anonymous crash reports';
+
+  @override
   String get manualDownload => 'Download from website';
 
   @override

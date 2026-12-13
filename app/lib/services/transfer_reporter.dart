@@ -50,6 +50,8 @@ class TransferReporter {
     required TransferPath path,
     required TransferOutcome outcome,
     required int bytes,
+    int? directBytes,
+    int? relayBytes,
     Object? error,
   }) {
     final start = _started.remove(key);
@@ -59,6 +61,11 @@ class TransferReporter {
       'path': path.wire,
       'outcome': outcome.name,
       'bytes': bytes < 0 ? 0 : bytes,
+      'size_bucket': bytes < 1048576 ? 'lt_1m' : bytes < 104857600 ? 'lt_100m' : 'ge_100m',
+      if (directBytes != null && relayBytes != null) ...{
+        'direct_bytes': directBytes,
+        'relay_bytes': relayBytes,
+      },
       'duration_ms': duration.isNegative ? 0 : duration.inMilliseconds,
       if (outcome == TransferOutcome.failed && error != null) 'error': errorCode(error),
       'platform': Platform.operatingSystem,

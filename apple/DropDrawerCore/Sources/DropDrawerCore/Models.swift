@@ -751,6 +751,7 @@ public struct ClientAnnouncement: Codable, Sendable, Equatable {
 }
 
 public struct ClientConfig: Codable, Sendable, Equatable {
+    public var sentryDsn: String?
     public var serverVersion: String
     public var features: ClientFeatures
     public var announcement: ClientAnnouncement?
@@ -769,6 +770,7 @@ public struct ClientConfig: Codable, Sendable, Equatable {
         case billing
         case terms
         case termsOutdated = "terms_outdated"
+        case sentryDsn = "sentry_dsn"
         case serverVersion = "server_version"
         case features
         case announcement
@@ -796,6 +798,7 @@ public struct ClientConfig: Codable, Sendable, Equatable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        sentryDsn = try c.decodeIfPresent(String.self, forKey: .sentryDsn)
         serverVersion = try c.decodeIfPresent(String.self, forKey: .serverVersion) ?? ""
         features = try c.decodeIfPresent(ClientFeatures.self, forKey: .features) ?? ClientFeatures()
         announcement = try c.decodeIfPresent(ClientAnnouncement.self, forKey: .announcement)

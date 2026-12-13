@@ -245,6 +245,8 @@ impl P2pNode {
                         );
                         file.write_all(&buf[..n]).await?;
                         offset += n as u64;
+                        progress.bytes_transferred = offset;
+                        crate::transfers::count_payload(progress, n as u64);
                         bytes_since_report += n as u64;
 
                         let elapsed = last_report.elapsed();

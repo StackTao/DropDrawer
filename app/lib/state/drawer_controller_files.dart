@@ -58,7 +58,7 @@ extension DrawerFiles on DropDrawerController {
       if (log == null) throw StateError('log unavailable');
       final report = log.report({
         'App version': await _appVersion() ?? 'unknown',
-        'Server': serverUrl,
+        'WebSocket': wsConnected ? 'connected' : 'offline',
         'Signed in': isLoggedIn ? 'yes' : 'no',
         'P2P': p2pReady ? 'ready' : 'not ready',
         'Active transfers': '$activeTransferCount',

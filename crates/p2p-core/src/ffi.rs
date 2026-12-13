@@ -45,14 +45,9 @@ fn lifecycle() -> MutexGuard<'static, ()> {
 /// Runs an exported call. A panic must never unwind into the host app (it
 /// aborts the process), so it becomes an error result instead.
 fn ffi_call<T: Serialize>(f: impl FnOnce() -> Result<T, String>) -> *mut c_char {
-    let res = catch_unwind(AssertUnwindSafe(f)).unwrap_or_else(|panic| {
-        let reason = panic
-            .downcast_ref::<&str>()
-            .map(|s| (*s).to_string())
-            .or_else(|| panic.downcast_ref::<String>().cloned())
-            .unwrap_or_else(|| "unknown panic".to_string());
-        tracing::error!("P2P native call panicked: {reason}");
-        Err(format!("internal P2P error: {reason}"))
+    let res = catch_unwind(AssertUnwindSafe(f)).unwrap_or_else(|_| {
+        tracing::error!("P2P native call panicked");
+        Err("p2p_native_panic".to_string())
     });
     to_c_json(res)
 }

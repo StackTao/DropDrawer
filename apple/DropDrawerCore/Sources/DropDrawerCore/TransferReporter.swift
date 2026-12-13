@@ -8,10 +8,18 @@ public struct TransferReport: Codable, Sendable, Equatable {
     public let bytes: Int64
     public let durationMs: Int64
     public let error: String?
+    public let version: String?
+    public let directBytes: Int64?
+    public let relayBytes: Int64?
+    public let sizeBucket: String
     public let platform: String
 
     enum CodingKeys: String, CodingKey {
         case direction, path, outcome, bytes, error, platform
+        case version
+        case directBytes = "direct_bytes"
+        case relayBytes = "relay_bytes"
+        case sizeBucket = "size_bucket"
         case durationMs = "duration_ms"
     }
 }
@@ -50,13 +58,16 @@ public final class TransferReporter {
     public func isStarted(_ key: String) -> Bool { started[key] != nil }
 
     public func finish(key: String, direction: Direction, path: Path, outcome: Outcome, bytes: Int64,
-                       error: Error? = nil) {
+                       directBytes: Int64? = nil, relayBytes: Int64? = nil, error: Error? = nil) {
         let start = started.removeValue(forKey: key)
         let ms = start.map { max(0, Int64(clock().timeIntervalSince($0) * 1000)) } ?? 0
         queue.append(TransferReport(
             direction: direction.rawValue, path: path.rawValue, outcome: outcome.rawValue,
             bytes: max(0, bytes), durationMs: ms,
             error: outcome == .failed ? error.map(Self.errorCode) : nil,
+            version: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
+            directBytes: directBytes, relayBytes: relayBytes,
+            sizeBucket: bytes < 1048576 ? "lt_1m" : bytes < 104857600 ? "lt_100m" : "ge_100m",
             platform: "ios"))
         if queue.count > Self.maxQueued { queue.removeFirst(queue.count - Self.maxQueued) }
         if queue.count >= Self.batchSize {

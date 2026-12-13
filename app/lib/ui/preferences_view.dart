@@ -518,6 +518,12 @@ class _PreferencesViewState extends State<PreferencesView> {
         PhoneSection(
           footer: l10n.exportDiagnosticsSubtitle,
           children: [
+            if (c.clientConfig?.sentryDsn != null || c.anonymousCrashes)
+              PhoneRow(
+                title: l10n.anonymousCrashes,
+                trailing: AdaptiveSwitch(value: c.anonymousCrashes, onChanged: c.setAnonymousCrashes),
+                chevron: false,
+              ),
             PhoneRow(
               title: l10n.exportDiagnostics,
               action: true,
@@ -1237,7 +1243,7 @@ class _PreferencesViewState extends State<PreferencesView> {
               _GroupBox(children: [
                 _SwitchRow(
                   title: l10n.clipboardSync,
-                  subtitle: c.windowService.isMobile ? l10n.clipboardSyncPhoneHint : l10n.clipboardSyncHint,
+                  subtitle: c.windowService.isMobile ? l10n.clipboardSyncPhoneHint : '${l10n.clipboardSyncHint} ${l10n.clipboardTargetsHint}',
                   value: c.clipboardSyncEnabled,
                   onChanged: c.setClipboardSync,
                 ),
@@ -1419,6 +1425,15 @@ class _PreferencesViewState extends State<PreferencesView> {
                     mobile: c.windowService.isMobile,
                   ),
                   const GroupDivider(),
+                  if (c.clientConfig?.sentryDsn != null || c.anonymousCrashes) ...[
+                    _SwitchRow(
+                      title: l10n.anonymousCrashes,
+                      subtitle: 'Sentry',
+                      value: c.anonymousCrashes,
+                      onChanged: c.setAnonymousCrashes,
+                    ),
+                    const GroupDivider(),
+                  ],
                   _AccountActionRow(
                     title: l10n.exportDiagnostics,
                     subtitle: l10n.exportDiagnosticsSubtitle,

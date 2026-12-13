@@ -3,6 +3,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 
+import 'crash_reports.dart';
+
 /// A small on-device log for errors and notable events. It never leaves the
 /// device by itself: the user exports it from Preferences and decides whom to
 /// send it to. Home folders, tokens and passwords are masked when written.
@@ -72,16 +74,27 @@ class AppLog {
     buffer
       ..writeln()
       ..writeln('---- log ----')
-      ..write(read());
+      ..write(_summary(read()));
     for (final name in nativeLogs) {
       final text = _readPair(File('${_directory.path}${Platform.pathSeparator}$name'));
       if (text.isEmpty) continue;
       buffer
         ..writeln()
         ..writeln('---- $name ----')
-        ..write(redact(text));
+        ..write(_summary(text));
     }
     return buffer.toString();
+  }
+
+  // Historical logs and exception text can contain arbitrary filenames,
+  // credentials, and URLs. Export only recognized event metadata.
+  static String _summary(String text) {
+    final event = RegExp(
+      r'^(?:\d{4}-\d{2}-\d{2}T[\d:.]+Z\s+)?(?:INFO|WARN|ERROR|PANIC)\b'
+      r'(?: (?:started|flutter|uncaught|p2p|transfer|websocket|relay|download|upload)\b)?',
+      multiLine: true,
+    );
+    return event.allMatches(text).map((m) => '${m[0]}\n').join();
   }
 
   /// Masks the home folder, bearer tokens and secret-looking query values.
@@ -90,7 +103,7 @@ class AppLog {
     final home = _home;
     if (home != null && home.length > 1) out = out.replaceAll(home, '~');
     out = out.replaceAllMapped(
-      RegExp(r'(Bearer\s+)[A-Za-z0-9._~+/=-]+'),
+      RegExp(r'(Bearer\s+)[A-Za-z0-9._~+/=-]+', caseSensitive: false),
       (m) => '${m[1]}<redacted>',
     );
     out = out.replaceAllMapped(
@@ -121,11 +134,13 @@ class AppLog {
   void installErrorHooks() {
     final previousFlutter = FlutterError.onError;
     FlutterError.onError = (details) {
+      CrashReports.capture(CrashSource.flutter);
       error(details.exception, details.stack, context: 'flutter');
       (previousFlutter ?? FlutterError.presentError)(details);
     };
     final previousPlatform = ui.PlatformDispatcher.instance.onError;
     ui.PlatformDispatcher.instance.onError = (e, stack) {
+      CrashReports.capture(CrashSource.uncaught);
       error(e, stack, context: 'uncaught');
       return previousPlatform?.call(e, stack) ?? false;
     };

@@ -9,6 +9,9 @@ options:
   defaultConfig: Debug
 
 packages:
+  Sentry:
+    url: https://github.com/getsentry/sentry-cocoa.git
+    exactVersion: 8.55.0
   DropDrawerCore:
     path: DropDrawerCore
 
@@ -31,6 +34,7 @@ targets:
       - path: Shared
     dependencies:
       - package: DropDrawerCore
+      - package: Sentry
       - target: DropDrawerShareExtension
       - target: DropDrawerWidgets
     settings:

@@ -23,6 +23,9 @@ pub enum InvalidReport {
     Outcome,
     Error,
     Platform,
+    Version,
+    Size,
+    PathBytes,
 }
 
 const ERRORS: &[&str] = &[
@@ -49,11 +52,48 @@ pub fn validate(report: &TransferReport) -> Result<(), InvalidReport> {
     if report.platform.as_deref().is_some_and(|p| !PLATFORMS.contains(&p)) {
         return Err(InvalidReport::Platform);
     }
+    if let Some(version) = &report.version {
+        let mut parts = version.split('.');
+        for max in [3, 3, 4] {
+            if !parts.next().is_some_and(|n| !n.is_empty() && n.len() <= max && n.bytes().all(|b| b.is_ascii_digit())) {
+                return Err(InvalidReport::Version);
+            }
+        }
+        if parts.next().is_some() { return Err(InvalidReport::Version); }
+    }
+    if report.size_bucket.as_deref().is_some_and(|bucket| bucket != size_bucket(report.bytes)) {
+        return Err(InvalidReport::Size);
+    }
+    match (report.direct_bytes, report.relay_bytes) {
+        (None, None) => {}
+        (Some(direct), Some(relay)) if report.path.starts_with("p2p_")
+            && direct <= report.bytes && relay <= report.bytes - direct => {}
+        _ => return Err(InvalidReport::PathBytes),
+    }
     Ok(())
+}
+
+fn size_bucket(bytes: u64) -> &'static str {
+    match bytes {
+        0..=1_048_575 => "lt_1m",
+        1_048_576..=104_857_599 => "lt_100m",
+        _ => "ge_100m",
+    }
+}
+
+/// Old clients only report the final path. New clients count the bytes
+/// actually transferred, including route changes, excluding resumed prefixes.
+pub fn path_bytes(report: &TransferReport) -> Vec<(&str, u64)> {
+    match (report.direct_bytes, report.relay_bytes) {
+        (Some(direct), Some(relay)) => vec![("p2p_direct", direct), ("p2p_relay", relay)],
+        _ => vec![(&report.path, report.bytes)],
+    }
 }
 
 #[derive(Default)]
 struct Totals {
+    sizes: BTreeMap<&'static str, u64>,
+    versions: BTreeMap<String, u64>,
     /// (direction, path, outcome) -> count
     counts: BTreeMap<(String, String, String), u64>,
     /// (direction, path) -> (bytes, milliseconds) of successful transfers
@@ -70,9 +110,21 @@ impl TransferMetrics {
         let mut totals = self.totals.lock().unwrap_or_else(|p| p.into_inner());
         let key = (report.direction.clone(), report.path.clone(), report.outcome.clone());
         *totals.counts.entry(key).or_default() += 1;
+        *totals.sizes.entry(size_bucket(report.bytes)).or_default() += 1;
+        if let Some(version) = &report.version {
+            let version = if totals.versions.len() < 64 || totals.versions.contains_key(version) {
+                version.clone()
+            } else {
+                "other".to_string()
+            };
+            *totals.versions.entry(version).or_default() += 1;
+        }
         if report.outcome == "ok" {
+            for (path, bytes) in path_bytes(report) {
+                let volume = totals.volume.entry((report.direction.clone(), path.to_owned())).or_default();
+                volume.0 = volume.0.saturating_add(bytes);
+            }
             let volume = totals.volume.entry((report.direction.clone(), report.path.clone())).or_default();
-            volume.0 = volume.0.saturating_add(report.bytes);
             volume.1 = volume.1.saturating_add(report.duration_ms);
         }
     }
@@ -85,6 +137,14 @@ impl TransferMetrics {
         out.push_str("# TYPE dropdrawer_transfers_total counter\n");
         for ((direction, path, outcome), count) in &totals.counts {
             let _ = writeln!(out, r#"dropdrawer_transfers_total{{direction="{direction}",path="{path}",outcome="{outcome}"}} {count}"#);
+        }
+        out.push_str("# TYPE dropdrawer_transfer_sizes_total counter\n");
+        for (bucket, count) in &totals.sizes {
+            let _ = writeln!(out, r#"dropdrawer_transfer_sizes_total{{size_bucket="{bucket}"}} {count}"#);
+        }
+        out.push_str("# TYPE dropdrawer_transfer_versions_total counter\n");
+        for (version, count) in &totals.versions {
+            let _ = writeln!(out, r#"dropdrawer_transfer_versions_total{{version="{version}"}} {count}"#);
         }
         out.push_str("# HELP dropdrawer_transfer_bytes_total Bytes moved by successful transfers.\n");
         out.push_str("# TYPE dropdrawer_transfer_bytes_total counter\n");
@@ -116,6 +176,10 @@ mod tests {
             bytes: 0,
             duration_ms: 1,
             error: error.map(str::to_owned),
+            version: None,
+            size_bucket: None,
+            direct_bytes: None,
+            relay_bytes: None,
             platform: Some("windows".into()),
         }
     }
@@ -130,6 +194,31 @@ mod tests {
         assert_eq!(validate(&report(Some("Timeout"))), Err(InvalidReport::Error));
         assert_eq!(validate(&report(Some("/home/a"))), Err(InvalidReport::Error));
         assert_eq!(validate(&report(Some(&"a".repeat(49)))), Err(InvalidReport::Error));
+    }
+
+    #[test]
+    fn mixed_paths_and_buckets_are_validated_and_counted() {
+        let mut r = report(None);
+        r.outcome = "ok".into();
+        r.path = "p2p_direct".into();
+        r.bytes = 1048576;
+        r.direct_bytes = Some(50);
+        r.relay_bytes = Some(120);
+        r.version = Some("0.1.26".into());
+        r.size_bucket = Some("lt_100m".into());
+        validate(&r).unwrap();
+        let metrics = TransferMetrics::default();
+        metrics.record(&r);
+        let text = metrics.render(0);
+        assert!(text.contains(r#"path="p2p_relay"} 120"#));
+        assert!(text.contains(r#"path="p2p_direct"} 50"#));
+        assert!(text.contains(r#"version="0.1.26"} 1"#));
+        r.relay_bytes = Some(u64::MAX);
+        assert_eq!(validate(&r), Err(InvalidReport::PathBytes));
+        r.size_bucket = Some("lt_1m".into());
+        assert_eq!(validate(&r), Err(InvalidReport::Size));
+        r.version = Some("1.2.x".into());
+        assert_eq!(validate(&r), Err(InvalidReport::Version));
     }
 
     #[test]

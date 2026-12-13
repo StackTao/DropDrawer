@@ -108,6 +108,7 @@ pub(crate) async fn handle_incoming_connection(
             }
             send.write_all(&buf[..n]).await?;
             progress.bytes_transferred += n as u64;
+            crate::transfers::count_payload(progress, n as u64);
             bytes_since_report += n as u64;
             let elapsed = last_report.elapsed();
             if elapsed >= Duration::from_millis(200) {

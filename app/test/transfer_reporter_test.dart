@@ -39,6 +39,7 @@ void main() {
         'path': 'p2p_relay',
         'outcome': 'ok',
         'bytes': 4096,
+        'size_bucket': 'lt_1m',
         'duration_ms': 1500,
         'platform': Platform.operatingSystem,
       });

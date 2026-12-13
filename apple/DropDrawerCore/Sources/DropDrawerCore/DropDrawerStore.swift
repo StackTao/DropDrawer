@@ -421,7 +421,7 @@ public final class DropDrawerStore: ObservableObject {
         let info = Bundle.main.infoDictionary
         return try log.exportReport([
             "App version": "\(info?["CFBundleShortVersionString"] as? String ?? "?") (\(info?["CFBundleVersion"] as? String ?? "?"))",
-            "Server": serverUrl,
+            "WebSocket": wsConnected ? "connected" : "offline",
             "Signed in": user == nil ? "no" : "yes",
             "P2P": p2pReady ? "ready" : "not ready",
             "Active transfers": "\(activeTransfers.count + outgoingTransfers.count)",

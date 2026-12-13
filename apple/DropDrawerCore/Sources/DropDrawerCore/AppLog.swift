@@ -49,10 +49,10 @@ public final class AppLog: @unchecked Sendable {
         out += "OS: ios \(os.majorVersion).\(os.minorVersion).\(os.patchVersion)\n"
         out += "Locale: \(Locale.current.identifier)\n"
         for key in details.keys.sorted() { out += "\(key): \(redact(details[key] ?? ""))\n" }
-        out += "\n---- log ----\n" + read()
+        out += "\n---- log ----\n" + Self.summary(read())
         for name in Self.nativeLogs {
             let text = Self.readPair(directory.appendingPathComponent(name))
-            if !text.isEmpty { out += "\n---- \(name) ----\n" + redact(text) }
+            if !text.isEmpty { out += "\n---- \(name) ----\n" + Self.summary(text) }
         }
         return out
     }
@@ -65,11 +65,21 @@ public final class AppLog: @unchecked Sendable {
         return url
     }
 
+    // Historical exception and native log messages may include arbitrary
+    // paths and secrets. Keep only timestamps, severity and known categories.
+    private static func summary(_ text: String) -> String {
+        let pattern = #"(?m)^(?:\d{4}-\d{2}-\d{2}T[\d:.]+Z\s+)?(?:INFO|WARN|ERROR|PANIC)\b(?: (?:started|flutter|uncaught|p2p|transfer|websocket|relay|download|upload)\b)?"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return "" }
+        let ns = text as NSString
+        return regex.matches(in: text, range: NSRange(location: 0, length: ns.length))
+            .map { ns.substring(with: $0.range) + "\n" }.joined()
+    }
+
     /// Masks the home folder, bearer tokens and secret-looking query values.
     public func redact(_ text: String) -> String {
         var out = text
         if let home, home.count > 1 { out = out.replacingOccurrences(of: home, with: "~") }
-        out = out.replacingOccurrences(of: #"(Bearer\s+)[A-Za-z0-9._~+/=-]+"#, with: "$1<redacted>",
+        out = out.replacingOccurrences(of: #"(?i)(Bearer\s+)[A-Za-z0-9._~+/=-]+"#, with: "$1<redacted>",
                                        options: .regularExpression)
         out = out.replacingOccurrences(of: #"(?i)((?:token|password|passcode|secret|code|key)=)[^&\s"]+"#,
                                        with: "$1<redacted>", options: .regularExpression)

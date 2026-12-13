@@ -4,6 +4,8 @@ import Foundation
 public struct P2PEvent: Codable, Sendable, Equatable {
     public let transferId: String
     public let itemId: String
+    public let directBytes: Int64?
+    public let relayBytes: Int64?
     public let bytesTransferred: Int64
     public let totalBytes: Int64
     public let speedBps: Int64
@@ -19,6 +21,8 @@ public struct P2PEvent: Codable, Sendable, Equatable {
     enum CodingKeys: String, CodingKey {
         case transferId = "transfer_id"
         case itemId = "item_id"
+        case directBytes = "direct_bytes"
+        case relayBytes = "relay_bytes"
         case bytesTransferred = "bytes_transferred"
         case totalBytes = "total_bytes"
         case speedBps = "speed_bps"
@@ -35,6 +39,8 @@ public struct P2PEvent: Codable, Sendable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         transferId = try c.decode(String.self, forKey: .transferId)
         itemId = try c.decode(String.self, forKey: .itemId)
+        directBytes = try c.decodeIfPresent(Int64.self, forKey: .directBytes)
+        relayBytes = try c.decodeIfPresent(Int64.self, forKey: .relayBytes)
         bytesTransferred = try c.decodeIfPresent(Int64.self, forKey: .bytesTransferred) ?? 0
         totalBytes = try c.decodeIfPresent(Int64.self, forKey: .totalBytes) ?? 0
         speedBps = try c.decodeIfPresent(Int64.self, forKey: .speedBps) ?? 0

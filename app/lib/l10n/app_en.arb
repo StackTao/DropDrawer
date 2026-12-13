@@ -1,4 +1,9 @@
 {
+  "clipboardTargetsHint": "Sync to selected sending targets, or all devices if none are selected.",
+  "transferFinishedNotice": "Transfer complete",
+  "scanPairCode": "Scan sign-in QR code",
+  "scanPairUnavailable": "Can't scan. Enter the six-digit pairing code.",
+  "anonymousCrashes": "Send anonymous crash reports",
   "manualDownload": "Download from website",
   "reconnectGoogleDrive": "Reconnect Google Drive",
   "useOriginalDriveAccount": "Choose the original Google account. Your existing files and storage settings will be preserved.",

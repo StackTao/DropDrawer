@@ -34,6 +34,14 @@ struct Events {
     finished: Vec<P2pTransferProgress>,
 }
 
+pub(super) fn count_payload(progress: &mut P2pTransferProgress, bytes: u64) {
+    match progress.path_kind {
+        P2pPathKind::Direct => progress.direct_bytes += bytes,
+        P2pPathKind::Relay => progress.relay_bytes += bytes,
+        P2pPathKind::Unknown => {}
+    }
+}
+
 impl Transfers {
     pub fn begin(self: &Arc<Self>, item_id: String, sending_to: Option<String>) -> Transfer {
         let transfer_id = Uuid::new_v4().to_string();
@@ -48,6 +56,8 @@ impl Transfers {
                 sending_to,
                 cancelled: false,
                 bytes_transferred: 0,
+                direct_bytes: 0,
+                relay_bytes: 0,
                 total_bytes: 0,
                 speed_bps: 0,
                 path_kind: P2pPathKind::Unknown,
@@ -67,6 +77,8 @@ impl Transfers {
             sending_to: None,
             cancelled: false,
             bytes_transferred: size,
+            direct_bytes: size,
+            relay_bytes: 0,
             total_bytes: size,
             speed_bps: 0,
             path_kind: P2pPathKind::Direct,

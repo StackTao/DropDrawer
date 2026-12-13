@@ -2,7 +2,24 @@ part of 'drawer_controller.dart';
 
 /// Preferences, notifications, clipboard sync, share links and storage backends.
 extension DrawerSettings on DropDrawerController {
+  /// Chosen targets that are still devices of this account.
+  List<String> get activeSendTargets => [
+    for (final d in devices)
+      if (sendTargets.contains(d.id) && d.id != deviceId) d.id,
+  ];
+
+  List<String> get sendTargetNames => [
+    for (final d in devices)
+      if (activeSendTargets.contains(d.id))
+        d.name.replaceFirst(RegExp(r'\.local$'), ''),
+  ];
+
+  /// Other devices of this account that items can be sent to.
+  List<DeviceInfo> get sendableDevices =>
+      devices.where((d) => d.id != deviceId).toList();
+
   void _restorePrefsSync(SharedPreferences prefs, String? restoredToken) {
+    anonymousCrashes = prefs.getBool('anonymousCrashes') ?? false;
     _dismissedAnnouncementId = prefs.getString('dismissed_announcement');
     serverUrl = prefs.getString('server_url') ?? serverUrl;
     token = restoredToken;
@@ -155,12 +172,12 @@ extension DrawerSettings on DropDrawerController {
     );
   }
 
-  void _notifyInBackground(String title, String body) {
+  void _notifyInBackground(String title, String body, {String? itemId}) {
     if (windowService.isMobile || !systemNotifications) return;
     if (SchedulerBinding.instance.lifecycleState == AppLifecycleState.resumed) {
       return;
     }
-    unawaited(windowService.showNotification(title, body));
+    unawaited(windowService.showNotification(title, body, itemId: itemId));
   }
 
   void _notifyNewItem(DrawerItem item) {
@@ -169,6 +186,17 @@ extension DrawerSettings on DropDrawerController {
     _notifyInBackground(
       l10n.fromDeviceName(_deviceName(item.ownerDeviceId)),
       name,
+      itemId: item.id,
+    );
+  }
+
+  void _notifyTransferFinished(String itemId) {
+    final item = items.where((it) => it.id == itemId).firstOrNull;
+    if (item == null) return;
+    _notifyInBackground(
+      l10n.transferFinishedNotice,
+      item.kind == 'text' ? l10n.aTextSnippet : item.name,
+      itemId: itemId,
     );
   }
 

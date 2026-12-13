@@ -177,7 +177,7 @@ extension DropDrawerStore {
             direction: ev.sendingTo == nil ? .receive : .send,
             path: ev.pathKind == "relay" ? .p2pRelay : .p2pDirect,
             outcome: outcome,
-            bytes: ev.bytesTransferred,
+            bytes: ev.bytesTransferred, directBytes: ev.directBytes, relayBytes: ev.relayBytes,
             error: ev.error.map { NSError(domain: "p2p", code: 0, userInfo: [NSLocalizedDescriptionKey: $0]) }
         )
         if let err = ev.error { AppLog.shared?.warn("p2p \(ev.pathKind) transfer failed: \(err)") }

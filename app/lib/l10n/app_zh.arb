@@ -1,4 +1,9 @@
 {
+  "clipboardTargetsHint": "同步到选中的发送设备，未选择时同步到所有设备。",
+  "transferFinishedNotice": "传输完成",
+  "scanPairCode": "扫描登录二维码",
+  "scanPairUnavailable": "无法扫码，请输入 6 位配对码。",
+  "anonymousCrashes": "发送匿名崩溃报告",
   "manualDownload": "前往官网下载",
   "reconnectGoogleDrive": "重新授权 Google Drive",
   "useOriginalDriveAccount": "请选择原来的 Google 账号。授权成功后会保留原有文件和网盘设置。",

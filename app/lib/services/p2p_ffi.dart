@@ -6,6 +6,8 @@ import 'dart:isolate';
 import 'package:ffi/ffi.dart';
 import 'package:path/path.dart' as p;
 
+import 'crash_reports.dart';
+
 typedef _StrInOutNative = Pointer<Utf8> Function(Pointer<Utf8>);
 typedef _StrInOutDart = Pointer<Utf8> Function(Pointer<Utf8>);
 typedef _VoidToStrNative = Pointer<Utf8> Function();
@@ -211,6 +213,9 @@ class P2pFfiBridge {
     _freeString!(ptr);
     final decoded = jsonDecode(text) as Map<String, dynamic>;
     if (decoded['ok'] != true) {
+      if (decoded['error'] == 'p2p_native_panic') {
+        CrashReports.capture(CrashSource.p2p);
+      }
       throw StateError(decoded['error']?.toString() ?? 'Unknown P2P FFI error');
     }
     return decoded;

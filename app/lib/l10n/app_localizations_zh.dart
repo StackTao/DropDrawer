@@ -9,6 +9,21 @@ class AppLocalizationsZh extends AppLocalizations {
   AppLocalizationsZh([String locale = 'zh']) : super(locale);
 
   @override
+  String get clipboardTargetsHint => '同步到选中的发送设备，未选择时同步到所有设备。';
+
+  @override
+  String get transferFinishedNotice => '传输完成';
+
+  @override
+  String get scanPairCode => '扫描登录二维码';
+
+  @override
+  String get scanPairUnavailable => '无法扫码，请输入 6 位配对码。';
+
+  @override
+  String get anonymousCrashes => '发送匿名崩溃报告';
+
+  @override
   String get manualDownload => '前往官网下载';
 
   @override

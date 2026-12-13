@@ -53,10 +53,21 @@ impl Database {
                     r.direction,
                     r.path,
                     r.outcome,
-                    if ok { r.bytes.min(i64::MAX as u64) as i64 } else { 0 },
+                    if ok && r.direct_bytes.is_none() { r.bytes.min(i64::MAX as u64) as i64 } else { 0 },
                     if ok { r.duration_ms.min(i64::MAX as u64) as i64 } else { 0 }
                 ],
             )?;
+            if ok && r.direct_bytes.is_some() {
+                for (path, bytes) in crate::telemetry::path_bytes(r) {
+                    if bytes == 0 { continue; }
+                    tx.execute(
+                        "INSERT INTO transfer_daily (day, direction, path, outcome, bytes)
+                         VALUES (?1, ?2, ?3, 'ok', ?4)
+                         ON CONFLICT(day, direction, path, outcome) DO UPDATE SET bytes = bytes + excluded.bytes",
+                        params![today, r.direction, path, bytes.min(i64::MAX as u64) as i64],
+                    )?;
+                }
+            }
         }
         let oldest = (Utc::now() - Duration::days(KEEP_DAYS)).format("%Y-%m-%d").to_string();
         tx.execute("DELETE FROM transfer_daily WHERE day < ?1", params![oldest])?;

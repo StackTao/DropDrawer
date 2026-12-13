@@ -241,6 +241,7 @@ class FcmClientOptions {
 }
 
 class ClientConfig {
+  final String? sentryDsn;
   final String serverVersion;
   final ClientFeatures features;
   final ClientAnnouncement? announcement;
@@ -262,6 +263,7 @@ class ClientConfig {
     this.billing,
     this.terms,
     this.termsOutdated = false,
+    this.sentryDsn,
     this.serverVersion = '',
     this.features = const ClientFeatures(),
     this.announcement,
@@ -272,6 +274,7 @@ class ClientConfig {
   });
 
   factory ClientConfig.fromJson(Map<String, dynamic> json) => ClientConfig(
+        sentryDsn: json['sentry_dsn'] as String?,
         serverVersion: json['server_version'] as String? ?? '',
         features: json['features'] is Map<String, dynamic>
             ? ClientFeatures.fromJson(json['features'] as Map<String, dynamic>)
