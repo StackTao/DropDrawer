@@ -2,6 +2,19 @@ part of 'drawer_controller.dart';
 
 /// Downloads, cloud uploads, cancelling and batch operations.
 extension DrawerTransfers on DropDrawerController {
+  void cancelTransfer(String itemId) {
+    final token = _activeCancelTokens[itemId];
+    if (token == null) return;
+    token.cancel();
+    notifyTransferProgress(itemId);
+    _changed();
+  }
+
+  bool isCancelling(String itemId) =>
+      _activeCancelTokens[itemId]?.isCancelled ?? false;
+  bool isCancellingSend(String transferId) =>
+      _cancellingSends.contains(transferId);
+
   void _reportCloud(
     String key,
     TransferDirection direction,
@@ -249,6 +262,7 @@ extension DrawerTransfers on DropDrawerController {
         savedPath: filePath,
       );
       statusBanner = l10n.savedToBackend(defaultStorageBackendName);
+      _notifyTransferFinished(itemId);
       _reportCloud(
         reportKey,
         TransferDirection.send,
@@ -537,6 +551,7 @@ extension DrawerTransfers on DropDrawerController {
         savedPath: saved,
       );
       statusBanner = l10n.downloadedFromBackend(cloud.backendName);
+      _notifyTransferFinished(itemId);
       _reportCloud(
         reportKey,
         TransferDirection.receive,

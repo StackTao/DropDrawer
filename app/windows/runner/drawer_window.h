@@ -49,7 +49,7 @@ class DrawerWindow {
   void OnTimer();
   void UpdateTaskbar();
   bool AddTrayIcon();
-  void ShowNotification(const std::wstring& title, const std::wstring& body);
+  void ShowNotification(const std::wstring& title, const std::wstring& body, const std::string& item);
   void ShowBalloon(const std::wstring& title, const std::wstring& body);
   void ShowTrayMenu();
   bool RegisterShortcut();
@@ -87,6 +87,9 @@ class DrawerWindow {
   bool modal_open_ = false;
   bool main_drawer_active_ = false;
   int active_transfer_count_ = 0;
+  WPARAM next_notification_ = 0;
+  std::map<WPARAM, std::string> notifications_;
+  WPARAM balloon_notification_ = 0;
   std::map<std::string, std::wstring> strings_;
   bool dock_left_ = false;
   bool show_taskbar_ = false;

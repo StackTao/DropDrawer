@@ -83,6 +83,14 @@ class _DrawerScreenState extends State<DrawerScreen>
       duration: const Duration(milliseconds: 1100),
     );
     widget.controller.windowService.onPasteShortcut = _pasteFromClipboard;
+    widget.controller.windowService.onNotificationClicked = (id) {
+      if (!mounted) return;
+      if (widget.controller.items.any((item) => item.id == id)) {
+        _switchPage(_DrawerPage.preview, previewItemId: id);
+      } else {
+        _switchPage(_DrawerPage.drawer);
+      }
+    };
     widget.controller.windowService.setMainDrawerActive(true);
     _shownBannerSerial = widget.controller.bannerSerial;
     _searchFocusNode.addListener(_syncMainDrawerShortcutState);
@@ -146,6 +154,7 @@ class _DrawerScreenState extends State<DrawerScreen>
     _mobileLifecycle = null;
     _hideCapsule();
     widget.controller.windowService.onPasteShortcut = null;
+    widget.controller.windowService.onNotificationClicked = null;
     widget.controller.windowService.setMainDrawerActive(false);
     _shortcutFocusNode.dispose();
     _searchCtrl.dispose();

@@ -393,6 +393,10 @@ FlMethodResponse* desktop_files_handle(const gchar* method, FlValue* args) {
     if (app != nullptr && title != nullptr) {
       g_autoptr(GNotification) note = g_notification_new(title);
       if (body != nullptr) g_notification_set_body(note, body);
+      const gchar* item = ArgString(args, "itemId");
+      if (item && *item) {
+        g_notification_set_default_action_and_target(note, "app.show-item", "s", item);
+      }
       g_application_send_notification(app, nullptr, note);
     }
     return Success(nullptr);

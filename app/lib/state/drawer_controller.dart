@@ -24,6 +24,7 @@ import '../services/e2ee_key_store.dart';
 import '../services/session_token_store.dart';
 import '../services/drawer_window_service.dart';
 import '../services/app_log.dart';
+import '../services/crash_reports.dart';
 import '../services/p2p_ffi.dart';
 import '../services/transfer_reporter.dart';
 import 'app_update_controller.dart';
@@ -105,7 +106,14 @@ class DropDrawerController extends ChangeNotifier {
   late final TransferReporter _transferReports = TransferReporter(
     send: (batch) async {
       final api = _api;
-      if (api != null) await api.reportTransfers(batch);
+      if (api == null) return;
+      final version = await _appVersion();
+      if (version != null && RegExp(r'^\d{1,3}\.\d{1,3}\.\d{1,4}$').hasMatch(version)) {
+        for (final report in batch) {
+          report['version'] = version;
+        }
+      }
+      await api.reportTransfers(batch);
     },
   );
 
@@ -298,7 +306,21 @@ class DropDrawerController extends ChangeNotifier {
   // ---- Server policy (admin console switches & announcement) ----
 
   /// Effective switches for this account; `null` until loaded or on old servers.
-  ClientConfig? clientConfig;
+  bool anonymousCrashes = false;
+  ClientConfig? _clientConfig;
+  ClientConfig? get clientConfig => _clientConfig;
+  set clientConfig(ClientConfig? value) {
+    _clientConfig = value;
+    CrashReports.configure(anonymousCrashes ? value?.sentryDsn : null);
+  }
+
+  Future<void> setAnonymousCrashes(bool enabled) async {
+    anonymousCrashes = enabled;
+    CrashReports.configure(enabled ? clientConfig?.sentryDsn : null);
+    notifyListeners();
+    await (await SharedPreferences.getInstance()).setBool('anonymousCrashes', enabled);
+  }
+
   String? _dismissedAnnouncementId;
 
   bool get browserShareEnabled =>
@@ -663,35 +685,6 @@ class DropDrawerController extends ChangeNotifier {
   /// Devices new items go to; empty means every device. Kept for this
   /// session only, so a forgotten choice can't hide items for long.
   Set<String> sendTargets = {};
-
-  /// Chosen targets that are still devices of this account.
-  List<String> get activeSendTargets => [
-    for (final d in devices)
-      if (sendTargets.contains(d.id) && d.id != deviceId) d.id,
-  ];
-
-  List<String> get sendTargetNames => [
-    for (final d in devices)
-      if (activeSendTargets.contains(d.id))
-        d.name.replaceFirst(RegExp(r'\.local$'), ''),
-  ];
-
-  /// Other devices of this account that items can be sent to.
-  List<DeviceInfo> get sendableDevices =>
-      devices.where((d) => d.id != deviceId).toList();
-
-  void cancelTransfer(String itemId) {
-    final token = _activeCancelTokens[itemId];
-    if (token == null) return;
-    token.cancel();
-    notifyTransferProgress(itemId);
-    notifyListeners();
-  }
-
-  bool isCancelling(String itemId) =>
-      _activeCancelTokens[itemId]?.isCancelled ?? false;
-  bool isCancellingSend(String transferId) =>
-      _cancellingSends.contains(transferId);
 
   Future<void> deleteItem(String itemId) async {
     if (_api == null) return;

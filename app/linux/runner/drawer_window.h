@@ -30,6 +30,7 @@ class DrawerWindow {
   // Another launch of the app asked to show the drawer.
   void ShowFromLauncher();
   // Files another launch handed over ("Open with", `--add`): into the drawer.
+  void ShowItem(const gchar* id);
   void OpenFiles(const std::vector<std::string>& paths);
 
  private:

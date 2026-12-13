@@ -60,6 +60,7 @@ class DrawerWindowService {
   int _lastMobileTransferNotifyMs = 0;
   void Function()? onStateChanged;
   void Function()? onPasteShortcut;
+  void Function(String)? onNotificationClicked;
   void Function(List<String> files, List<String> texts)? onSharedPayload;
 
   /// A `dropdrawer://pair` link opened from the camera or another app.
@@ -93,6 +94,8 @@ class DrawerWindowService {
               args['edgeDrawerSupported'] as bool? ?? linuxEdgeDrawerSupported;
           onStateChanged?.call();
           unawaited(_confirmFrameDrawn(drawerMode));
+        } else if (call.method == 'onNotificationClicked' && call.arguments is String) {
+          onNotificationClicked?.call(call.arguments as String);
         } else if (call.method == 'onPasteShortcut') {
           onPasteShortcut?.call();
         } else if (call.method == 'onOpenFiles' && call.arguments is List) {
@@ -833,10 +836,14 @@ class DrawerWindowService {
 
   /// Shows a system notification (desktop only). Failures are ignored: the
   /// in-app banner already carries the same message.
-  Future<void> showNotification(String title, String body) async {
+  Future<void> showNotification(String title, String body, {String? itemId}) async {
     if (!hasDesktopChannel) return;
     try {
-      await _channel.invokeMethod('showNotification', {'title': title, 'body': body});
+      await _channel.invokeMethod('showNotification', {
+        'title': title,
+        'body': body,
+        'itemId': ?itemId,
+      });
     } on PlatformException catch (_) {
     } on MissingPluginException catch (_) {}
   }

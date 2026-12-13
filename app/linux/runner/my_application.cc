@@ -186,9 +186,18 @@ static gboolean my_application_local_command_line(GApplication* application,
   return TRUE;
 }
 
+static void show_item(GSimpleAction*, GVariant* parameter, gpointer data) {
+  MyApplication* self = MY_APPLICATION(data);
+  if (!self->drawer) g_application_activate(G_APPLICATION(self));
+  if (self->drawer) self->drawer->ShowItem(g_variant_get_string(parameter, nullptr));
+}
+
 // Implements GApplication::startup.
 static void my_application_startup(GApplication* application) {
   G_APPLICATION_CLASS(my_application_parent_class)->startup(application);
+  g_autoptr(GSimpleAction) action = g_simple_action_new("show-item", G_VARIANT_TYPE_STRING);
+  g_signal_connect(action, "activate", G_CALLBACK(show_item), application);
+  g_action_map_add_action(G_ACTION_MAP(application), G_ACTION(action));
 }
 
 // Implements GApplication::shutdown.

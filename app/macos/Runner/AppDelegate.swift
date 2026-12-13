@@ -206,6 +206,9 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
   ) {
     DispatchQueue.main.async {
       MainFlutterWindow.sharedInstance?.revealDrawer()
+      if let id = response.notification.request.content.userInfo["itemId"] as? String {
+        MainFlutterWindow.sharedInstance?.channel?.invokeMethod("onNotificationClicked", arguments: id)
+      }
       completionHandler()
     }
   }

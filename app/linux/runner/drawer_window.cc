@@ -450,6 +450,13 @@ void DrawerWindow::ShowFromLauncher() {
   }
 }
 
+void DrawerWindow::ShowItem(const gchar* id) {
+  ShowFromLauncher();
+  g_autoptr(FlValue) item = fl_value_new_string(id);
+  fl_method_channel_invoke_method(channel_, "onNotificationClicked", item,
+                                  nullptr, nullptr, nullptr);
+}
+
 void DrawerWindow::OpenFiles(const std::vector<std::string>& paths) {
   if (!paths.empty()) {
     g_autoptr(FlValue) files = fl_value_new_list();

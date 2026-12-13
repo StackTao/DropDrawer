@@ -169,7 +169,7 @@ extension MainFlutterWindow {
         result(self.setLaunchAtLogin(enabled: enabled))
       case "showNotification":
         let args = call.arguments as? [String: Any]
-        self.showSystemNotification(title: args?["title"] as? String ?? "", body: args?["body"] as? String ?? "")
+        self.showSystemNotification(title: args?["title"] as? String ?? "", body: args?["body"] as? String ?? "", itemId: args?["itemId"] as? String)
         result(nil)
       case "readClipboardText":
         result(self.readSyncClipboardText())
