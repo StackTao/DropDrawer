@@ -1,5 +1,6 @@
 import Cocoa
 import FlutterMacOS
+import UserNotifications
 
 @main
 class AppDelegate: FlutterAppDelegate, NSMenuDelegate {
@@ -48,6 +49,7 @@ class AppDelegate: FlutterAppDelegate, NSMenuDelegate {
     setupStatusBarItem()
     NSApp.servicesProvider = self
     NSUpdateDynamicServices()
+    UNUserNotificationCenter.current().delegate = self
     DispatchQueue.main.async {
       MainFlutterWindow.sharedInstance?.ensureGlobalHotkeyRegistered()
     }
@@ -191,5 +193,20 @@ class AppDelegate: FlutterAppDelegate, NSMenuDelegate {
 
   override func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool {
     return true
+  }
+}
+
+/// Clicking one of DropDrawer's notifications (new item, delivery, clipboard)
+/// opens the drawer, as on Windows.
+extension AppDelegate: UNUserNotificationCenterDelegate {
+  func userNotificationCenter(
+    _ center: UNUserNotificationCenter,
+    didReceive response: UNNotificationResponse,
+    withCompletionHandler completionHandler: @escaping () -> Void
+  ) {
+    DispatchQueue.main.async {
+      MainFlutterWindow.sharedInstance?.showFromNotification()
+      completionHandler()
+    }
   }
 }

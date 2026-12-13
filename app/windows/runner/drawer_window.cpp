@@ -10,6 +10,7 @@
 
 #include "drawer_files.h"
 #include "resource.h"
+#include "toast.h"
 #include "utils.h"
 
 namespace {
@@ -325,8 +326,8 @@ void DrawerWindow::HandleCall(const flutter::MethodCall<Value>& call,
   } else if (method == "readClipboardText") {
     return result->Success(drawer_files::ReadSyncText(window_));
   } else if (method == "showNotification") {
-    ShowBalloon(WideFromUtf8(Arg<std::string>(args, "title")),
-                WideFromUtf8(Arg<std::string>(args, "body")));
+    ShowNotification(WideFromUtf8(Arg<std::string>(args, "title")),
+                     WideFromUtf8(Arg<std::string>(args, "body")));
     return result->Success();
   } else if (method == "readClipboard") {
     return result->Success(Value(drawer_files::ReadClipboard(
@@ -679,8 +680,20 @@ bool DrawerWindow::AddTrayIcon() {
   return Shell_NotifyIconW(NIM_ADD, &icon) != FALSE;
 }
 
-// A tray balloon; Windows 10/11 shows it as a toast. Without a tray icon
-// there is nowhere to attach it, so nothing is shown.
+// A toast under the installer's app ID; clicking it opens the drawer. Where
+// Windows can't show one (a build run without installing, or Windows before
+// 10), a tray balloon instead, which opens the drawer on click too.
+void DrawerWindow::ShowNotification(const std::wstring& title, const std::wstring& body) {
+  const HWND window = window_;
+  const bool shown = toast::Show(title, body, [window] {
+    // Called on a background thread: hand it to the window's thread.
+    PostMessageW(window, kActivateDrawerMessage, 0, 0);
+  });
+  if (!shown) ShowBalloon(title, body);
+}
+
+// A tray balloon. Without a tray icon there is nowhere to attach it, so
+// nothing is shown.
 void DrawerWindow::ShowBalloon(const std::wstring& title, const std::wstring& body) {
   NOTIFYICONDATAW icon{};
   icon.cbSize = sizeof(icon);
@@ -959,6 +972,7 @@ std::optional<LRESULT> DrawerWindow::HandleMessage(UINT message, WPARAM wparam,
       return 0;
     case kTrayMessage:
       if (lparam == WM_RBUTTONUP) ShowTrayMenu();
+      if (lparam == NIN_BALLOONUSERCLICK) SetMode(Mode::kExpanded, true);
       if (lparam == WM_LBUTTONUP) {
         if (edge_) Toggle();
         else Activate();

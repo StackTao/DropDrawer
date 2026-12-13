@@ -26,7 +26,8 @@ Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription
 Source: "..\..\app\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\DropDrawer"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"
+; The app ID lets Windows show DropDrawer's toasts (toast.h kAppId).
+Name: "{autoprograms}\DropDrawer"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; AppUserModelID: "DropDrawer.Desktop"
 Name: "{autodesktop}\DropDrawer"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Tasks: desktopicon
 ; "Send to" passes every selected file; a running DropDrawer takes them over (main.cpp).
 Name: "{usersendto}\DropDrawer"; Filename: "{app}\{#AppExe}"; Parameters: "--add"; WorkingDir: "{app}"
@@ -39,6 +40,9 @@ Root: HKCU; Subkey: "Software\Classes\*\shell\DropDrawer\command"; ValueType: st
 Root: HKCU; Subkey: "Software\Classes\Directory\shell\DropDrawer"; ValueType: string; ValueName: ""; ValueData: "DropDrawer"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\Directory\shell\DropDrawer"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\{#AppExe}"",0"
 Root: HKCU; Subkey: "Software\Classes\Directory\shell\DropDrawer\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" --add ""%1"""
+
+; Toasts: Windows looks the app ID up here for the name it shows (toast.h).
+Root: HKCU; Subkey: "Software\Classes\AppUserModelId\DropDrawer.Desktop"; ValueType: string; ValueName: "DisplayName"; ValueData: "DropDrawer"; Flags: uninsdeletekey
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "Launch DropDrawer"; Flags: nowait postinstall skipifsilent

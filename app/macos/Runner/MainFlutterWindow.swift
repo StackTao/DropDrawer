@@ -586,6 +586,18 @@ class MainFlutterWindow: NSWindow {
     }
   }
 
+  /// Opens the drawer (or the window) without closing it when it's open.
+  func showFromNotification() {
+    if AppDelegate.loginVisible || !isEdgeMode {
+      showRegularWindow()
+    } else if mode != .expanded {
+      openedByDrag = false
+      transitionTo(.expanded, animated: true, activateFocus: true)
+    } else {
+      NSApp.activate(ignoringOtherApps: true)
+    }
+  }
+
   /// Files from the Services menu ("Add to DropDrawer") go into the drawer.
   func openFiles(_ paths: [String]) {
     guard !paths.isEmpty else { return }
