@@ -61,15 +61,18 @@ pub(super) async fn stripe_webhook(State(state): State<Arc<AppState>>, headers: 
         return StatusCode::BAD_REQUEST;
     };
     match event {
-        stripe::StripeEvent::CheckoutCompleted { event_id, order_id, subscription, paid: true } => {
+        stripe::StripeEvent::CheckoutCompleted { event_id, order_id, subscription, session, amount, currency } => {
             let Some(days) = period_days(&state, &order_id) else {
                 return StatusCode::OK; // Not one of ours (e.g. another integration on the account).
             };
-            let outcome = state.db.complete_billing_order("stripe", &event_id, &order_id, None, subscription.as_deref(), days);
+            let outcome = state.db.complete_billing_order("stripe", &event_id, &order_id, amount, Some(&subscription), days, Some((&session, &currency)));
             applied(&state, &order_id, outcome)
         }
-        stripe::StripeEvent::Subscription { event_id, subscription, period_end, cancel_at_period_end, ended } => {
-            match state.db.update_provider_subscription("stripe", &event_id, &subscription, period_end, cancel_at_period_end, ended) {
+        stripe::StripeEvent::Renewal { event_id, subscription, period_end, amount, currency } => {
+            outcome_status(state.db.renew_stripe(&event_id, &subscription, period_end, amount, &currency))
+        }
+        stripe::StripeEvent::Subscription { event_id, subscription, created, cancel_at_period_end, ended } => {
+            match state.db.update_provider_subscription("stripe", &event_id, &subscription, created, cancel_at_period_end, ended) {
                 // Arrived before checkout completed: Stripe retries later.
                 Ok(PaymentOutcome::Rejected) => StatusCode::CONFLICT,
                 other => outcome_status(other),
@@ -88,7 +91,7 @@ pub(super) async fn alipay_webhook(State(state): State<Arc<AppState>>, body: Byt
     let status = match alipay::read_notification(&settings, &params) {
         alipay::Notification::Paid(p) => match period_days(&state, &p.order_id) {
             Some(days) => {
-                let outcome = state.db.complete_billing_order("alipay", &p.trade_no, &p.order_id, Some(p.amount_cents), Some(&p.trade_no), days);
+                let outcome = state.db.complete_billing_order("alipay", &p.trade_no, &p.order_id, p.amount_cents, Some(&p.trade_no), days, None);
                 applied(&state, &p.order_id, outcome)
             }
             None => StatusCode::CONFLICT,
@@ -115,7 +118,7 @@ pub(super) async fn wechat_webhook(State(state): State<Arc<AppState>>, headers: 
     let status = match wechat::read_notification(&settings, &h, &body, Utc::now()) {
         wechat::Notification::Paid(p) => match period_days(&state, &p.order_id) {
             Some(days) => {
-                let outcome = state.db.complete_billing_order("wechat", &p.event_id, &p.order_id, Some(p.amount_cents), Some(&p.transaction_id), days);
+                let outcome = state.db.complete_billing_order("wechat", &p.event_id, &p.order_id, p.amount_cents, Some(&p.transaction_id), days, None);
                 applied(&state, &p.order_id, outcome)
             }
             None => StatusCode::CONFLICT,

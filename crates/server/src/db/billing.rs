@@ -48,7 +48,13 @@ pub(super) fn migrate(conn: &Connection) -> rusqlite::Result<()> {
              bytes INTEGER NOT NULL DEFAULT 0,
              PRIMARY KEY (user_id, month)
          );",
-    )
+    )?;
+    for column in ["stripe_event_time", "stripe_ended"] {
+        if !conn.prepare("SELECT name FROM pragma_table_info('subscriptions') WHERE name = ?1")?.exists([column])? {
+            conn.execute(&format!("ALTER TABLE subscriptions ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0"), [])?;
+        }
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -151,7 +157,7 @@ fn extend(
         "INSERT INTO subscriptions (user_id, plan_id, provider, provider_ref, current_period_end, canceled, updated_at)
          VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6)
          ON CONFLICT(user_id) DO UPDATE SET plan_id = excluded.plan_id, provider = excluded.provider,
-             provider_ref = COALESCE(excluded.provider_ref, subscriptions.provider_ref),
+             provider_ref = excluded.provider_ref, stripe_event_time = 0, stripe_ended = 0,
              current_period_end = excluded.current_period_end, canceled = 0, updated_at = excluded.updated_at",
         params![user, plan, provider, provider_ref, end.to_rfc3339(), now.to_rfc3339()],
     )?;
@@ -195,16 +201,16 @@ impl Database {
         Ok(n.max(0) as u64)
     }
 
-    /// A provider says `order_id` was paid `amount_cents` (None: the provider
-    /// priced it, as Stripe does). Marks it paid and extends the subscription.
+    /// Check the payment against the pending order before applying it.
     pub fn complete_billing_order(
         &self,
         provider: &str,
         event_id: &str,
         order_id: &str,
-        amount_cents: Option<u64>,
+        amount_cents: u64,
         provider_ref: Option<&str>,
         period_days: u32,
+        stripe_checkout: Option<(&str, &str)>,
     ) -> anyhow::Result<PaymentOutcome> {
         let mut conn = self.lock_conn();
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -214,11 +220,26 @@ impl Database {
         else {
             return Ok(PaymentOutcome::Rejected);
         };
-        if order.provider != provider || amount_cents.is_some_and(|paid| paid != order.amount_cents) {
+        if order.provider != provider || amount_cents != order.amount_cents {
             return Ok(PaymentOutcome::Rejected);
         }
         if !first_delivery(&tx, provider, event_id)? || order.status == "paid" {
             return Ok(PaymentOutcome::Duplicate);
+        }
+        if provider == "stripe" {
+            let Some((session, currency)) = stripe_checkout else { return Ok(PaymentOutcome::Rejected) };
+            if order.provider_ref.as_deref() != Some(session) || !order.currency.eq_ignore_ascii_case(currency)
+                || provider_ref.is_none()
+            {
+                return Ok(PaymentOutcome::Rejected);
+            }
+        }
+        // Another pending checkout may have completed since this one started.
+        if tx.prepare("SELECT 1 FROM subscriptions WHERE user_id = ?1 AND provider = 'stripe'
+                       AND canceled = 0 AND julianday(current_period_end) > julianday('now')")?
+            .exists([&order.user_id])?
+        {
+            return Ok(PaymentOutcome::Rejected);
         }
         tx.execute(
             "UPDATE billing_orders SET status = 'paid', paid_at = ?2, provider_ref = COALESCE(?3, provider_ref) WHERE id = ?1",
@@ -229,41 +250,54 @@ impl Database {
         Ok(PaymentOutcome::Applied)
     }
 
-    /// A renewal or end reported for a provider subscription (Stripe).
-    /// `period_end` None with `ended` stops it now.
+    /// Only a paid renewal invoice for this subscription may extend access.
+    pub fn renew_stripe(
+        &self, event_id: &str, reference: &str, end: DateTime<Utc>, amount: u64, currency: &str,
+    ) -> anyhow::Result<PaymentOutcome> {
+        let mut conn = self.lock_conn();
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        if !first_delivery(&tx, "stripe", event_id)? {
+            return Ok(PaymentOutcome::Duplicate);
+        }
+        let affected = tx.execute(
+            "UPDATE subscriptions AS s SET current_period_end = CASE WHEN stripe_ended = 1
+                 THEN current_period_end ELSE MAX(current_period_end, ?2) END, updated_at = ?3
+             WHERE provider = 'stripe' AND provider_ref = ?1 AND EXISTS (
+                 SELECT 1 FROM billing_orders o WHERE o.user_id = s.user_id AND o.plan_id = s.plan_id
+                 AND o.provider = 'stripe' AND o.provider_ref = ?1 AND o.status = 'paid'
+                 AND o.amount_cents = ?4 AND o.currency = ?5 COLLATE NOCASE)",
+            params![reference, end.to_rfc3339(), Utc::now().to_rfc3339(), amount, currency],
+        )?;
+        if affected == 0 {
+            return Ok(PaymentOutcome::Rejected);
+        }
+        tx.commit()?;
+        Ok(PaymentOutcome::Applied)
+    }
+
     pub fn update_provider_subscription(
-        &self,
-        provider: &str,
-        event_id: &str,
-        provider_ref: &str,
-        period_end: Option<DateTime<Utc>>,
-        canceled: bool,
-        ended: bool,
+        &self, provider: &str, event_id: &str, provider_ref: &str, created: i64, canceled: bool, ended: bool,
     ) -> anyhow::Result<PaymentOutcome> {
         let mut conn = self.lock_conn();
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         if !first_delivery(&tx, provider, event_id)? {
             return Ok(PaymentOutcome::Duplicate);
         }
-        let now = Utc::now();
-        let affected = if ended {
-            tx.execute(
-                "UPDATE subscriptions SET current_period_end = MIN(current_period_end, ?3), canceled = 1, updated_at = ?3
-                 WHERE provider = ?1 AND provider_ref = ?2",
-                params![provider, provider_ref, now.to_rfc3339()],
-            )?
-        } else {
-            // Only ever moves the end later: events can arrive out of order.
-            tx.execute(
-                "UPDATE subscriptions SET current_period_end = MAX(current_period_end, COALESCE(?3, current_period_end)),
-                     canceled = ?4, updated_at = ?5
-                 WHERE provider = ?1 AND provider_ref = ?2",
-                params![provider, provider_ref, period_end.map(|t| t.to_rfc3339()), canceled, now.to_rfc3339()],
-            )?
-        };
-        if affected == 0 {
-            // Unknown subscription: forget the event so a later retry can apply.
+        let previous = tx.query_row(
+            "SELECT stripe_event_time, stripe_ended FROM subscriptions WHERE provider = ?1 AND provider_ref = ?2",
+            params![provider, provider_ref], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, bool>(1)?)),
+        ).optional()?;
+        let Some((last, terminal)) = previous else {
+            // Checkout may not have arrived yet. Roll back the event for retry.
             return Ok(PaymentOutcome::Rejected);
+        };
+        if !terminal && (ended || created >= last) {
+            tx.execute(
+                "UPDATE subscriptions SET stripe_event_time = ?3, stripe_ended = ?4, canceled = ?5,
+                     current_period_end = CASE WHEN ?4 THEN MIN(current_period_end, ?6) ELSE current_period_end END,
+                     updated_at = ?6 WHERE provider = ?1 AND provider_ref = ?2",
+                params![provider, provider_ref, created, ended, canceled || ended, Utc::now().to_rfc3339()],
+            )?;
         }
         tx.commit()?;
         Ok(PaymentOutcome::Applied)

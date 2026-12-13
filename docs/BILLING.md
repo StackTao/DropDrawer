@@ -18,7 +18,7 @@
 
 | 方式 | 接口 | 续费 | 回调验证 |
 | --- | --- | --- | --- |
-| Stripe | Checkout（订阅模式）、Customer Portal | 自动续费，由订阅事件更新到期时间 | `Stripe-Signature` 的 HMAC-SHA256，5 分钟时间窗 |
+| Stripe | Checkout（订阅模式）、Customer Portal | 自动续费，由验签后的 invoice.paid 续期，订阅事件只更新取消状态 | `Stripe-Signature` 的 HMAC-SHA256，5 分钟时间窗 |
 | 支付宝 | 电脑网站支付 `alipay.trade.page.pay` | 每次付款开通一期 | RSA2 签名，核对 `app_id` 和金额 |
 | 微信支付 | APIv3 Native 扫码 | 每次付款开通一期 | 微信支付公钥验签（可核对公钥 ID），APIv3 密钥 AES-256-GCM 解密，核对商户号、AppID 和金额 |
 
@@ -28,7 +28,7 @@
 
 ## 订单与幂等
 
-- 下单（`POST /api/billing/checkout`）先写 `billing_orders`，订单号是 32 位十六进制，满足微信支付 `out_trade_no` 的长度限制。每个账号每小时最多 10 单。已有自动续费的 Stripe 订阅时不能再用 Stripe 下单。
+- 下单（`POST /api/billing/checkout`）先写 `billing_orders`，订单号是 32 位十六进制，满足微信支付 `out_trade_no` 的长度限制。每个账号每小时最多 10 单。已有自动续费的 Stripe 订阅时所有渠道均暂停下单。Stripe 套餐必须配置与 Stripe 价格一致的正数金额和币种。Stripe Webhook 需订阅 checkout.session.completed、checkout.session.async_payment_succeeded、invoice.paid 和 customer.subscription.*。
 - 回调在一个事务里先记录 `(provider, event_id)` 到 `payment_events`，已记录的事件、已支付的订单都不再生效。金额与订单不符、订单不存在时回滚并返回 409，让对方稍后重试。
 - 同一套餐再次付款时，时长从原到期时间往后叠加；换套餐从付款时起重新计算。
 - 付款生效后向该账号的设备发 `config_changed`，客户端重新读取 `/api/client/config`。

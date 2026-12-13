@@ -35,7 +35,7 @@
     "团队外链品牌页": "Branded team share pages",
     "所有者是这个套餐的团队可以设置分享页的 logo 和配色。": "Teams whose owner is on this plan can set the logo and colors of their share pages.",
     "已设置，留空保留": "Set. Leave empty to keep",
-    "海外银行卡，按期自动续费。在 Stripe 后台添加下方的 Webhook 地址，订阅 checkout.session.completed 和 customer.subscription.*。": "Cards worldwide, renewed automatically. In the Stripe dashboard, add the webhook address below for checkout.session.completed and customer.subscription.*.",
+    "海外银行卡，按期自动续费。在 Stripe 后台添加下方的 Webhook 地址，订阅 checkout.session.completed、checkout.session.async_payment_succeeded、invoice.paid 和 customer.subscription.*。": "Cards worldwide, renewed automatically. In the Stripe dashboard, add the webhook address below for checkout.session.completed, checkout.session.async_payment_succeeded, invoice.paid and customer.subscription.*.",
     "启用 Stripe": "Turn on Stripe",
     "Secret key": "Secret key",
     "Webhook 签名密钥": "Webhook signing secret",

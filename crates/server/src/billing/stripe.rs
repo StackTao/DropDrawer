@@ -44,9 +44,16 @@ pub fn verify_signature(secret: &str, header: &str, payload: &[u8], now: DateTim
 #[derive(Debug, Clone, PartialEq)]
 pub enum StripeEvent {
     /// Checkout finished: `order_id` started `subscription`.
-    CheckoutCompleted { event_id: String, order_id: String, subscription: Option<String>, paid: bool },
-    /// A subscription was renewed, changed or ended.
-    Subscription { event_id: String, subscription: String, period_end: Option<DateTime<Utc>>, cancel_at_period_end: bool, ended: bool },
+    CheckoutCompleted {
+        event_id: String, order_id: String, subscription: String, session: String,
+        amount: u64, currency: String,
+    },
+    Renewal {
+        event_id: String, subscription: String, period_end: DateTime<Utc>,
+        amount: u64, currency: String,
+    },
+    /// A subscription changed cancellation state or ended.
+    Subscription { event_id: String, subscription: String, created: i64, cancel_at_period_end: bool, ended: bool },
     Ignored,
 }
 
@@ -54,33 +61,42 @@ fn ts(v: &Value) -> Option<DateTime<Utc>> {
     v.as_i64().and_then(|s| Utc.timestamp_opt(s, 0).single())
 }
 
-/// The subscription's period end: on the object in older API versions, on
-/// its items since 2025.
-fn period_end(sub: &Value) -> Option<DateTime<Utc>> {
-    ts(&sub["current_period_end"]).or_else(|| {
-        sub["items"]["data"]
-            .as_array()?
-            .iter()
-            .filter_map(|item| ts(&item["current_period_end"]))
-            .max()
-    })
-}
-
 pub fn parse_event(payload: &[u8]) -> anyhow::Result<StripeEvent> {
     let event: Value = serde_json::from_slice(payload).context("event is not JSON")?;
     let event_id = event["id"].as_str().ok_or_else(|| anyhow!("event without id"))?.to_owned();
     let object = &event["data"]["object"];
     let text = |v: &Value| v.as_str().map(str::to_owned);
+    let required = |v: &Value| text(v).filter(|v| !v.is_empty()).context("missing payment reference");
     Ok(match event["type"].as_str().unwrap_or_default() {
         "checkout.session.completed" | "checkout.session.async_payment_succeeded" => {
             let Some(order_id) = text(&object["client_reference_id"]).or_else(|| text(&object["metadata"]["order_id"])) else {
                 return Ok(StripeEvent::Ignored);
             };
+            if object["payment_status"] != "paid" {
+                return Ok(StripeEvent::Ignored);
+            }
             StripeEvent::CheckoutCompleted {
                 event_id,
                 order_id,
-                subscription: text(&object["subscription"]),
-                paid: matches!(object["payment_status"].as_str(), Some("paid" | "no_payment_required")),
+                subscription: required(&object["subscription"])?,
+                session: required(&object["id"])?,
+                amount: object["amount_total"].as_u64().context("missing checkout total")?,
+                currency: required(&object["currency"])?,
+            }
+        }
+        "invoice.paid" if object["billing_reason"] == "subscription_cycle" && object["status"] == "paid" => {
+            let subscription = text(&object["subscription"])
+                .or_else(|| text(&object["parent"]["subscription_details"]["subscription"]))
+                .context("missing subscription")?;
+            let lines = object["lines"]["data"].as_array().context("missing invoice lines")?;
+            let period_end = lines.iter()
+                .filter(|line| line["type"] == "subscription" || line["parent"]["type"] == "subscription_item_details")
+                .filter_map(|line| ts(&line["period"]["end"]))
+                .max().context("missing subscription period")?;
+            StripeEvent::Renewal {
+                event_id, subscription, period_end,
+                amount: object["amount_paid"].as_u64().context("missing invoice amount")?,
+                currency: required(&object["currency"])?,
             }
         }
         "customer.subscription.updated" | "customer.subscription.deleted" | "customer.subscription.created" => {
@@ -91,7 +107,7 @@ pub fn parse_event(payload: &[u8]) -> anyhow::Result<StripeEvent> {
             StripeEvent::Subscription {
                 event_id,
                 subscription,
-                period_end: period_end(object),
+                created: event["created"].as_i64().context("missing event time")?,
                 cancel_at_period_end: object["cancel_at_period_end"].as_bool().unwrap_or(false),
                 ended: event["type"] == "customer.subscription.deleted"
                     || matches!(status, "canceled" | "unpaid" | "incomplete_expired"),
@@ -206,21 +222,31 @@ mod tests {
 
     #[test]
     fn events_are_read_from_either_api_version() {
+        let invoice = br#"{"id":"evt_invoice","type":"invoice.paid","data":{"object":{
+            "billing_reason":"subscription_cycle","status":"paid","amount_paid":100,"currency":"usd",
+            "parent":{"subscription_details":{"subscription":"sub_1"}},
+            "lines":{"data":[{"parent":{"type":"subscription_item_details"},"period":{"end":1900000000}}]}
+        }}}"#;
+        let StripeEvent::Renewal { subscription, period_end, .. } = parse_event(invoice).unwrap() else {
+            panic!("not a paid renewal");
+        };
+        assert_eq!(subscription, "sub_1");
+        assert_eq!(period_end.timestamp(), 1_900_000_000);
         let checkout = br#"{"id":"evt_1","type":"checkout.session.completed","data":{"object":
-            {"client_reference_id":"ord_1","subscription":"sub_1","payment_status":"paid"}}}"#;
+            {"id":"cs_1","amount_total":100,"currency":"usd","client_reference_id":"ord_1","subscription":"sub_1","payment_status":"paid"}}}"#;
         assert_eq!(
             parse_event(checkout).unwrap(),
-            StripeEvent::CheckoutCompleted { event_id: "evt_1".into(), order_id: "ord_1".into(), subscription: Some("sub_1".into()), paid: true }
+            StripeEvent::CheckoutCompleted { event_id: "evt_1".into(), order_id: "ord_1".into(), subscription: "sub_1".into(), session: "cs_1".into(), amount: 100, currency: "usd".into() }
         );
-        let renewed = br#"{"id":"evt_2","type":"customer.subscription.updated","data":{"object":
+        let renewed = br#"{"id":"evt_2","created":123,"type":"customer.subscription.updated","data":{"object":
             {"id":"sub_1","status":"active","cancel_at_period_end":true,
              "items":{"data":[{"current_period_end":1900000000}]}}}}"#;
-        let StripeEvent::Subscription { period_end, cancel_at_period_end, ended, .. } = parse_event(renewed).unwrap() else {
+        let StripeEvent::Subscription { created, cancel_at_period_end, ended, .. } = parse_event(renewed).unwrap() else {
             panic!("not a subscription event");
         };
-        assert_eq!(period_end.unwrap().timestamp(), 1_900_000_000);
+        assert_eq!(created, 123);
         assert!(cancel_at_period_end && !ended);
-        let deleted = br#"{"id":"evt_3","type":"customer.subscription.deleted","data":{"object":{"id":"sub_1","current_period_end":1}}}"#;
+        let deleted = br#"{"id":"evt_3","created":124,"type":"customer.subscription.deleted","data":{"object":{"id":"sub_1","current_period_end":1}}}"#;
         assert!(matches!(parse_event(deleted).unwrap(), StripeEvent::Subscription { ended: true, .. }));
         assert_eq!(parse_event(br#"{"id":"evt_4","type":"invoice.created","data":{"object":{}}}"#).unwrap(), StripeEvent::Ignored);
     }

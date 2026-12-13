@@ -234,7 +234,7 @@ async fn stripe_events_start_renew_and_end_a_subscription() {
         amount_cents: 1200,
         currency: "CNY".into(),
         status: "pending".into(),
-        provider_ref: None,
+        provider_ref: Some("cs_test".into()),
         view_key: "k".into(),
         created_at: Utc::now(),
         paid_at: None,
@@ -243,18 +243,37 @@ async fn stripe_events_start_renew_and_end_a_subscription() {
 
     // A renewal that arrives before checkout completes is retried later.
     let renewal_end = (Utc::now() + Duration::days(60)).timestamp();
-    let renewal = json!({"id": "evt_renew", "type": "customer.subscription.updated", "data": {"object":
-        {"id": "sub_test", "status": "active", "items": {"data": [{"current_period_end": renewal_end}]}}}});
+    let renewal = json!({"id": "evt_renew", "type": "invoice.paid", "data": {"object":
+        {"subscription": "sub_test", "billing_reason": "subscription_cycle", "status": "paid",
+         "amount_paid": 1200, "currency": "cny",
+         "lines": {"data": [{"type": "subscription", "period": {"end": renewal_end}}]}}}});
     assert_eq!(stripe_event(&app, renewal.clone()).await, StatusCode::CONFLICT);
 
     let completed = json!({"id": "evt_done", "type": "checkout.session.completed", "data": {"object":
-        {"client_reference_id": order.id, "subscription": "sub_test", "payment_status": "paid"}}});
+        {"id": "cs_test", "amount_total": 1200, "currency": "cny",
+         "client_reference_id": order.id, "subscription": "sub_test", "payment_status": "paid"}}});
+    for (field, value) in [("amount_total", json!(1)), ("currency", json!("usd")), ("id", json!("cs_other"))] {
+        let mut wrong = completed.clone();
+        wrong["data"]["object"][field] = value;
+        assert_eq!(stripe_event(&app, wrong).await, StatusCode::CONFLICT);
+        assert!(state.db.subscription(&user).unwrap().is_none());
+    }
     assert_eq!(stripe_event(&app, completed.clone()).await, StatusCode::OK);
     assert_eq!(stripe_event(&app, completed).await, StatusCode::OK);
     assert_eq!(state.db.subscription(&user).unwrap().unwrap().plan_id, "pro");
 
+    // An unpaid update and an invoice with the wrong amount cannot extend access.
+    let before = state.db.subscription(&user).unwrap().unwrap().current_period_end;
+    let overdue = json!({"id": "evt_past_due", "created": 5, "type": "customer.subscription.updated",
+        "data": {"object": {"id": "sub_test", "status": "past_due", "current_period_end": renewal_end}}});
+    assert_eq!(stripe_event(&app, overdue).await, StatusCode::OK);
+    let mut underpaid = renewal.clone();
+    underpaid["data"]["object"]["amount_paid"] = json!(1);
+    assert_eq!(stripe_event(&app, underpaid).await, StatusCode::CONFLICT);
+    assert_eq!(state.db.subscription(&user).unwrap().unwrap().current_period_end, before);
+
     // The retried renewal now applies.
-    assert_eq!(stripe_event(&app, renewal).await, StatusCode::OK);
+    assert_eq!(stripe_event(&app, renewal.clone()).await, StatusCode::OK);
     let sub = state.db.subscription(&user).unwrap().unwrap();
     assert_eq!(sub.current_period_end.timestamp(), renewal_end);
     // A second Stripe checkout would double-charge.
@@ -262,8 +281,21 @@ async fn stripe_events_start_renew_and_end_a_subscription() {
         call(&app, "POST", "/api/billing/checkout", Some(&token), Some(json!({"plan_id": "pro", "provider": "stripe"}))).await;
     assert_eq!(status, StatusCode::CONFLICT);
 
-    let ended = json!({"id": "evt_end", "type": "customer.subscription.deleted", "data": {"object": {"id": "sub_test", "status": "canceled"}}});
+    let (status, _) =
+        call(&app, "POST", "/api/billing/checkout", Some(&token), Some(json!({"plan_id": "pro", "provider": "alipay"}))).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let other = pending_order("other", &user, "pro");
+    state.db.create_billing_order(&other).unwrap();
+    assert_eq!(state.db.complete_billing_order("alipay", "other", "other", 1200, None, 30, None).unwrap(),
+        dropdrawer_server::db::PaymentOutcome::Rejected);
+    let ended = json!({"id": "evt_end", "created": 20, "type": "customer.subscription.deleted", "data": {"object": {"id": "sub_test", "status": "canceled"}}});
     assert_eq!(stripe_event(&app, ended).await, StatusCode::OK);
+    let late = json!({"id": "evt_late", "created": 10, "type": "customer.subscription.updated", "data": {"object":
+        {"id": "sub_test", "status": "active", "current_period_end": renewal_end}}});
+    assert_eq!(stripe_event(&app, late).await, StatusCode::OK);
+    let mut delayed_invoice = renewal;
+    delayed_invoice["id"] = json!("evt_delayed_invoice");
+    assert_eq!(stripe_event(&app, delayed_invoice).await, StatusCode::OK);
     let (_, overview) = call(&app, "GET", "/api/billing", Some(&token), None).await;
     assert_eq!(overview["current"]["plan_id"], "free");
 
@@ -329,18 +361,18 @@ async fn renewals_add_up_and_switching_plans_starts_over() {
     }
     let days_left = || (db.subscription(&user).unwrap().unwrap().current_period_end - Utc::now()).num_days();
 
-    assert_eq!(db.complete_billing_order("alipay", "T-a", "a", Some(1200), None, 30).unwrap(), Applied);
+    assert_eq!(db.complete_billing_order("alipay", "T-a", "a", 1200, None, 30, None).unwrap(), Applied);
     assert_eq!(days_left(), 29);
     // A different notification for an order already paid changes nothing.
-    assert_eq!(db.complete_billing_order("alipay", "T-a2", "a", Some(1200), None, 30).unwrap(), Duplicate);
+    assert_eq!(db.complete_billing_order("alipay", "T-a2", "a", 1200, None, 30, None).unwrap(), Duplicate);
     assert_eq!(days_left(), 29);
     // Paying for the same plan again adds to what is left.
-    assert_eq!(db.complete_billing_order("alipay", "T-b", "b", Some(1200), None, 30).unwrap(), Applied);
+    assert_eq!(db.complete_billing_order("alipay", "T-b", "b", 1200, None, 30, None).unwrap(), Applied);
     assert_eq!(days_left(), 59);
     // Another plan starts from now.
-    assert_eq!(db.complete_billing_order("alipay", "T-c", "c", Some(1200), None, 30).unwrap(), Applied);
+    assert_eq!(db.complete_billing_order("alipay", "T-c", "c", 1200, None, 30, None).unwrap(), Applied);
     assert_eq!(days_left(), 29);
     assert_eq!(db.subscription(&user).unwrap().unwrap().plan_id, "team");
     // Wrong provider for the order.
-    assert_eq!(db.complete_billing_order("wechat", "T-x", "a", Some(1200), None, 30).unwrap(), Rejected);
+    assert_eq!(db.complete_billing_order("wechat", "T-x", "a", 1200, None, 30, None).unwrap(), Rejected);
 }

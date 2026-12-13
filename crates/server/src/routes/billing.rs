@@ -70,7 +70,7 @@ fn providers_for(settings: &billing::BillingSettings, plan: &Plan) -> Vec<&'stat
         .providers()
         .into_iter()
         .filter(|p| match *p {
-            "stripe" => !plan.stripe_price_id.is_empty(),
+            "stripe" => plan.price_cents > 0 && !plan.stripe_price_id.is_empty(),
             _ => plan.price_cents > 0,
         })
         .collect()
@@ -150,8 +150,7 @@ pub(super) async fn checkout(
     if state.db.recent_order_count(&auth.user_id).map_err(internal_err)? >= MAX_ORDERS_PER_HOUR {
         return Err((StatusCode::TOO_MANY_REQUESTS, t!("下单太频繁，请稍后再试", "Too many orders. Try again later").to_string()));
     }
-    if provider == "stripe"
-        && let Some(sub) = state.db.subscription(&auth.user_id).map_err(internal_err)?
+    if let Some(sub) = state.db.subscription(&auth.user_id).map_err(internal_err)?
         && sub.provider == "stripe"
         && !sub.canceled
         && sub.current_period_end > Utc::now()

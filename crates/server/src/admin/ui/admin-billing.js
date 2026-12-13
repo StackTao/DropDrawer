@@ -91,7 +91,7 @@
     const { h, t } = ui;
     const kept = (has) => has ? t("已设置，留空保留") : "";
     return h("div", null,
-      ui.sectionTitle("Stripe", t("海外银行卡，按期自动续费。在 Stripe 后台添加下方的 Webhook 地址，订阅 checkout.session.completed 和 customer.subscription.*。")),
+      ui.sectionTitle("Stripe", t("海外银行卡，按期自动续费。在 Stripe 后台添加下方的 Webhook 地址，订阅 checkout.session.completed、checkout.session.async_payment_succeeded、invoice.paid 和 customer.subscription.*。")),
       toggle(ui, d.stripe, "enabled", t("启用 Stripe")),
       h("div", { class: "grid-2" },
         text(ui, d.stripe, "secret_key", t("Secret key"), { secret: true, placeholder: kept(saved.stripe.has_secret_key) }),
