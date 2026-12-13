@@ -20,7 +20,7 @@ import tempfile
 from urllib import error, parse, request
 import uuid
 
-VERSION = "0.1.26"
+VERSION = "0.2.0"
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 MAX_LIST = 100
 TEXT_PREVIEW = 4000
