@@ -34,7 +34,7 @@
 
   function reportCell(ui, r) {
     const { h } = ui;
-    return h("div", { class: "truncate" },
+    return h("div", { class: "report-detail" },
       h("div", { class: "cell-main", text: reasonLabels(ui.t)[r.reason] || r.reason }),
       r.detail ? h("div", { class: "cell-sub", text: r.detail, title: r.detail }) : null,
       r.contact ? h("div", { class: "cell-sub mono", text: r.contact }) : null);
@@ -71,7 +71,7 @@
       if (done) reload();
     };
     if (r.status === "open") {
-      return h("div", { class: "nowrap" },
+      return h("div", { class: "report-actions" },
         btn(t("驳回"), { size: "sm", onclick: resolve("dismiss") }),
         btn(t("下架"), { size: "sm", kind: "danger", onclick: resolve("takedown", false) }),
         btn(t("下架并封禁内容"), { size: "sm", kind: "danger", onclick: resolve("takedown", true) }));
@@ -92,7 +92,7 @@
   function blockedList(ui) {
     const { h, t, table, btn, api, run, confirmDialog, fmtDate, reload, sectionTitle } = ui;
     const rows = ui.S.blockedContent || [];
-    return h("div", null,
+    return h("div", { class: "page" },
       sectionTitle(t("已封禁的内容"), t("这些文件按内容指纹封禁，不论谁上传，都不能通过外链访问或再次分享。")),
       table([
         { label: t("内容指纹"), render: (b) => h("div", { class: "mono truncate", text: b.hash, title: b.hash }) },

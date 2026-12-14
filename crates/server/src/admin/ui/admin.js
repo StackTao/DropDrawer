@@ -873,7 +873,7 @@
         rate: p2p ? Math.round(100 * direct / p2p) + "%" : "—", bytes: fmtBytes(relay?.bytes || 0)
       }) }))),
       transferTotal
-        ? h("div", { class: "bars", role: "list" }, transfers.map((r) => {
+        ? h("div", { class: "bars transfer-bars", role: "list" }, transfers.map((r) => {
           const count = r.ok + r.failed + r.cancelled;
           const rate = Math.round((r.ok / Math.max(1, r.ok + r.failed)) * 100);
           const fill = h("div", { class: "bar-fill" });
@@ -927,7 +927,7 @@
       link
         ? h("div", { class: "qr-box" },
           h("img", { src: link.qr, alt: t("服务器二维码") }),
-          h("div", { class: "page" },
+          h("div", { class: "server-address" },
             h("div", { class: "secret-chip", text: link.server }),
             btn(t("复制地址"), { size: "sm", iconName: "copy", onclick: () => copyText(link.server) })))
         : h("div", { class: "meta", text: link === null ? t("无法生成二维码") : t("正在生成二维码") }));
@@ -944,7 +944,9 @@
         kpi("download", t("GitHub 安装包下载量"), S.githubDownloads ? fmtNum(S.githubDownloads.total) : "—", null,
           S.githubDownloads ? t("所有公开版本 · 更新于 {time}", { time: fmtDate(S.githubDownloads.updated_at) })
             : S.githubDownloads === undefined ? t("正在读取 GitHub 统计") : t("暂时无法获取 GitHub 统计"))),
-      h("div", { class: "grid-3" }, policies, h("div", { class: "page" }, kinds, transferCard, serverCard, maintenance)),
+      h("div", { class: "grid-3" },
+        h("div", { class: "page" }, policies, maintenance),
+        h("div", { class: "page" }, kinds, transferCard, serverCard)),
       h("div", { class: "grid-3" }, recent, sysCard));
   }
 

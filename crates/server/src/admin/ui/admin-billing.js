@@ -69,7 +69,7 @@
     const { h, t, btn } = ui;
     const priceInput = h("input", { class: "input", type: "number", min: 0, step: "0.01", value: (plan.price_cents / 100).toFixed(2), "aria-label": t("价格") });
     priceInput.addEventListener("input", () => { plan.price_cents = Math.max(0, Math.round((parseFloat(priceInput.value) || 0) * 100)); });
-    return h("div", { class: "card" },
+    return h("div", { class: "card billing-card" },
       h("div", { class: "toolbar" },
         h("strong", { text: plan.name || plan.id || t("新套餐") }),
         plan.is_default ? ui.pill(t("默认套餐"), "ok") : null,
@@ -78,7 +78,7 @@
       h("div", { class: "grid-2" },
         text(ui, plan, "id", t("套餐 ID"), { placeholder: "pro" }),
         text(ui, plan, "name", t("名称"), { placeholder: t("个人版") }),
-        ui.field(t("每期价格（{currency}）", { currency: d.currency }), priceInput),
+        ui.field(d.currency ? t("每期价格（{currency}）", { currency: d.currency }) : t("价格"), priceInput),
         text(ui, plan, "period_days", t("每期天数"), { number: true }),
         text(ui, plan, "stripe_price_id", t("Stripe 价格 ID"), { placeholder: "price_…" })),
       toggle(ui, plan, "is_default", t("默认套餐"), t("没有订阅或订阅到期的账号使用这个套餐，不能购买。")),
@@ -90,29 +90,33 @@
   function providerSection(ui, d, saved) {
     const { h, t } = ui;
     const kept = (has) => has ? t("已设置，留空保留") : "";
-    return h("div", null,
+    return [
       ui.sectionTitle("Stripe", t("海外银行卡，按期自动续费。在 Stripe 后台添加下方的 Webhook 地址，订阅 checkout.session.completed、checkout.session.async_payment_succeeded、invoice.paid 和 customer.subscription.*。")),
-      toggle(ui, d.stripe, "enabled", t("启用 Stripe")),
-      h("div", { class: "grid-2" },
-        text(ui, d.stripe, "secret_key", t("Secret key"), { secret: true, placeholder: kept(saved.stripe.has_secret_key) }),
-        text(ui, d.stripe, "webhook_secret", t("Webhook 签名密钥"), { secret: true, placeholder: kept(saved.stripe.has_webhook_secret) })),
+      h("div", { class: "card billing-card" },
+        toggle(ui, d.stripe, "enabled", t("启用 Stripe")),
+        h("div", { class: "grid-2" },
+          text(ui, d.stripe, "secret_key", t("Secret key"), { secret: true, placeholder: kept(saved.stripe.has_secret_key) }),
+          text(ui, d.stripe, "webhook_secret", t("Webhook 签名密钥"), { secret: true, placeholder: kept(saved.stripe.has_webhook_secret) }))),
       ui.sectionTitle(t("支付宝"), t("电脑网站支付，每次付款开通一期，不自动续费。密钥用 RSA2。")),
-      toggle(ui, d.alipay, "enabled", t("启用支付宝")),
-      h("div", { class: "grid-2" },
-        text(ui, d.alipay, "app_id", "APPID"),
-        text(ui, d.alipay, "gateway", t("网关（留空为正式环境）"), { placeholder: "https://openapi.alipay.com/gateway.do" })),
-      text(ui, d.alipay, "private_key", t("应用私钥（PKCS#8）"), { multiline: true, placeholder: kept(saved.alipay.has_private_key) }),
-      text(ui, d.alipay, "alipay_public_key", t("支付宝公钥"), { multiline: true }),
+      h("div", { class: "card billing-card" },
+        toggle(ui, d.alipay, "enabled", t("启用支付宝")),
+        h("div", { class: "grid-2" },
+          text(ui, d.alipay, "app_id", "APPID"),
+          text(ui, d.alipay, "gateway", t("网关（留空为正式环境）"), { placeholder: "https://openapi.alipay.com/gateway.do" })),
+        text(ui, d.alipay, "private_key", t("应用私钥（PKCS#8）"), { multiline: true, placeholder: kept(saved.alipay.has_private_key) }),
+        text(ui, d.alipay, "alipay_public_key", t("支付宝公钥"), { multiline: true })),
       ui.sectionTitle(t("微信支付"), t("Native 扫码支付（APIv3），每次付款开通一期。使用微信支付公钥验签。")),
-      toggle(ui, d.wechat, "enabled", t("启用微信支付")),
-      h("div", { class: "grid-2" },
-        text(ui, d.wechat, "mch_id", t("商户号")),
-        text(ui, d.wechat, "app_id", "AppID"),
-        text(ui, d.wechat, "merchant_serial_no", t("商户证书序列号")),
-        text(ui, d.wechat, "api_v3_key", t("APIv3 密钥"), { secret: true, placeholder: kept(saved.wechat.has_api_v3_key) }),
-        text(ui, d.wechat, "platform_public_key_id", t("微信支付公钥 ID"), { placeholder: "PUB_KEY_ID_…" })),
-      text(ui, d.wechat, "private_key", t("商户 API 私钥"), { multiline: true, placeholder: kept(saved.wechat.has_private_key) }),
-      text(ui, d.wechat, "platform_public_key", t("微信支付公钥"), { multiline: true }));
+      h("div", { class: "card billing-card" },
+        toggle(ui, d.wechat, "enabled", t("启用微信支付")),
+        h("div", { class: "grid-2" },
+          text(ui, d.wechat, "mch_id", t("商户号")),
+          text(ui, d.wechat, "app_id", "AppID"),
+          text(ui, d.wechat, "merchant_serial_no", t("商户证书序列号")),
+          text(ui, d.wechat, "api_v3_key", t("APIv3 密钥"), { secret: true, placeholder: kept(saved.wechat.has_api_v3_key) }),
+          text(ui, d.wechat, "platform_public_key_id", t("微信支付公钥 ID"), { placeholder: "PUB_KEY_ID_…" })),
+        text(ui, d.wechat, "private_key", t("商户 API 私钥"), { multiline: true, placeholder: kept(saved.wechat.has_private_key) }),
+        text(ui, d.wechat, "platform_public_key", t("微信支付公钥"), { multiline: true })),
+    ];
   }
 
   function grantForm(ui, d) {
@@ -127,7 +131,7 @@
       const path = "/api/admin/users/" + encodeURIComponent(user.value.trim()) + "/subscription";
       if ((await run(e.currentTarget, () => api(path, { method: "PUT", body }), t("已保存"))) !== undefined) ui.reload();
     };
-    return h("div", { class: "toolbar wrap" }, user, plan, until,
+    return h("div", { class: "toolbar billing-grant" }, user, plan, until,
       btn(t("开通"), { kind: "primary", size: "sm", onclick: submit(false) }),
       btn(t("取消订阅"), { size: "sm", onclick: submit(true) }));
   }
@@ -136,7 +140,7 @@
     const { h, t, table, fmtDate, pill } = ui;
     const providerName = { stripe: "Stripe", alipay: t("支付宝"), wechat: t("微信支付"), admin: t("管理员开通") };
     const statusPill = (o) => o.status === "paid" ? pill(t("已支付"), "ok") : pill(t("待支付"));
-    return h("div", null,
+    return h("div", { class: "page" },
       ui.sectionTitle(t("订阅"), t("到期后自动回到默认套餐。")),
       ui.isSuper() ? grantForm(ui, ui.S.billingDraft) : null,
       table([
@@ -174,15 +178,16 @@
     };
     return h("div", { class: "page" },
       readonly ? ui.callout("", t("只有超级管理员可以修改套餐和支付设置。")) : null,
-      toggle(ui, d, "enabled", t("启用付费套餐"), t("关闭时所有账号使用「功能与限额」里的全站设置，所有功能都可用（自托管）。开启后按套餐生效；套餐里留空的限额沿用全站设置，管理员给单个用户设置的配额仍然优先。")),
-      h("div", { class: "grid-2" },
-        text(ui, d, "public_origin", t("公网地址"), { placeholder: "https://drop.example.com" }),
-        text(ui, d, "currency", t("币种"), { placeholder: "CNY" })),
-      view.webhooks.length
-        ? h("div", { class: "callout" }, h("div", null, t("支付回调地址："), view.webhooks.map(([p, url]) => h("div", { class: "mono", text: p + "  " + url }))))
-        : null,
+      h("div", { class: "card billing-card" },
+        toggle(ui, d, "enabled", t("启用付费套餐"), t("关闭时所有账号使用「功能与限额」里的全站设置，所有功能都可用（自托管）。开启后按套餐生效；套餐里留空的限额沿用全站设置，管理员给单个用户设置的配额仍然优先。")),
+        h("div", { class: "grid-2" },
+          text(ui, d, "public_origin", t("公网地址"), { placeholder: "https://drop.example.com" }),
+          text(ui, d, "currency", t("币种"), { placeholder: "CNY" })),
+        view.webhooks.length
+          ? h("div", { class: "callout" }, h("div", null, t("支付回调地址："), view.webhooks.map(([p, url]) => h("div", { class: "mono", text: p + "  " + url }))))
+          : null),
       ui.sectionTitle(t("套餐"), t("同一套餐续费时时长叠加；换套餐从付款时起重新计算。")),
-      h("div", { class: "stack" }, d.plans.map((p, i) => planCard(ui, d, p, i))),
+      d.plans.map((p, i) => planCard(ui, d, p, i)),
       readonly ? null : btn(t("添加套餐"), { iconName: "plus", onclick: addPlan }),
       providerSection(ui, d, view.settings),
       readonly ? null : h("div", { class: "toolbar" }, h("span", { class: "spacer" }), btn(t("保存"), { kind: "primary", onclick: save })),
