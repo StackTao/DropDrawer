@@ -2556,6 +2556,17 @@ class AppLocalizationsZh extends AppLocalizations {
   String get nearbySendFiles => '发送文件';
 
   @override
+  String get nearbyDropHint => '把文件拖到设备上，或点击「发送文件」。对方确认后才开始传输。';
+
+  @override
+  String nearbyDropTo(String name) {
+    return '松开发给 $name';
+  }
+
+  @override
+  String get nearbyDropFailed => '无法读取拖入的文件，请点击「发送文件」重新选择。';
+
+  @override
   String get accept => '接收';
 
   @override

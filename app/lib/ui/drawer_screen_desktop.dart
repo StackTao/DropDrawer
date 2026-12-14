@@ -7,6 +7,24 @@ extension _DesktopLayout on _DrawerScreenState {
   /// Centered luminous drop prompt shown when dragging files/text onto any
   /// secondary desktop page (Settings, Storage, Devices, Share, Preview).
   Widget _buildSecondaryDropOverlay(DropDrawerController c) {
+    // Keep the individual device targets visible while approaching them.
+    if (_page == _DrawerPage.nearby) {
+      return Positioned(
+        bottom: 12,
+        child: IgnorePointer(
+          child: _isDragHovering
+              ? Material(
+                  borderRadius: DrawerStyle.panelRadius,
+                  color: MacPalette.elevatedBg,
+                  child: Padding(
+                    padding: const EdgeInsets.all(10),
+                    child: Text(l10n.releaseToDropIntoTheDrawer),
+                  ),
+                )
+              : const SizedBox.shrink(),
+        ),
+      );
+    }
     return Positioned.fill(
       child: IgnorePointer(
         child: AnimatedOpacity(
@@ -246,21 +264,8 @@ extension _DesktopLayout on _DrawerScreenState {
       final reader = item.dataReader;
       if (reader == null) continue;
       if (reader.canProvide(Formats.fileUri)) {
-        final completer = Completer<Uri?>();
-        reader.getValue(
-          Formats.fileUri,
-          (value) {
-            if (!completer.isCompleted) completer.complete(value);
-          },
-          onError: (_) {
-            if (!completer.isCompleted) completer.complete(null);
-          },
-        );
-        final uri = await completer.future
-            .timeout(const Duration(seconds: 3), onTimeout: () => null);
-        if (uri != null && uri.scheme == 'file') {
-          filePaths.add(uri.toFilePath());
-        }
+        final path = await droppedFilePath(item);
+        if (path != null) filePaths.add(path);
       } else if (reader.canProvide(Formats.plainText)) {
         final completer = Completer<String?>();
         reader.getValue(

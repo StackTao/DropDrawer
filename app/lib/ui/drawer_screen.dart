@@ -13,6 +13,7 @@ import '../models/models.dart';
 import '../services/drawer_window_service.dart';
 import '../state/drawer_controller.dart';
 import 'item_preview_view.dart';
+import 'file_drop.dart';
 import 'nearby_view.dart';
 import 'pairing_dialogs.dart';
 import 'send_target.dart';
@@ -566,7 +567,9 @@ class _DrawerScreenState extends State<DrawerScreen>
         _setDragHovering(true);
         return _preferredDropOperation(event.session.allowedOperations);
       },
-      onDropLeave: (_) => _scheduleDragHoverEnd(),
+      onDropLeave: (_) => _page == _DrawerPage.nearby
+          ? _setDragHovering(false)
+          : _scheduleDragHoverEnd(),
       onDropEnded: (_) => _scheduleDragHoverEnd(),
       onPerformDrop: (event) => _handleDropSession(c, event),
       child: child,

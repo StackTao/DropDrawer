@@ -2,12 +2,14 @@ import 'dart:async';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:super_drag_and_drop/super_drag_and_drop.dart';
 
 import '../l10n/l10n.dart';
 import '../models/lan.dart';
 import '../models/models.dart';
 import '../state/drawer_controller.dart';
 import '../state/lan_controller.dart';
+import 'file_drop.dart';
 import 'phone_page.dart';
 import 'teams_view.dart';
 import 'theme.dart';
@@ -45,6 +47,8 @@ class NearbyPage extends StatefulWidget {
 
 class _NearbyPageState extends State<NearbyPage> {
   LanController get _lan => widget.controller.lan;
+  String? _hoveredNode;
+  String? _fileError;
 
   @override
   void initState() {
@@ -59,6 +63,7 @@ class _NearbyPageState extends State<NearbyPage> {
   }
 
   Future<void> _send(LanPeer peer) async {
+    setState(() => _fileError = null);
     final window = widget.controller.windowService;
     await window.setModalOpen(true);
     try {
@@ -71,10 +76,94 @@ class _NearbyPageState extends State<NearbyPage> {
       }
       await _lan.send(peer, paths);
     } catch (e) {
-      widget.controller.setBanner(l10n.filePickerFailed(e));
+      if (mounted) setState(() => _fileError = l10n.filePickerFailed(e));
     } finally {
       await window.setModalOpen(false);
     }
+  }
+
+  Future<void> _drop(LanPeer peer, PerformDropEvent event) async {
+    if (_hoveredNode != peer.nodeId ||
+        event.acceptedOperation != DropOperation.copy) {
+      return;
+    }
+    setState(() {
+      _hoveredNode = null;
+      _fileError = null;
+    });
+    try {
+      final paths = await Future.wait(event.session.items.map(droppedFilePath));
+      if (!mounted) return;
+      if (paths.isEmpty ||
+          paths.contains(null) ||
+          !_lan.peers.any((p) => p.nodeId == peer.nodeId)) {
+        setState(() => _fileError = l10n.nearbyDropFailed);
+        return;
+      }
+      await _lan.send(peer, paths.cast<String>());
+    } catch (_) {
+      if (mounted) setState(() => _fileError = l10n.nearbyDropFailed);
+    }
+  }
+
+  Widget _peerRow(LanPeer peer) {
+    final window = widget.controller.windowService;
+    final waiting = _lan.waitingForPeer(peer);
+    final hovered = _hoveredNode == peer.nodeId;
+    final name = _lan.displayName(peer);
+    final row = _Row(
+      icon: hovered ? Icons.file_upload_outlined : Icons.devices_other_outlined,
+      title: hovered ? l10n.nearbyDropTo(name) : name,
+      subtitle: waiting ? l10n.lanWaitingFor(name) : null,
+      trailing: TextButton(
+        onPressed: waiting ? null : () => unawaited(_send(peer)),
+        child: Text(
+          l10n.nearbySendFiles,
+          style: TextStyle(
+            color: waiting ? MacPalette.textTertiary : MacPalette.accent,
+          ),
+        ),
+      ),
+    );
+    if (window.isMobile) return row;
+    void clearHover() {
+      if (mounted && _hoveredNode == peer.nodeId) {
+        setState(() => _hoveredNode = null);
+      }
+    }
+
+    return DropRegion(
+      key: ValueKey(peer.nodeId),
+      formats: const [Formats.fileUri],
+      hitTestBehavior: HitTestBehavior.opaque,
+      onDropOver: (event) {
+        final session = event.session;
+        // Returning none delegates to the drawer, which could upload the file.
+        if (window.modalOpen ||
+            _lan.waitingForPeer(peer) ||
+            !session.allowedOperations.contains(DropOperation.copy) ||
+            session.items.isEmpty ||
+            !session.items.every((i) => i.canProvide(Formats.fileUri))) {
+          clearHover();
+          return DropOperation.forbidden;
+        }
+        if (_hoveredNode != peer.nodeId) {
+          setState(() => _hoveredNode = peer.nodeId);
+        }
+        return DropOperation.copy;
+      },
+      onDropLeave: (_) => clearHover(),
+      onDropEnded: (_) => clearHover(),
+      onPerformDrop: (event) => _drop(peer, event),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: DrawerStyle.panelRadius,
+          color: hovered ? MacPalette.accent.withValues(alpha: 0.15) : null,
+          border: hovered ? Border.all(color: MacPalette.accent) : null,
+        ),
+        child: row,
+      ),
+    );
   }
 
   @override
@@ -99,7 +188,9 @@ class _NearbyPageState extends State<NearbyPage> {
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       children: [
         Text(
-          l10n.nearbyHint,
+          widget.controller.windowService.isMobile
+              ? l10n.nearbyHint
+              : l10n.nearbyDropHint,
           style: TextStyle(
             fontSize: 12,
             height: 1.4,
@@ -162,27 +253,17 @@ class _NearbyPageState extends State<NearbyPage> {
               : lan.peers.isEmpty
               ? _Row(icon: Icons.wifi_tethering, title: l10n.nearbySearching)
               : Column(
-                  children: [
-                    for (final peer in lan.peers)
-                      _Row(
-                        icon: Icons.devices_other_outlined,
-                        title: peer.name.isEmpty
-                            ? peer.nodeId.substring(0, 8)
-                            : peer.name,
-                        subtitle: lan.waitingFor.contains(peer.name)
-                            ? l10n.lanWaitingFor(peer.name)
-                            : null,
-                        trailing: TextButton(
-                          onPressed: () => unawaited(_send(peer)),
-                          child: Text(
-                            l10n.nearbySendFiles,
-                            style: TextStyle(color: MacPalette.accent),
-                          ),
-                        ),
-                      ),
-                  ],
+                  children: [for (final peer in lan.peers) _peerRow(peer)],
                 ),
         ),
+        if ((_fileError ?? lan.sendStatus) case final status?)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              status,
+              style: TextStyle(fontSize: 12, color: MacPalette.textSecondary),
+            ),
+          ),
         if (lan.progress.isNotEmpty || lan.received.isNotEmpty) ...[
           const SizedBox(height: 20),
           _Label(l10n.nearbyReceived),

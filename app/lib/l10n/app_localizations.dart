@@ -4552,6 +4552,24 @@ abstract class AppLocalizations {
   /// **'发送文件'**
   String get nearbySendFiles;
 
+  /// No description provided for @nearbyDropHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'把文件拖到设备上，或点击「发送文件」。对方确认后才开始传输。'**
+  String get nearbyDropHint;
+
+  /// No description provided for @nearbyDropTo.
+  ///
+  /// In zh, this message translates to:
+  /// **'松开发给 {name}'**
+  String nearbyDropTo(String name);
+
+  /// No description provided for @nearbyDropFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法读取拖入的文件，请点击「发送文件」重新选择。'**
+  String get nearbyDropFailed;
+
   /// No description provided for @accept.
   ///
   /// In zh, this message translates to:

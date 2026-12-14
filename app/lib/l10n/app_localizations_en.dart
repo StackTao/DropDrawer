@@ -2902,6 +2902,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String get nearbySendFiles => 'Send files';
 
   @override
+  String get nearbyDropHint =>
+      'Drop files on a device or choose Send files. Transfer starts when the recipient accepts.';
+
+  @override
+  String nearbyDropTo(String name) {
+    return 'Release to send to $name';
+  }
+
+  @override
+  String get nearbyDropFailed =>
+      'Couldn\'t read the dropped files. Choose Send files to select them again.';
+
+  @override
   String get accept => 'Accept';
 
   @override

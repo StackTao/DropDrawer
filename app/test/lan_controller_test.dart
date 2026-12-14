@@ -182,6 +182,39 @@ void main() {
     expect(messages.last, contains('Phone'));
   });
 
+  test('pending offers are deduplicated by node, not display name', () async {
+    const other = LanPeer(nodeId: 'node-c', name: 'Phone');
+    final backend = _Backend()..next = const LanPoll(peers: [_peer, other]);
+    final lan = _controller(backend, []);
+    addTearDown(lan.dispose);
+    await lan.open();
+    expect(lan.displayName(_peer), isNot(lan.displayName(other)));
+    await Future.wait([
+      lan.send(_peer, ['a.pdf']),
+      lan.send(_peer, ['a.pdf']),
+      lan.send(other, ['b.pdf']),
+    ]);
+    expect(backend.sent.map((s) => s['peer']['node_id']), ['node-b', 'node-c']);
+  });
+
+  testWidgets('closing Nearby stops discovery but still consumes the reply', (
+    tester,
+  ) async {
+    final backend = _Backend()..next = const LanPoll(peers: [_peer]);
+    final lan = _controller(backend, []);
+    addTearDown(lan.dispose);
+    await lan.open();
+    await lan.send(_peer, ['a.pdf']);
+    await lan.close();
+    expect(backend.configured.last['discovery'], isFalse);
+    backend.next = const LanPoll(
+      sends: [LanSendResult(sendId: 'send-1', outcome: 'declined')],
+    );
+    await tester.pump(const Duration(seconds: 1));
+    expect(lan.waitingForPeer(_peer), isFalse);
+    expect(lan.sendStatus, l10n.lanDeclined('Phone'));
+  });
+
   test(
     'finished incoming files are listed with where they were saved',
     () async {
@@ -255,6 +288,49 @@ void main() {
         expect(backend.sent.single['paths'], ['/tmp/send.pdf']);
         expect(window.modalOpen, isFalse);
 
+        final target = find.descendant(
+          of: find.byType(NearbyPage),
+          matching: find.byType(DropRegion),
+        );
+        final session = _FileSession();
+        final pos = DropPosition(local: Offset.zero, global: Offset.zero);
+        final over = DropOverEvent(session: session, position: pos);
+        expect(
+          await tester.widget<DropRegion>(target).onDropOver(over),
+          DropOperation.forbidden,
+        );
+        backend.next = const LanPoll(
+          peers: [_peer],
+          sends: [LanSendResult(sendId: 'send-1', outcome: 'declined')],
+        );
+        c.lan.refresh();
+        await tester.pump();
+        expect(find.text(l10n.lanDeclined('Phone')), findsOneWidget);
+        final peerRegion = tester.widget<DropRegion>(target);
+        expect(await peerRegion.onDropOver(over), DropOperation.copy);
+        await tester.pump();
+        expect(find.text(l10n.nearbyDropTo('Phone')), findsOneWidget);
+        peerRegion.onDropLeave!(DropEvent(session: session));
+        await tester.pump();
+        expect(find.text(l10n.nearbyDropTo('Phone')), findsNothing);
+        expect(await peerRegion.onDropOver(over), DropOperation.copy);
+        session.items.add(_FileItem());
+        await peerRegion.onPerformDrop(
+          PerformDropEvent(
+            session: session,
+            position: pos,
+            acceptedOperation: DropOperation.copy,
+          ),
+        );
+        await tester.pump();
+        expect(
+          backend.sent.last['paths'],
+          List.filled(2, _FileItem.file.toFilePath()),
+        );
+        expect(backend.sent.last['peer'], _peer.toJson());
+        expect(c.dropped, isEmpty);
+        expect(find.byType(NearbyPage), findsOneWidget);
+
         window.drawerMode = 'collapsed';
         tester.view.physicalSize = const Size(12, 80);
         await tester.pumpAndSettle();
@@ -270,7 +346,7 @@ void main() {
           await tester.pumpAndSettle();
           expect(find.text(l10n.dragHereToDropIntoThe), findsOneWidget);
         }
-        final region = tester.widget<DropRegion>(find.byType(DropRegion));
+        final region = tester.widget<DropRegion>(find.byType(DropRegion).first);
         await region.onPerformDrop(
           PerformDropEvent(
             session: _FileSession(),
@@ -282,7 +358,12 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(NearbyPage), findsNothing);
         expect(c.dropped, [_FileItem.file.toFilePath()]);
-        expect(backend.sent, hasLength(1));
+        expect(backend.sent, hasLength(2));
+        backend.next = const LanPoll(
+          sends: [LanSendResult(sendId: 'send-2', outcome: 'accepted')],
+        );
+        await tester.pump(const Duration(seconds: 1));
+        expect(c.lan.sendStatus, l10n.lanAccepted('Phone'));
         await tester.pumpWidget(const SizedBox());
       },
     );

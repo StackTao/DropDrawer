@@ -86,7 +86,9 @@ class LanController extends ChangeNotifier {
   bool _open = false;
   List<LanPeer> peers = const [];
   List<LanOffer> offers = const [];
-  final Map<String, String> _sends = {};
+  final Map<String, LanPeer> _sends = {};
+  final Set<String> _pendingNodes = {};
+  String? sendStatus;
   final Set<String> _announced = {};
   final Map<String, String> _incomingNames = {};
   final Map<String, double> progress = {};
@@ -95,7 +97,21 @@ class LanController extends ChangeNotifier {
   int _configuration = 0;
 
   /// Names of devices that have not answered an offer from here yet.
-  List<String> get waitingFor => _sends.values.toList();
+  List<String> get waitingFor =>
+      _sends.values.map((peer) => peer.name).toList();
+
+  bool waitingForPeer(LanPeer peer) => _pendingNodes.contains(peer.nodeId);
+
+  String displayName(LanPeer peer) {
+    if (peer.name.isNotEmpty &&
+        !peers.any((p) => p.name == peer.name && p.nodeId != peer.nodeId)) {
+      return peer.name;
+    }
+    final id = peer.nodeId.length > 8
+        ? peer.nodeId.substring(0, 8)
+        : peer.nodeId;
+    return peer.name.isEmpty ? id : '${peer.name} · $id';
+  }
 
   static bool ownsEvent(Map<String, dynamic> event) =>
       (event['item_id'] as String? ?? '').startsWith('lan-');
@@ -137,7 +153,18 @@ class LanController extends ChangeNotifier {
 
   /// The node restarted (sign-in or sign-out); apply the settings again.
   Future<void> nodeRestarted() async {
+    _pendingNodes.clear();
+    _sends.clear();
+    _stopPollingIfIdle();
     if (_open || visibility != LanVisibility.off) await _apply();
+  }
+
+  void _stopPollingIfIdle() {
+    if (_open || visibility != LanVisibility.off || _pendingNodes.isNotEmpty) {
+      return;
+    }
+    _timer?.cancel();
+    _timer = null;
   }
 
   Future<void> _apply() async {
@@ -146,8 +173,8 @@ class LanController extends ChangeNotifier {
     final configuration = ++_configuration;
     final active = _open || visibility != LanVisibility.off;
     if (!active) {
-      _timer?.cancel();
-      _timer = null;
+      // Stop discovery but keep collecting replies to outstanding offers.
+      _stopPollingIfIdle();
       if (available) {
         final name = await deviceName();
         if (configuration != _configuration) return;
@@ -209,13 +236,18 @@ class LanController extends ChangeNotifier {
       }
     }
     for (final result in poll.sends) {
-      final peer = _sends.remove(result.sendId) ?? '';
-      onMessage(switch (result.outcome) {
-        'accepted' => l10n.lanAccepted(peer),
-        'declined' => l10n.lanDeclined(peer),
+      final peer = _sends.remove(result.sendId);
+      if (peer == null) continue;
+      _pendingNodes.remove(peer.nodeId);
+      final message = switch (result.outcome) {
+        'accepted' => l10n.lanAccepted(displayName(peer)),
+        'declined' => l10n.lanDeclined(displayName(peer)),
         _ => l10n.lanSendFailed(result.error ?? ''),
-      });
+      };
+      sendStatus = message;
+      onMessage(message);
     }
+    _stopPollingIfIdle();
     for (final event in backend.takeTransferEvents()) {
       if (ownsEvent(event)) handleTransferEvent(event);
     }
@@ -223,17 +255,23 @@ class LanController extends ChangeNotifier {
   }
 
   Future<void> send(LanPeer peer, List<String> paths) async {
-    if (paths.isEmpty || !available) return;
+    if (paths.isEmpty || !available || !_pendingNodes.add(peer.nodeId)) return;
+    sendStatus = null;
+    notifyListeners();
     try {
       final id = backend.send({
         'peer': peer.toJson(),
         'sender_name': await deviceName(),
         'paths': paths,
       });
-      _sends[id] = peer.name;
-      onMessage(l10n.lanWaitingFor(peer.name));
+      _sends[id] = peer;
+      onMessage(l10n.lanWaitingFor(displayName(peer)));
     } catch (e) {
-      onMessage(l10n.lanSendFailed(e));
+      _pendingNodes.remove(peer.nodeId);
+      _stopPollingIfIdle();
+      final message = l10n.lanSendFailed(e);
+      sendStatus = message;
+      onMessage(message);
     }
     notifyListeners();
   }
