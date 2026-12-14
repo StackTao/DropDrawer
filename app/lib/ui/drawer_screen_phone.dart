@@ -26,6 +26,8 @@ extension _PhoneLayout on _DrawerScreenState {
           return StorageSettingsView(controller: c, onBack: back);
         case _DrawerPage.devices:
           return _buildDevicesView(c, onBack: back);
+        case _DrawerPage.nearby:
+          return NearbyPage(controller: c, onBack: back);
         case _DrawerPage.share:
           return ShareView(
             controller: c,
@@ -143,7 +145,7 @@ extension _PhoneLayout on _DrawerScreenState {
         label: l10n.nearby,
         icon: CupertinoIcons.dot_radiowaves_left_right,
         materialIcon: Icons.wifi_tethering,
-        onSelected: () => openNearbyPage(context, c),
+        onSelected: () => _switchPage(_DrawerPage.nearby),
       ),
       PhoneMenuEntry(
         label: l10n.devicesP2p,

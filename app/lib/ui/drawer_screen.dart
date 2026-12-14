@@ -36,7 +36,7 @@ part 'drawer_screen_desktop.dart';
 part 'drawer_screen_phone.dart';
 part 'drawer_screen_widgets.dart';
 
-enum _DrawerPage { drawer, storage, devices, share, preview, preferences, teams, billing, e2ee }
+enum _DrawerPage { drawer, storage, devices, nearby, share, preview, preferences, teams, billing, e2ee }
 
 class DrawerScreen extends StatefulWidget {
   final DropDrawerController controller;
@@ -661,6 +661,9 @@ class _DrawerScreenState extends State<DrawerScreen>
   Widget _buildActivePage(BuildContext context, DropDrawerController c) {
     // Desktop shows secondary pages in place; phones push them as routes.
     void back() => _switchPage(_DrawerPage.drawer);
+    if (_page == _DrawerPage.nearby) {
+      return NearbyPage(controller: c, onBack: back);
+    }
     if (_page == _DrawerPage.storage) {
       return StorageSettingsView(controller: c, onBack: back);
     }

@@ -92,6 +92,7 @@ class LanController extends ChangeNotifier {
   final Map<String, double> progress = {};
   final List<LanReceivedFile> received = [];
   Timer? _timer;
+  int _configuration = 0;
 
   /// Names of devices that have not answered an offer from here yet.
   List<String> get waitingFor => _sends.values.toList();
@@ -112,11 +113,15 @@ class LanController extends ChangeNotifier {
   /// The nearby page is showing: browse for devices.
   Future<void> open() async {
     _open = true;
+    // The native node is already browsing while visible. Reconfiguring it
+    // would restart discovery and reset the ten-minute visibility window.
+    if (visibility != LanVisibility.off && available && _timer != null) return;
     await _apply();
   }
 
   Future<void> close() async {
     _open = false;
+    if (visibility != LanVisibility.off) return;
     await _apply();
   }
 
@@ -136,21 +141,32 @@ class LanController extends ChangeNotifier {
   }
 
   Future<void> _apply() async {
+    // Collapsing and expanding the edge drawer can replace the page while
+    // the previous open/close is still waiting for the node or device name.
+    final configuration = ++_configuration;
     final active = _open || visibility != LanVisibility.off;
     if (!active) {
       _timer?.cancel();
       _timer = null;
-      if (available) _configure(await deviceName(), discovery: false);
+      if (available) {
+        final name = await deviceName();
+        if (configuration != _configuration) return;
+        _configure(name, discovery: false);
+      }
       peers = const [];
       notifyListeners();
       return;
     }
-    available = await backend.ensureNode();
+    final ready = await backend.ensureNode();
+    if (configuration != _configuration) return;
+    available = ready;
     if (!available) {
       notifyListeners();
       return;
     }
-    _configure(await deviceName(), discovery: true);
+    final name = await deviceName();
+    if (configuration != _configuration) return;
+    _configure(name, discovery: true);
     _timer ??= Timer.periodic(_pollInterval, (_) => refresh());
     refresh();
   }
@@ -178,6 +194,7 @@ class LanController extends ChangeNotifier {
     }
     if (!poll.visible && visibility == LanVisibility.tenMinutes) {
       visibility = LanVisibility.off;
+      if (!_open) unawaited(_apply());
       unawaited(
         SharedPreferences.getInstance().then(
           (p) => p.setString(_visibilityKey, visibility.name),
@@ -266,6 +283,7 @@ class LanController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _configuration++;
     _timer?.cancel();
     super.dispose();
   }

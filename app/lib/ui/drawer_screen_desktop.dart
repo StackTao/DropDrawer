@@ -404,7 +404,7 @@ extension _DesktopLayout on _DrawerScreenState {
               tooltip: l10n.nearby,
               size: isMobile ? 19 : 14.5,
               boxSize: isMobile ? 36 : 26,
-              onPressed: () => openNearbyPage(context, c),
+              onPressed: () => _switchPage(_DrawerPage.nearby),
             ),
             SizedBox(width: isMobile ? 4 : 2),
             if (!isMobile) ...[

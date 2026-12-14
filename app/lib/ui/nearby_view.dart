@@ -9,23 +9,35 @@ import '../models/models.dart';
 import '../state/drawer_controller.dart';
 import '../state/lan_controller.dart';
 import 'phone_page.dart';
+import 'teams_view.dart';
 import 'theme.dart';
 
-/// Opens the nearby-sharing page (works signed in or not).
+/// Standalone route for the login screen. Signed-in desktops use the drawer.
 Future<void> openNearbyPage(
   BuildContext context,
   DropDrawerController controller,
 ) {
   return Navigator.of(context).push(
-    MaterialPageRoute<void>(builder: (_) => NearbyPage(controller: controller)),
+    MaterialPageRoute<void>(
+      builder: (context) => Scaffold(
+        backgroundColor: MacPalette.background,
+        body: SafeArea(
+          child: NearbyPage(
+            controller: controller,
+            onBack: () => Navigator.of(context).maybePop(),
+          ),
+        ),
+      ),
+    ),
   );
 }
 
 /// Send to and receive from devices on the same network, no account needed.
 class NearbyPage extends StatefulWidget {
   final DropDrawerController controller;
+  final VoidCallback onBack;
 
-  const NearbyPage({super.key, required this.controller});
+  const NearbyPage({super.key, required this.controller, required this.onBack});
 
   @override
   State<NearbyPage> createState() => _NearbyPageState();
@@ -67,36 +79,16 @@ class _NearbyPageState extends State<NearbyPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: MacPalette.background,
-      body: SafeArea(
-        child: AdaptivePage(
-          title: l10n.nearby,
-          desktopHeader: Padding(
-            padding: const EdgeInsets.fromLTRB(4, 6, 12, 6),
-            child: Row(
-              children: [
-                IconButton(
-                  icon: const Icon(Icons.arrow_back, size: 18),
-                  color: MacPalette.textSecondary,
-                  onPressed: () => Navigator.of(context).maybePop(),
-                ),
-                Text(
-                  l10n.nearby,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: MacPalette.textPrimary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          body: ListenableBuilder(
-            listenable: _lan,
-            builder: (context, _) => _body(context),
-          ),
-        ),
+    return AdaptivePage(
+      title: l10n.nearby,
+      desktopHeader: TeamPageHeader(
+        controller: widget.controller,
+        title: l10n.nearby,
+        onBack: widget.onBack,
+      ),
+      body: ListenableBuilder(
+        listenable: _lan,
+        builder: (context, _) => _body(context),
       ),
     );
   }
