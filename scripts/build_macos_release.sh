@@ -12,12 +12,15 @@ case "${DROPDRAWER_MACOS_ARCH:-$(uname -m)}" in
   *) echo "Expected arm64 or x64" >&2; exit 1 ;;
 esac
 INSTALL_TO_APPS=false
+APPLE_DEVELOPMENT=false
 NOTARIZE="${DROPDRAWER_NOTARIZE:-false}"
 for arg in "$@"; do
   if [[ "$arg" == "--install" ]]; then
     INSTALL_TO_APPS=true
   elif [[ "$arg" == "--notarize" ]]; then
     NOTARIZE=true
+  elif [[ "$arg" == "--apple-development" ]]; then
+    APPLE_DEVELOPMENT=true
   else
     echo "Unknown option: $arg" >&2
     exit 1
@@ -34,8 +37,8 @@ fi
 RELEASE_TAG="${DROPDRAWER_RELEASE_TAG:-}"
 if [[ -n "$RELEASE_TAG" ]]; then
   "$ROOT_DIR/scripts/check_release_tag.sh" "$RELEASE_TAG"
-  NOTARIZE=true
-  if [[ -z "${APPLE_NOTARY_PROFILE:-}" && ( -z "${APPLE_ID:-}" || -z "${APPLE_TEAM_ID:-}" || -z "${APPLE_APP_PASSWORD:-}" ) ]]; then
+  if [[ "$APPLE_DEVELOPMENT" != true ]]; then NOTARIZE=true; fi
+  if [[ "$NOTARIZE" == true && -z "${APPLE_NOTARY_PROFILE:-}" && ( -z "${APPLE_ID:-}" || -z "${APPLE_TEAM_ID:-}" || -z "${APPLE_APP_PASSWORD:-}" ) ]]; then
     echo "error: tagged releases require notarization credentials" >&2
     exit 1
   fi
@@ -47,6 +50,13 @@ fi
 # fails fast. Apple only notarizes Developer ID builds.
 IDENTITIES="$(security find-identity -v -p codesigning 2>/dev/null || true)"
 SIGN_ID="${DROPDRAWER_SIGN_IDENTITY:-$(printf '%s\n' "$IDENTITIES" | pick_signing_identity)}"
+if [[ "$APPLE_DEVELOPMENT" == true ]]; then
+  if [[ "$NOTARIZE" == true || -z "${DROPDRAWER_SIGN_IDENTITY:-}" ]] ||
+     ! awk -v id="$SIGN_ID" '$2 == id && /"Apple Development:/ {found=1} END {exit !found}' <<<"$IDENTITIES"; then
+    echo "error: --apple-development requires an explicit Apple Development identity SHA-1 and cannot notarize" >&2
+    exit 1
+  fi
+fi
 if [[ "$NOTARIZE" == "true" ]] && ! printf '%s\n' "$IDENTITIES" | identity_is_developer_id "$SIGN_ID"; then
   echo "error: notarization needs a Developer ID Application certificate; ${SIGN_ID:-no identity} is not one" >&2
   exit 1

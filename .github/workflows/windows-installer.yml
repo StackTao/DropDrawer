@@ -7,6 +7,10 @@ on:
         description: "Optional release tag to embed in the app"
         type: string
         required: false
+      ed25519_only:
+        description: "Direct release without Authenticode. Sign the installer with sign_updates.py before publication."
+        type: boolean
+        default: false
       pack_store:
         description: "Also build an MSIX using the Partner Center identity"
         type: boolean
@@ -103,11 +107,11 @@ jobs:
 
       - name: Package Windows installer and Explorer extension
         env:
-          WINDOWS_PFX_BASE64: ${{ inputs.release_tag != '' && secrets.DROPDRAWER_WINDOWS_PFX_BASE64 || '' }}
-          WINDOWS_PFX_PASSWORD: ${{ inputs.release_tag != '' && secrets.DROPDRAWER_WINDOWS_PFX_PASSWORD || '' }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
+          WINDOWS_PFX_BASE64: ${{ inputs.release_tag != '' && !inputs.ed25519_only && secrets.DROPDRAWER_WINDOWS_PFX_BASE64 || '' }}
+          WINDOWS_PFX_PASSWORD: ${{ inputs.release_tag != '' && !inputs.ed25519_only && secrets.DROPDRAWER_WINDOWS_PFX_PASSWORD || '' }}
+          AUTHENTICODE: ${{ inputs.release_tag != '' && !inputs.ed25519_only }}
         run: |
-          $mode = if ($env:RELEASE_TAG) { 'Release' } else { 'Development' }
+          $mode = if ($env:AUTHENTICODE -eq 'true') { 'Release' } else { 'Development' }
           ./scripts/package_windows.ps1 -Mode $mode
 
       - name: Download previous installer for upgrade test
@@ -119,7 +123,7 @@ jobs:
 
       - name: Verify running upgrade, native DLL, and running uninstall
         env:
-          RELEASE_TAG: ${{ inputs.release_tag }}
+          AUTHENTICODE: ${{ inputs.release_tag != '' && !inputs.ed25519_only }}
         run: |
           $installDir = Join-Path $env:RUNNER_TEMP 'DropDrawer Test'
           $appExe = Join-Path $installDir 'dropdrawer_app.exe'
@@ -183,7 +187,7 @@ jobs:
             } finally {
               [System.Runtime.InteropServices.NativeLibrary]::Free($shell)
             }
-            if ($env:RELEASE_TAG) {
+            if ($env:AUTHENTICODE -eq 'true') {
               foreach ($file in 'dropdrawer_app.exe', 'dropdrawer-push.exe', 'dropdrawer_p2p.dll', 'dropdrawer_explorer.dll', 'unins000.exe') {
                 if ((Get-AuthenticodeSignature (Join-Path $installDir $file)).Status -ne 'Valid') {
                   throw "Unexpected Authenticode status for $file"

@@ -26,6 +26,12 @@ Only **release builds** take part. A release build embeds its tag with `--dart-d
 
 4. Create a GitHub release **draft** for the tag. Collect the reviewed packages, CLI archive and both install scripts in a clean directory. Run the signing and draft upload command below before publishing. Confirm the draft contains all three signatures and the checksum list.
 
+### Direct distribution with the v0.1.26 signing identities
+
+For a release explicitly using the previous distribution method, pass `--apple-development` to the tagged macOS build and set `DROPDRAWER_SIGN_IDENTITY` to the SHA-1 of the Apple Development identity used for the previous DMG. Verify both new apps against the previous apps’ designated requirements. These DMGs are not notarized.
+
+For Windows select `ed25519_only` alongside the release tag. This builds the direct installer without Authenticode or the signed Windows 11 Explorer package. The three detached update signatures and draft digest checks below are still required. Disclose the platform signing limitations in the release notes.
+
 ### Building and distributing both Mac installers
 
 The **macOS DMG** workflow builds on native Apple silicon and Intel runners. Use the same release tag and signing identity for both. Attach both DMGs with their original filenames and include both in the release checksums. Update the mirror sync script and the website before announcing Intel support. Older unsuffixed DMGs remain eligible only on Apple silicon. The standalone CLI installer already selects the matching CPU automatically.
