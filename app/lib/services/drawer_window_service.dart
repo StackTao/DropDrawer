@@ -45,6 +45,7 @@ class DrawerWindowService {
   String hotkeyEngine = 'local_only';
   bool launchAtLogin = false;
   bool showDockIcon = false;
+  bool hideInFullscreen = false;
 
   /// Windows: whether the Mica/Acrylic system backdrop is on (the user setting)
   /// and whether DWM actually applied it (Windows 11 22H2 and later).
@@ -87,6 +88,8 @@ class DrawerWindowService {
           hotkeyEngine = args['hotkeyEngine'] as String? ?? hotkeyEngine;
           launchAtLogin = args['launchAtLogin'] as bool? ?? launchAtLogin;
           showDockIcon = args['showDockIcon'] as bool? ?? showDockIcon;
+          hideInFullscreen =
+              args['hideInFullscreen'] as bool? ?? hideInFullscreen;
           windowsBackdrop = args['backdrop'] as bool? ?? windowsBackdrop;
           windowsBackdropEnabled =
               args['backdropEnabled'] as bool? ?? windowsBackdropEnabled;
@@ -616,6 +619,8 @@ class DrawerWindowService {
         hotkeyEngine = raw['hotkeyEngine'] as String? ?? hotkeyEngine;
         launchAtLogin = raw['launchAtLogin'] as bool? ?? launchAtLogin;
         showDockIcon = raw['showDockIcon'] as bool? ?? showDockIcon;
+        hideInFullscreen =
+            raw['hideInFullscreen'] as bool? ?? hideInFullscreen;
         dockSide = raw['dockSide'] as String? ?? dockSide;
         windowsBackdrop = raw['backdrop'] as bool? ?? windowsBackdrop;
         windowsBackdropEnabled =
@@ -631,6 +636,13 @@ class DrawerWindowService {
     showDockIcon = shown;
     if (!supportsEdgeDrawer) return;
     await _channel.invokeMethod('setShowDockIcon', {'shown': shown});
+    onStateChanged?.call();
+  }
+
+  Future<void> setHideInFullscreen(bool enabled) async {
+    hideInFullscreen = enabled;
+    if (!supportsEdgeDrawer) return;
+    await _channel.invokeMethod('setHideInFullscreen', {'enabled': enabled});
     onStateChanged?.call();
   }
 

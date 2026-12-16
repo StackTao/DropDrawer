@@ -205,6 +205,7 @@ extension DropDrawerStore {
 
     func finishSignInSetup() async {
         guard let api else { return }
+        loadCachedE2eeKeysIfNeeded()
         await refreshClientConfig(registerPush: false)
         guard self.api === api else { return }
         startP2P()
@@ -360,9 +361,13 @@ extension DropDrawerStore {
         }
         if isSceneActive {
             wsReconnectAttempt = 0
+            loadCachedE2eeKeysIfNeeded()
             if !p2pReady {
                 startP2P()
                 if p2pReady { await registerCurrentDevice() }
+                guard self.api === api else { return }
+            } else if deviceId == nil {
+                await registerCurrentDevice()
                 guard self.api === api else { return }
             }
             if p2pReady {

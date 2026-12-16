@@ -194,6 +194,7 @@ DrawerWindow::DrawerWindow(HWND window, flutter::BinaryMessenger* messenger,
       background_(background),
       dock_left_(Preference(L"DockLeft", 0) != 0),
       show_taskbar_(Preference(L"ShowTaskbar", 0) != 0),
+      hide_in_fullscreen_(Preference(L"HideInFullscreen", 0) != 0),
       shortcut_enabled_(Preference(L"ShortcutEnabled", 1) != 0),
       shortcut_key_(Preference(L"ShortcutKey", 'D')),
       shortcut_modifiers_(Preference(L"ShortcutModifiers", MOD_ALT | MOD_SHIFT)),
@@ -231,6 +232,7 @@ Map DrawerWindow::State() const {
       {Value("hotkeyEngine"), Value(shortcut_registered_ ? "register_hotkey" : "local_only")},
       {Value("launchAtLogin"), Value(StartsAtLogin())},
       {Value("showDockIcon"), Value(show_taskbar_)},
+      {Value("hideInFullscreen"), Value(hide_in_fullscreen_)},
       {Value("backdrop"), Value(backdrop_active_)},
       {Value("backdropEnabled"), Value(backdrop_enabled_)},
   };
@@ -292,6 +294,11 @@ void DrawerWindow::HandleCall(const flutter::MethodCall<Value>& call,
     show_taskbar_ = Arg<bool>(args, "shown");
     SavePreference(L"ShowTaskbar", show_taskbar_);
     if (edge_) UpdateTaskbar();
+    NotifyState();
+  } else if (method == "setHideInFullscreen") {
+    hide_in_fullscreen_ = Arg<bool>(args, "enabled");
+    SavePreference(L"HideInFullscreen", hide_in_fullscreen_);
+    SyncFullscreenVisibility();
     NotifyState();
   } else if (method == "setBackdrop") {
     backdrop_enabled_ = Arg<bool>(args, "enabled");
@@ -373,6 +380,7 @@ void DrawerWindow::SetEdgeMode(bool enabled) {
   pinned_ = false;
   guide_from_ole_drag_ = false;
   opened_by_drag_ = false;
+  fullscreen_hidden_ = false;
   mode_ = start_collapsed ? Mode::kCollapsed : Mode::kExpanded;
   if (edge_) {
     const LONG_PTR visible = GetWindowLongPtrW(window_, GWL_STYLE) & WS_VISIBLE;
@@ -399,6 +407,7 @@ void DrawerWindow::SetEdgeMode(bool enabled) {
   ApplyBackdrop();
   if (was_visible || start_collapsed) ShowWindow(window_, SW_SHOWNOACTIVATE);
   if (was_foreground && !start_collapsed) Activate();
+  if (edge_) SyncFullscreenVisibility();
   NotifyState();
 }
 
@@ -416,6 +425,10 @@ void DrawerWindow::SetMode(Mode mode, bool activate) {
       pinned_ = false;
       opened_by_drag_ = false;
     }
+    if (mode == Mode::kExpanded && fullscreen_hidden_) {
+      fullscreen_hidden_ = false;
+      if (!IsWindowVisible(window_)) ShowWindow(window_, SW_SHOWNOACTIVATE);
+    }
     if (mode == Mode::kDragGuide) drag_guide_open_at_ = GetTickCount64() + 180;
     // Resize while invisible, then tell Flutter. The window reappears once
     // Flutter reports a frame laid out for the new mode (drawerFrameReady).
@@ -425,10 +438,14 @@ void DrawerWindow::SetMode(Mode mode, bool activate) {
     SetTimer(window_, kRevealTimer, kRevealFallbackMs, nullptr);
   }
   if (activate) {
+    fullscreen_hidden_ = false;
     Activate();
   } else if (mode == Mode::kCollapsed && GetForegroundWindow() == window_ &&
              IsWindow(previous_window_)) {
     SetForegroundWindow(previous_window_);
+  }
+  if (mode == Mode::kCollapsed) {
+    SyncFullscreenVisibility();
   }
 }
 
@@ -609,8 +626,79 @@ void DrawerWindow::Toggle() {
   }
 }
 
+bool DrawerWindow::IsFullscreenAppActive() const {
+  if (!edge_ || !hide_in_fullscreen_) return false;
+  QUERY_USER_NOTIFICATION_STATE state = QUNS_ACCEPTS_NOTIFICATIONS;
+  const bool have_state = SUCCEEDED(SHQueryUserNotificationState(&state));
+  if (have_state &&
+      (state == QUNS_RUNNING_D3D_FULL_SCREEN || state == QUNS_PRESENTATION_MODE)) {
+    return true;
+  }
+  HWND fg = GetForegroundWindow();
+  if (!fg || fg == window_ || fg == GetDesktopWindow() ||
+      fg == GetShellWindow() || !IsWindowVisible(fg)) {
+    return false;
+  }
+  wchar_t class_name[64]{};
+  if (GetClassNameW(fg, class_name, static_cast<int>(ARRAYSIZE(class_name)))) {
+    if (std::wcscmp(class_name, L"Progman") == 0 ||
+        std::wcscmp(class_name, L"WorkerW") == 0 ||
+        std::wcscmp(class_name, L"Shell_TrayWnd") == 0 ||
+        std::wcscmp(class_name, L"Shell_SecondaryTrayWnd") == 0) {
+      return false;
+    }
+  }
+  HMONITOR fg_mon = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
+  HMONITOR drawer_mon = MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST);
+  if (fg_mon != drawer_mon) return false;
+  MONITORINFO mi{};
+  mi.cbSize = sizeof(mi);
+  if (!GetMonitorInfoW(drawer_mon, &mi)) return false;
+  RECT rect{};
+  if (FAILED(DwmGetWindowAttribute(fg, DWMWA_EXTENDED_FRAME_BOUNDS, &rect, sizeof(rect))) &&
+      !GetWindowRect(fg, &rect)) {
+    return false;
+  }
+  const bool covers_monitor =
+      rect.left <= mi.rcMonitor.left && rect.top <= mi.rcMonitor.top &&
+      rect.right >= mi.rcMonitor.right && rect.bottom >= mi.rcMonitor.bottom;
+  if (!covers_monitor) return false;
+  if (have_state && state == QUNS_BUSY) return true;
+  const LONG_PTR style = GetWindowLongPtrW(fg, GWL_STYLE);
+  const bool titled_maximized =
+      IsZoomed(fg) != FALSE && (style & WS_CAPTION) == WS_CAPTION;
+  return !titled_maximized;
+}
+
+void DrawerWindow::SyncFullscreenVisibility() {
+  if (!edge_) {
+    if (fullscreen_hidden_) {
+      fullscreen_hidden_ = false;
+      ShowWindow(window_, SW_SHOWNOACTIVATE);
+    }
+    return;
+  }
+  const bool should_hide =
+      hide_in_fullscreen_ && mode_ != Mode::kExpanded && IsFullscreenAppActive();
+  if (should_hide) {
+    if (mode_ == Mode::kDragGuide) SetMode(Mode::kCollapsed);
+    if (!fullscreen_hidden_) {
+      fullscreen_hidden_ = true;
+      ShowWindow(window_, SW_HIDE);
+    }
+  } else if (fullscreen_hidden_) {
+    fullscreen_hidden_ = false;
+    if (!IsWindowVisible(window_)) ShowWindow(window_, SW_SHOWNOACTIVATE);
+  }
+}
+
 void DrawerWindow::OnTimer() {
   if (modal_open_ || expanded_drag_offset_) return;
+  if (++fullscreen_check_ticks_ >= 5) {
+    fullscreen_check_ticks_ = 0;
+    SyncFullscreenVisibility();
+  }
+  if (fullscreen_hidden_) return;
   POINT cursor{};
   RECT bounds{};
   if (!GetCursorPos(&cursor) || !GetWindowRect(window_, &bounds)) return;

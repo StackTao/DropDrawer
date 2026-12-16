@@ -13,20 +13,56 @@ extension DrawerE2ee on DropDrawerController {
     e2ee.keys = keys;
   }
 
+  Future<E2eeState> _syncDeviceKey(
+    ApiClient api,
+    String device,
+    E2eeDeviceKey? serverDevice, {
+    required String publicKey,
+    required String? wrappedAccountKey,
+    int? keyEpoch,
+  }) async {
+    if (wrappedAccountKey != null &&
+        serverDevice != null &&
+        serverDevice.publicKey != publicKey) {
+      await api.putE2eeDeviceKey(device, publicKey: publicKey);
+    }
+    return api.putE2eeDeviceKey(
+      device,
+      publicKey: publicKey,
+      wrappedAccountKey: wrappedAccountKey,
+      keyEpoch: keyEpoch,
+    );
+  }
+
   /// Loads the account's state and this device's keys, registers this
   /// device's public key while the account uses encryption, and picks up an
   /// account key another device handed over.
   Future<void> refreshE2ee() async {
     final api = _api, userId = _e2eeUser, device = deviceId;
     if (api == null || userId == null || device == null) return;
+    E2eeState state;
     try {
-      var state = await api.e2eeState();
-      if (!identical(_api, api)) return;
-      if (!p2p.supportsE2ee) {
-        e2ee.state = state;
-        _changed();
-        return;
-      }
+      state = await api.e2eeState();
+    } on HttpException catch (e) {
+      // An older server without `/api/e2ee`.
+      if (e.message.startsWith('HTTP 404')) e2ee.serverSupports = false;
+      AppLog.instance?.warn('e2ee: refresh failed (${e.message.split(':').first})');
+      _changed();
+      return;
+    } catch (e) {
+      AppLog.instance?.warn('e2ee: refresh failed: ${e.runtimeType}');
+      _changed();
+      return;
+    }
+    if (!identical(_api, api)) return;
+    final wasEnabled = e2ee.state.enabled;
+    final previousEpoch = e2ee.state.keyEpoch;
+    e2ee.state = state;
+    if (!p2p.supportsE2ee) {
+      _changed();
+      return;
+    }
+    try {
       var keys = e2ee.keys ?? await e2ee.store.read(serverUrl, userId);
       // Keys made for a pairing sign-in become this account's keys; the
       // approving device handed over the current key.
@@ -38,28 +74,45 @@ extension DrawerE2ee on DropDrawerController {
       keys ??= e2ee.newDeviceKeys();
       if (state.enabled) {
         keys = _followRotation(state, keys, device);
+        if (keys.accountKey != null && keys.accountEpoch > state.keyEpoch) {
+          keys = keys.withAccountKey(null);
+        }
         final mine = state.devices.where((d) => d.deviceId == device).firstOrNull;
         if (mine == null || mine.publicKey != keys.publicKey) {
-          state = await api.putE2eeDeviceKey(
+          state = await _syncDeviceKey(
+            api,
             device,
+            mine,
             publicKey: keys.publicKey,
             wrappedAccountKey: keys.accountKey == null ? null : e2ee.seal(keys.publicKey, keys.accountKey!),
             keyEpoch: keys.accountEpoch,
           );
         } else if (keys.accountKey == null && mine.wrappedAccountKey != null) {
-          keys = keys.withAccountKey(e2ee.open(keys, mine.wrappedAccountKey!), epoch: state.keyEpoch);
+          try {
+            keys = keys.withAccountKey(e2ee.open(keys, mine.wrappedAccountKey!), epoch: state.keyEpoch);
+          } catch (_) {
+            keys = e2ee.newDeviceKeys();
+            state = await api.putE2eeDeviceKey(device, publicKey: keys.publicKey);
+          }
+        } else if (keys.accountKey != null &&
+            mine.wrappedAccountKey == null &&
+            keys.accountEpoch == state.keyEpoch) {
+          state = await api.putE2eeDeviceKey(
+            device,
+            publicKey: keys.publicKey,
+            wrappedAccountKey: e2ee.seal(keys.publicKey, keys.accountKey!),
+            keyEpoch: keys.accountEpoch,
+          );
         }
       }
       if (!identical(_api, api)) return;
-      final rotated = e2ee.state.enabled && e2ee.state.keyEpoch != state.keyEpoch;
+      final rotated = wasEnabled && previousEpoch != state.keyEpoch;
       await _saveE2eeKeys(keys);
       e2ee.state = state;
       _openLockedItems();
       // Rotation re-wrapped every item's content key: fetch the new records.
       if (rotated) unawaited(_reloadE2eeItems());
     } on HttpException catch (e) {
-      // An older server without `/api/e2ee`.
-      if (e.message.startsWith('HTTP 404')) e2ee.serverSupports = false;
       AppLog.instance?.warn('e2ee: refresh failed (${e.message.split(':').first})');
     } catch (e) {
       AppLog.instance?.warn('e2ee: refresh failed: ${e.runtimeType}');
@@ -162,19 +215,34 @@ extension DrawerE2ee on DropDrawerController {
   Future<String> enableE2ee() async {
     final api = _api, userId = _e2eeUser, device = deviceId;
     if (api == null || userId == null || device == null) throw StateError('signed out');
-    final keys = e2ee.keys ?? e2ee.newDeviceKeys();
+    final previousKeys = e2ee.keys ?? await e2ee.store.read(serverUrl, userId);
+    final keys = previousKeys ?? e2ee.newDeviceKeys();
     final account = e2ee.newAccount(userId);
     // Keep the key before the server knows encryption is on, so a crash in
     // between can't leave the account with a key no device has.
     await _saveE2eeKeys(keys.withAccountKey(account.accountKey, epoch: 1));
-    e2ee.state = await api.enableE2ee(
-      deviceId: device,
-      publicKey: keys.publicKey,
-      wrappedAccountKey: e2ee.seal(keys.publicKey, account.accountKey),
-      recoveryWrappedKey: account.recoveryWrappedKey,
-    );
-    _changed();
-    return account.recoveryCode;
+    try {
+      e2ee.state = await api.enableE2ee(
+        deviceId: device,
+        publicKey: keys.publicKey,
+        wrappedAccountKey: e2ee.seal(keys.publicKey, account.accountKey),
+        recoveryWrappedKey: account.recoveryWrappedKey,
+      );
+      _changed();
+      return account.recoveryCode;
+    } on HttpException catch (e) {
+      final status = int.tryParse(RegExp(r'^HTTP (\d{3})').firstMatch(e.message)?.group(1) ?? '');
+      if (status != null && status >= 400 && status < 500) {
+        if (previousKeys != null) {
+          await _saveE2eeKeys(previousKeys);
+        } else {
+          await e2ee.store.delete(serverUrl, userId);
+          e2ee.keys = null;
+        }
+        if (status == 409) await refreshE2ee();
+      }
+      rethrow;
+    }
   }
 
   /// Gets the account key from the recovery code. Throws on a wrong code.
@@ -190,8 +258,11 @@ extension DrawerE2ee on DropDrawerController {
       throw const FormatException('wrong recovery code');
     }
     final epoch = e2ee.state.keyEpoch;
-    e2ee.state = await api.putE2eeDeviceKey(
+    final mine = e2ee.state.devices.where((d) => d.deviceId == device).firstOrNull;
+    e2ee.state = await _syncDeviceKey(
+      api,
       device,
+      mine,
       publicKey: keys.publicKey,
       wrappedAccountKey: e2ee.seal(keys.publicKey, accountKey),
       keyEpoch: epoch,

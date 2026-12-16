@@ -55,6 +55,7 @@ extension DropDrawerStore {
 
     public func refreshAll() async {
         guard let api else { return }
+        loadCachedE2eeKeysIfNeeded()
         let space = teamId
         async let fetchedItems = api.listItems(deviceId: deviceId, teamId: space)
         async let fetchedTeams = api.listTeams()
@@ -62,6 +63,7 @@ extension DropDrawerStore {
         async let refreshedBackends: Void = refreshStorageBackends()
         async let fetchedShares = api.listShareLinks()
         async let refreshedConfig: Void = refreshClientConfig()
+        async let refreshedE2ee: Void = refreshE2ee()
 
         if let list = try? await fetchedItems, self.api === api, space == teamId {
             items = list.filter { $0.isForDevice(deviceId) }.map(e2ee.readable)
@@ -71,7 +73,9 @@ extension DropDrawerStore {
         await refreshedBackends
         if let links = try? await fetchedShares, self.api === api { shareLinks = links }
         await refreshedConfig
+        await refreshedE2ee
         guard self.api === api else { return }
+        openLockedItems()
         reRegisterLocalFilesForP2P()
         resumePendingCloudUploads()
     }

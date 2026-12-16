@@ -74,6 +74,10 @@ void main() {
       expect(await window.openExternalUrl('https://example.org'), isTrue);
       await window.setShowDockIcon(true);
       expect(calls.last.arguments, {'shown': true});
+      await window.setHideInFullscreen(true);
+      expect(calls.last.method, 'setHideInFullscreen');
+      expect(calls.last.arguments, {'enabled': true});
+      expect(window.hideInFullscreen, isTrue);
       await window.quitApp();
       expect(calls.last.method, 'quitApp');
     },
@@ -147,6 +151,7 @@ void main() {
         'pinned': false,
         'hotkeyEngine': 'system',
         'launchAtLogin': true,
+        'hideInFullscreen': true,
       });
       await send(desktop, 'onDrawerStateChanged', {'expanded': false});
       expect(calls, isEmpty);
@@ -155,6 +160,7 @@ void main() {
       expect(window.dockSide, 'left');
       expect(window.hotkeyEngine, 'system');
       expect(window.launchAtLogin, isTrue);
+      expect(window.hideInFullscreen, isTrue);
       expect(window.windowsBackdrop, isTrue);
       expect(calls.single.method, 'drawerFrameReady');
       expect(calls.single.arguments, {'mode': 'collapsed'});
@@ -251,10 +257,12 @@ void main() {
         'hotkeyEngine': 'x11',
         'dockSide': 'left',
         'showDockIcon': true,
+        'hideInFullscreen': true,
       };
       expect(await window.setLaunchAtLogin(true), isFalse);
       expect(window.launchAtLogin, isFalse);
       expect(window.supportsEdgeDrawer, isTrue);
+      expect(window.hideInFullscreen, isTrue);
       expect(window.hotkeyLabel, 'Alt+D');
       expect(window.hasGlobalHotkeyPermission, isTrue);
       replies['startHotkeyRecording'] = {'recorded': true, 'label': 'Alt+E'};

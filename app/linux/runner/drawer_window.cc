@@ -11,6 +11,7 @@
 
 // X11 headers come last: they #define names such as None, Status and Bool.
 #include <gdk/gdkx.h>
+#include <X11/Xatom.h>
 #include <X11/Xlib.h>
 #include <X11/extensions/Xfixes.h>
 #include <X11/keysym.h>
@@ -224,6 +225,7 @@ DrawerWindow::DrawerWindow(GtkApplication* application, GtkWindow* window,
 
   dock_left_ = LoadPreference("DockLeft", 0) != 0;
   show_taskbar_ = LoadPreference("ShowTaskbar", 0) != 0;
+  hide_in_fullscreen_ = LoadPreference("HideInFullscreen", 0) != 0;
   shortcut_enabled_ = LoadPreference("ShortcutEnabled", 1) != 0;
   shortcut_key_ = static_cast<guint>(LoadPreference("ShortcutKey", 'D'));
   shortcut_modifiers_ =
@@ -346,6 +348,11 @@ void DrawerWindow::HandleCall(FlMethodCall* call) {
     SavePreference("ShowTaskbar", show_taskbar_);
     UpdateTaskbarHint();
     NotifyState();
+  } else if (method == "setHideInFullscreen") {
+    hide_in_fullscreen_ = ArgBool(args, "enabled");
+    SavePreference("HideInFullscreen", hide_in_fullscreen_);
+    SyncFullscreenVisibility();
+    NotifyState();
   } else if (method == "setBackdrop") {
     // No system backdrop on Linux; Flutter keeps an opaque surface.
   } else if (method == "quitApp") {
@@ -417,6 +424,7 @@ FlValue* DrawerWindow::State() const {
                                                              : "local_only"));
   put("launchAtLogin", fl_value_new_bool(desktop_launch_at_login()));
   put("showDockIcon", fl_value_new_bool(show_taskbar_));
+  put("hideInFullscreen", fl_value_new_bool(hide_in_fullscreen_));
   put("backdrop", fl_value_new_bool(false));
   put("backdropEnabled", fl_value_new_bool(false));
   put("edgeDrawerSupported", fl_value_new_bool(x11_));
@@ -536,6 +544,7 @@ void DrawerWindow::SetEdgeMode(bool enabled) {
   pinned_ = false;
   guide_from_drag_ = false;
   opened_by_drag_ = false;
+  fullscreen_hidden_ = false;
   mode_ = start_collapsed ? Mode::kCollapsed : Mode::kExpanded;
 
   if (edge_) {
@@ -551,6 +560,7 @@ void DrawerWindow::SetEdgeMode(bool enabled) {
       gtk_window_set_focus_on_map(window_, FALSE);
       gtk_widget_show(GTK_WIDGET(window_));
       gtk_window_set_focus_on_map(window_, TRUE);
+      SyncFullscreenVisibility();
     }
   } else {
     for (guint* id : {&timer_id_, &reveal_timer_id_, &notify_timer_id_}) {
@@ -607,10 +617,19 @@ void DrawerWindow::SetMode(Mode mode, bool activate) {
       pinned_ = false;
       opened_by_drag_ = false;
     }
+    if (mode == Mode::kExpanded) fullscreen_hidden_ = false;
     if (mode == Mode::kDragGuide) drag_guide_open_at_ = NowMs() + 180;
     BeginLayoutChange();
   }
-  if (activate) Present();
+  if (activate) {
+    if (fullscreen_hidden_) {
+      fullscreen_hidden_ = false;
+      ApplyShape();
+      gtk_widget_queue_draw(GTK_WIDGET(window_));
+    }
+    Present();
+  }
+  if (mode == Mode::kCollapsed) SyncFullscreenVisibility();
 }
 
 // Hide (empty shape), resize, then tell Flutter once the new size is in
@@ -708,7 +727,7 @@ void DrawerWindow::ApplyShape() {
     return;
   }
   cairo_region_t* region;
-  if (reveal_pending_) {
+  if (reveal_pending_ || fullscreen_hidden_) {
     // Empty: invisible and click-through, but still mapped so Flutter keeps
     // drawing into it.
     region = cairo_region_create();
@@ -829,8 +848,110 @@ void DrawerWindow::MoveHandle(bool save) {
   }
 }
 
+bool DrawerWindow::IsFullscreenAppActive() const {
+  if (!x11_ || !edge_ || !hide_in_fullscreen_) return false;
+  GdkWindow* gdk_window = gtk_widget_get_window(GTK_WIDGET(window_));
+  if (gdk_window == nullptr) return false;
+  GdkDisplay* display = gdk_window_get_display(gdk_window);
+  Display* xdisplay = GDK_DISPLAY_XDISPLAY(display);
+  const Atom active_atom = XInternAtom(xdisplay, "_NET_ACTIVE_WINDOW", False);
+  const Atom state_atom = XInternAtom(xdisplay, "_NET_WM_STATE", False);
+  const Atom fullscreen_atom =
+      XInternAtom(xdisplay, "_NET_WM_STATE_FULLSCREEN", False);
+
+  gdk_x11_display_error_trap_push(display);
+  Atom actual_type = 0;
+  int actual_format = 0;
+  unsigned long count = 0;
+  unsigned long bytes_after = 0;
+  unsigned char* prop = nullptr;
+  Window active = 0;
+  if (XGetWindowProperty(xdisplay, DefaultRootWindow(xdisplay), active_atom, 0,
+                         1, False, XA_WINDOW, &actual_type, &actual_format,
+                         &count, &bytes_after, &prop) == Success &&
+      prop != nullptr) {
+    if (count >= 1 && actual_format == 32) {
+      active = *reinterpret_cast<Window*>(prop);
+    }
+    XFree(prop);
+  }
+  if (active == 0 || active == GDK_WINDOW_XID(gdk_window)) {
+    gdk_x11_display_error_trap_pop_ignored(display);
+    return false;
+  }
+
+  bool is_fullscreen = false;
+  prop = nullptr;
+  if (XGetWindowProperty(xdisplay, active, state_atom, 0, 32, False, XA_ATOM,
+                         &actual_type, &actual_format, &count, &bytes_after,
+                         &prop) == Success &&
+      prop != nullptr) {
+    if (actual_format == 32) {
+      const auto* atoms = reinterpret_cast<const Atom*>(prop);
+      for (unsigned long i = 0; i < count; ++i) {
+        if (atoms[i] == fullscreen_atom) {
+          is_fullscreen = true;
+          break;
+        }
+      }
+    }
+    XFree(prop);
+  }
+  if (is_fullscreen) {
+    Window root = 0;
+    int rx = 0, ry = 0;
+    unsigned int rw = 0, rh = 0, border = 0, depth = 0;
+    if (XGetGeometry(xdisplay, active, &root, &rx, &ry, &rw, &rh, &border,
+                     &depth)) {
+      int tx = 0, ty = 0;
+      Window child = 0;
+      if (XTranslateCoordinates(xdisplay, active, root, static_cast<int>(rw / 2),
+                                static_cast<int>(rh / 2), &tx, &ty, &child)) {
+        GdkMonitor* active_mon = gdk_display_get_monitor_at_point(display, tx, ty);
+        GdkMonitor* drawer_mon =
+            gdk_display_get_monitor_at_window(display, gdk_window);
+        if (active_mon != nullptr && drawer_mon != nullptr &&
+            active_mon != drawer_mon) {
+          is_fullscreen = false;
+        }
+      }
+    }
+  }
+  gdk_x11_display_error_trap_pop_ignored(display);
+  return is_fullscreen;
+}
+
+void DrawerWindow::SyncFullscreenVisibility() {
+  if (!edge_) {
+    if (fullscreen_hidden_) {
+      fullscreen_hidden_ = false;
+      ApplyShape();
+      gtk_widget_queue_draw(GTK_WIDGET(window_));
+    }
+    return;
+  }
+  const bool should_hide =
+      hide_in_fullscreen_ && mode_ != Mode::kExpanded && IsFullscreenAppActive();
+  if (should_hide) {
+    if (mode_ == Mode::kDragGuide) SetMode(Mode::kCollapsed);
+    if (!fullscreen_hidden_) {
+      fullscreen_hidden_ = true;
+      ApplyShape();
+    }
+  } else if (fullscreen_hidden_) {
+    fullscreen_hidden_ = false;
+    ApplyShape();
+    gtk_widget_queue_draw(GTK_WIDGET(window_));
+  }
+}
+
 void DrawerWindow::OnTimer() {
   if (modal_open_ || has_drag_offset_) return;
+  if (++fullscreen_check_ticks_ >= 5) {
+    fullscreen_check_ticks_ = 0;
+    SyncFullscreenVisibility();
+  }
+  if (fullscreen_hidden_) return;
   int x = 0, y = 0;
   GdkRectangle bounds{};
   const bool mouse_down = PointerState(&x, &y);
@@ -925,7 +1046,7 @@ gboolean DrawerWindow::OnConfigureEvent(GtkWidget* widget,
 gboolean DrawerWindow::OnDraw(GtkWidget* widget, cairo_t* cr,
                               gpointer user_data) {
   auto* self = static_cast<DrawerWindow*>(user_data);
-  return self->edge_ && self->reveal_pending_;
+  return self->edge_ && (self->reveal_pending_ || self->fullscreen_hidden_);
 }
 
 gboolean DrawerWindow::OnFocusOutEvent(GtkWidget* widget, GdkEventFocus* event,

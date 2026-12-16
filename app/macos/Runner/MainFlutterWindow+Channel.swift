@@ -116,12 +116,17 @@ extension MainFlutterWindow {
           "hotkeyEngine": self.activeHotkeyEngine,
           "launchAtLogin": self.isLaunchAtLoginEnabled(),
           "showDockIcon": AppDelegate.isDockIconShown,
+          "hideInFullscreen": self.hideInFullscreen,
           "dockSide": self.dockSide.rawValue,
         ])
       case "setShowDockIcon":
         let shown = (call.arguments as? [String: Any])?["shown"] as? Bool ?? false
         AppDelegate.setDockIconShown(shown)
         self.notifyDrawerState()
+        result(true)
+      case "setHideInFullscreen":
+        let enabled = (call.arguments as? [String: Any])?["enabled"] as? Bool ?? false
+        self.setHideInFullscreen(enabled)
         result(true)
       case "quitApp":
         result(true)

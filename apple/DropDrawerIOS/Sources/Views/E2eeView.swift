@@ -6,6 +6,7 @@ import SwiftUI
 struct E2eeView: View {
     @ObservedObject var store: DropDrawerStore
     @State private var busy = false
+    @State private var refreshing = false
     @State private var confirmTurnOn = false
     @State private var recoveryCode: String?
     @State private var enteringCode = false
@@ -14,8 +15,11 @@ struct E2eeView: View {
     @State private var rotating = false
     @State private var errorText: String?
 
-    static func statusText(_ status: E2eeStatus) -> String {
-        switch status {
+    static func statusText(_ status: E2eeStatus, stateKnown: Bool = true) -> String {
+        if !stateKnown && status != .unavailable {
+            return String(localized: "正在同步")
+        }
+        return switch status {
         case .unavailable: String(localized: "这个版本或服务器不支持端到端加密")
         case .off: String(localized: "未开启")
         case .locked: String(localized: "已开启，这台设备还没有密钥")
@@ -25,19 +29,34 @@ struct E2eeView: View {
 
     var body: some View {
         let status = store.e2ee.status
+        let stateKnown = store.e2ee.stateKnown
+        let isWorking = busy || refreshing
         List {
             Section {
                 LabeledContent(String(localized: "端到端加密")) {
-                    if busy { ProgressView() } else { Text(Self.statusText(status)) }
+                    if isWorking {
+                        ProgressView()
+                    } else if !stateKnown && status != .unavailable {
+                        Text(String(localized: "状态获取失败"))
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text(Self.statusText(status))
+                    }
                 }
-                if status == .off {
-                    Button(String(localized: "开启端到端加密")) { confirmTurnOn = true }.disabled(busy)
+                if !stateKnown && status != .unavailable {
+                    Button(String(localized: "重新获取状态")) {
+                        Task { await loadState() }
+                    }
+                    .disabled(isWorking)
                 }
-                if status == .locked {
-                    Button(String(localized: "输入恢复码")) { enteringCode = true }.disabled(busy)
+                if stateKnown && status == .off {
+                    Button(String(localized: "开启端到端加密")) { confirmTurnOn = true }.disabled(isWorking)
                 }
-                if status == .ready {
-                    Button(String(localized: "更换加密密钥")) { rotating = true }.disabled(busy)
+                if stateKnown && status == .locked {
+                    Button(String(localized: "输入恢复码")) { enteringCode = true }.disabled(isWorking)
+                }
+                if stateKnown && status == .ready {
+                    Button(String(localized: "更换加密密钥")) { rotating = true }.disabled(isWorking)
                 }
             } footer: {
                 Text(status == .locked
@@ -51,13 +70,13 @@ struct E2eeView: View {
                         HStack {
                             Text(device.deviceName)
                             Spacer()
-                            Button(String(localized: "批准")) { approving = device }.disabled(busy)
+                            Button(String(localized: "批准")) { approving = device }.disabled(isWorking)
                         }
                     }
                 }
             }
-            if let errorText {
-                Text(errorText).font(.footnote).foregroundStyle(.red)
+            if let displayError = errorText ?? store.e2eeRefreshError {
+                Text(displayError).font(.footnote).foregroundStyle(.red)
             }
             if status != .unavailable {
                 Section {
@@ -67,7 +86,7 @@ struct E2eeView: View {
             }
         }
         .navigationTitle(String(localized: "端到端加密"))
-        .task { await store.refreshE2ee() }
+        .task { await loadState() }
         .alert(String(localized: "开启端到端加密"), isPresented: $confirmTurnOn) {
             Button(String(localized: "取消"), role: .cancel) {}
             Button(String(localized: "开启")) { run { recoveryCode = try await store.enableE2ee() } }
@@ -105,6 +124,12 @@ struct E2eeView: View {
         .sheet(item: Binding(get: { recoveryCode.map(RecoveryCode.init) }, set: { recoveryCode = $0?.code })) { shown in
             RecoveryCodeSheet(code: shown.code) { recoveryCode = nil }
         }
+    }
+
+    private func loadState() async {
+        refreshing = true
+        defer { refreshing = false }
+        await store.refreshE2ee()
     }
 
     private func run(_ action: @escaping @MainActor () async throws -> Void) {

@@ -3440,4 +3440,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get aiDeliveryMcpCopied =>
       'MCP settings copied. Paste them into your AI tool\'s mcpServers settings.';
+
+  @override
+  String get hideInFullscreen => 'Hide in fullscreen apps';
+
+  @override
+  String get hideInFullscreenHint =>
+      'Hide the screen-edge handle while gaming or watching fullscreen video; restores automatically.';
 }

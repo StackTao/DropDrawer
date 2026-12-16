@@ -28,6 +28,7 @@ class MainFlutterWindow: NSWindow {
   static let hotkeyEnabledKey = "dropdrawer.hotkeyEnabled"
   static let hotkeyKeyCodeKey = "dropdrawer.hotkeyKeyCode"
   static let hotkeyModifiersKey = "dropdrawer.hotkeyModifiers"
+  static let hideInFullscreenKey = "dropdrawer.hideInFullscreen"
   static weak var sharedInstance: MainFlutterWindow?
 
   var channel: FlutterMethodChannel?
@@ -68,9 +69,13 @@ class MainFlutterWindow: NSWindow {
   var isPinned: Bool = false
   var isModalOpen: Bool = false
   var isMainDrawerActive: Bool = false
+  var hideInFullscreen: Bool = false
+  var hiddenForFullscreen: Bool = false
+  var fullscreenCheckTicks: Int = 0
   var activeTransferCount: Int = 0
   var previousApp: NSRunningApplication?
   var workspaceObserver: NSObjectProtocol?
+  var spaceChangeObserver: NSObjectProtocol?
   var effectView: NSVisualEffectView?
 
   var currentDockSideIsLeft: Bool { dockSide == .left }
@@ -269,6 +274,7 @@ class MainFlutterWindow: NSWindow {
     if UserDefaults.standard.object(forKey: Self.hotkeyModifiersKey) != nil {
       self.hotkeyModifiers = UInt32(UserDefaults.standard.integer(forKey: Self.hotkeyModifiersKey))
     }
+    self.hideInFullscreen = UserDefaults.standard.bool(forKey: Self.hideInFullscreenKey)
 
     self.appearance = NSAppearance(named: .darkAqua)
     self.title = "DropDrawer"
@@ -300,7 +306,7 @@ class MainFlutterWindow: NSWindow {
       // Safety net: if Flutter takes unexpectedly long, ensure the window becomes visible.
       DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { [weak self] in
         guard let self = self else { return }
-        if self.alphaValue < 0.5 && !self.isAnimating {
+        if self.alphaValue < 0.5 && !self.isAnimating && !self.hiddenForFullscreen {
           self.alphaValue = 1.0
           self.makeKeyAndOrderFront(nil)
         }
@@ -347,11 +353,19 @@ class MainFlutterWindow: NSWindow {
       object: nil,
       queue: .main
     ) { [weak self] note in
-      guard
-        let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
-        app.processIdentifier != myPid
-      else { return }
-      self?.previousApp = app
+      guard let self = self else { return }
+      if let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+         app.processIdentifier != myPid {
+        self.previousApp = app
+      }
+      self.syncFullscreenVisibility()
+    }
+    spaceChangeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+      forName: NSWorkspace.activeSpaceDidChangeNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      self?.syncFullscreenVisibility()
     }
   }
 
@@ -499,6 +513,7 @@ class MainFlutterWindow: NSWindow {
     AppDelegate.setRegularWindow(!enabled)
     isAnimating = false
     openedByDrag = false
+    hiddenForFullscreen = false
     self.contentView?.layer?.removeAllAnimations()
     self.contentView?.layer?.transform = CATransform3DIdentity
     self.alphaValue = 1.0
@@ -638,6 +653,7 @@ class MainFlutterWindow: NSWindow {
       "hotkeyEngine": activeHotkeyEngine,
       "launchAtLogin": isLaunchAtLoginEnabled(),
       "showDockIcon": AppDelegate.isDockIconShown,
+      "hideInFullscreen": hideInFullscreen,
     ])
   }
 
@@ -654,6 +670,9 @@ class MainFlutterWindow: NSWindow {
     }
     dragMonitorTimer?.invalidate()
     if let obs = workspaceObserver {
+      NSWorkspace.shared.notificationCenter.removeObserver(obs)
+    }
+    if let obs = spaceChangeObserver {
       NSWorkspace.shared.notificationCenter.removeObserver(obs)
     }
     if let mon = globalClickMonitor {

@@ -887,6 +887,13 @@ class _PreferencesViewState extends State<PreferencesView> {
                     ),
                     const GroupDivider(),
                     _SwitchRow(
+                      title: l10n.hideInFullscreen,
+                      subtitle: l10n.hideInFullscreenHint,
+                      value: c.windowService.hideInFullscreen,
+                      onChanged: (v) => c.windowService.setHideInFullscreen(v),
+                    ),
+                    const GroupDivider(),
+                    _SwitchRow(
                       title: l10n.globalShortcutToOpenTheDrawer,
                       subtitle: l10n.opensOrClosesTheDrawerFrom,
                       value: c.windowService.hotkeyEnabled,

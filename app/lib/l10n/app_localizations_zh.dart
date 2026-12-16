@@ -3076,4 +3076,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get aiDeliveryMcpCopied => '已复制 MCP 配置，粘贴到 AI 工具的 mcpServers 设置里即可。';
+
+  @override
+  String get hideInFullscreen => '全屏应用时隐藏';
+
+  @override
+  String get hideInFullscreenHint => '打游戏或全屏看视频时隐藏屏幕边缘手柄，退出全屏后自动恢复';
 }

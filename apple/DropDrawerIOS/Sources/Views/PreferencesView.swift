@@ -108,7 +108,7 @@ struct PreferencesView: View {
                         E2eeView(store: store)
                     } label: {
                         LabeledContent {
-                            Text(E2eeView.statusText(store.e2ee.status))
+                            Text(E2eeView.statusText(store.e2ee.status, stateKnown: store.e2ee.stateKnown))
                         } label: {
                             Label {
                                 Text(String(localized: "端到端加密"))

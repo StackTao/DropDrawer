@@ -269,7 +269,10 @@ public final class DropDrawerStore: ObservableObject {
     @Published public var pendingPairing: PairTarget?
     /// End-to-end encryption keys and state (`DropDrawerStore+E2ee.swift`).
     @Published public internal(set) var e2ee = E2eeSession()
+    @Published public internal(set) var e2eeRefreshError: String?
     var e2eeKeyStore: any E2eeKeyStore = KeychainE2eeKeyStore()
+    var e2eeRefreshTask: Task<Void, Never>?
+    var e2eeRefreshNeedsAnotherPass = false
 
     var wsTask: URLSessionWebSocketTask?
     var wsLoopTask: Task<Void, Never>?

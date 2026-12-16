@@ -61,6 +61,8 @@ class DrawerWindow {
   void Hide();
   void Toggle();
   void OnTimer();
+  bool IsFullscreenAppActive() const;
+  void SyncFullscreenVisibility();
   bool PointerState(int* x, int* y) const;
   bool WindowBounds(GdkRectangle* bounds) const;
 
@@ -145,6 +147,9 @@ class DrawerWindow {
 
   bool dock_left_ = false;
   bool show_taskbar_ = false;
+  bool hide_in_fullscreen_ = false;
+  bool fullscreen_hidden_ = false;
+  int fullscreen_check_ticks_ = 0;
   int anchor_ = 500;
 
   bool shortcut_enabled_ = true;

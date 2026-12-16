@@ -5457,6 +5457,18 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'已复制 MCP 配置，粘贴到 AI 工具的 mcpServers 设置里即可。'**
   String get aiDeliveryMcpCopied;
+
+  /// No description provided for @hideInFullscreen.
+  ///
+  /// In zh, this message translates to:
+  /// **'全屏应用时隐藏'**
+  String get hideInFullscreen;
+
+  /// No description provided for @hideInFullscreenHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'打游戏或全屏看视频时隐藏屏幕边缘手柄，退出全屏后自动恢复'**
+  String get hideInFullscreenHint;
 }
 
 class _AppLocalizationsDelegate

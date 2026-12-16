@@ -137,6 +137,10 @@ extension MainFlutterWindow {
 
     // Expand directly into our own full cross-device drawer at right-center!
     if target == .expanded {
+      hiddenForFullscreen = false
+      if self.collectionBehavior != [.canJoinAllSpaces, .fullScreenAuxiliary] {
+        self.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+      }
       isAnimating = animated
       mode = .expanded
       self.effectView?.layer?.cornerRadius = cornerRadiusFor(.expanded)
@@ -213,6 +217,7 @@ extension MainFlutterWindow {
       self.setFrame(targetFrame, display: true, animate: false)
       self.alphaValue = 1.0
       notifyDrawerState()
+      syncFullscreenVisibility()
       return
     }
 
@@ -225,6 +230,7 @@ extension MainFlutterWindow {
       self.setFrame(targetFrame, display: true, animate: false)
       self.alphaValue = 1.0
       notifyDrawerState()
+      syncFullscreenVisibility()
       return
     }
 
@@ -263,11 +269,19 @@ extension MainFlutterWindow {
       self.notifyDrawerState()
 
       self.revealWhenFlutterDrew(.collapsed) { [weak self] in
+        guard let self = self else { return }
+        if self.hideInFullscreen && self.isFullscreenAppOnDrawerScreen() {
+          self.isAnimating = false
+          self.alphaValue = 1.0
+          self.syncFullscreenVisibility()
+          return
+        }
         NSAnimationContext.runAnimationGroup({ ctx in
           ctx.duration = 0.10
-          self?.animator().alphaValue = 1.0
+          self.animator().alphaValue = 1.0
         }, completionHandler: { [weak self] in
           self?.isAnimating = false
+          self?.syncFullscreenVisibility()
         })
       }
     })

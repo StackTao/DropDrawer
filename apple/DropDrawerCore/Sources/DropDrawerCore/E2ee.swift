@@ -334,11 +334,16 @@ public enum E2eeCrypto {
 /// Where this device keeps its keys, per server and account.
 public protocol E2eeKeyStore: Sendable {
     func read(server: String, user: String) -> E2eeKeys?
+    func readResult(server: String, user: String) throws -> E2eeKeys?
     func write(_ keys: E2eeKeys, server: String, user: String) throws
     func delete(server: String, user: String)
 }
 
 extension E2eeKeyStore {
+    public func readResult(server: String, user: String) throws -> E2eeKeys? {
+        read(server: server, user: user)
+    }
+
     func account(server: String, user: String) -> String {
         let digest = "\(server.lowercased())\u{0}\(user)".utf8.reduce(into: UInt64(14_695_981_039_346_656_037)) {
             $0 = ($0 ^ UInt64($1)) &* 1_099_511_628_211
@@ -350,6 +355,7 @@ extension E2eeKeyStore {
 /// Keychain, this device only, readable after first unlock. Never falls back
 /// to UserDefaults: without a keychain the device can't hold the key.
 public struct KeychainE2eeKeyStore: E2eeKeyStore {
+    private static let lock = NSLock()
     let service: String
 
     public init(service: String = "com.dropdrawer.ios.e2ee") {
@@ -363,29 +369,56 @@ public struct KeychainE2eeKeyStore: E2eeKeyStore {
     }
 
     public func read(server: String, user: String) -> E2eeKeys? {
+        try? readResult(server: server, user: user)
+    }
+
+    public func readResult(server: String, user: String) throws -> E2eeKeys? {
+        try Self.lock.withLock {
+            try readLocked(server: server, user: user)
+        }
+    }
+
+    private func readLocked(server: String, user: String) throws -> E2eeKeys? {
         var q = query(account(server: server, user: user))
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
         var item: CFTypeRef?
-        guard SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess, let data = item as? Data else { return nil }
+        let status = SecItemCopyMatching(q as CFDictionary, &item)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess else {
+            throw E2eeError.native("keychain read \(status)")
+        }
+        guard let data = item as? Data else { return nil }
         return try? JSONDecoder().decode(E2eeKeys.self, from: data)
     }
 
     public func write(_ keys: E2eeKeys, server: String, user: String) throws {
-        let q = query(account(server: server, user: user))
-        SecItemDelete(q as CFDictionary)
-        var attrs = q
-        attrs[kSecValueData as String] = try JSONEncoder().encode(keys)
-        attrs[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        let status = SecItemAdd(attrs as CFDictionary, nil)
-        // Read it back: a key the device can't find later would be lost.
-        guard status == errSecSuccess, read(server: server, user: user) == keys else {
-            throw E2eeError.native("keychain \(status)")
+        try Self.lock.withLock {
+            let encoded = try JSONEncoder().encode(keys)
+            let q = query(account(server: server, user: user))
+            let update: [String: Any] = [
+                kSecValueData as String: encoded,
+                kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+            ]
+            // Update in place first so a transient failure never wipes an existing key.
+            var status = SecItemUpdate(q as CFDictionary, update as CFDictionary)
+            if status == errSecItemNotFound {
+                var attrs = q
+                attrs[kSecValueData as String] = encoded
+                attrs[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+                status = SecItemAdd(attrs as CFDictionary, nil)
+            }
+            // Read it back: a key the device can't find later would be lost.
+            guard status == errSecSuccess, (try? readLocked(server: server, user: user)) == keys else {
+                throw E2eeError.native("keychain \(status)")
+            }
         }
     }
 
     public func delete(server: String, user: String) {
-        SecItemDelete(query(account(server: server, user: user)) as CFDictionary)
+        Self.lock.withLock {
+            _ = SecItemDelete(query(account(server: server, user: user)) as CFDictionary)
+        }
     }
 }
 

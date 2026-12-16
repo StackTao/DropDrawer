@@ -47,6 +47,8 @@ class DrawerWindow {
   void Hide();
   void Activate();
   void OnTimer();
+  bool IsFullscreenAppActive() const;
+  void SyncFullscreenVisibility();
   void UpdateTaskbar();
   bool AddTrayIcon();
   void ShowNotification(const std::wstring& title, const std::wstring& body, const std::string& item);
@@ -93,6 +95,9 @@ class DrawerWindow {
   std::map<std::string, std::wstring> strings_;
   bool dock_left_ = false;
   bool show_taskbar_ = false;
+  bool hide_in_fullscreen_ = false;
+  bool fullscreen_hidden_ = false;
+  int fullscreen_check_ticks_ = 0;
   bool tray_added_ = false;
   bool shortcut_enabled_ = true;
   bool shortcut_registered_ = false;
