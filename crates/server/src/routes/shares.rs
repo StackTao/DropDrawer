@@ -124,6 +124,18 @@ pub(super) async fn create_share_for_items(
         DrawerItemKind::Text
     };
 
+    let extended_expiries: Vec<_> = items
+        .iter()
+        .filter_map(|item| {
+            policy::share_extended_item_expiry(state, item, expires_at)
+                .map(|next| (item.id.as_str(), item.user_id.as_str(), next))
+        })
+        .collect();
+    let db_expiries: Vec<_> = extended_expiries
+        .iter()
+        .map(|&(id, _, next)| (id, next))
+        .collect();
+
     let row = crate::db::ShareLinkRow {
         code: code.clone(),
         user_id: user_id.to_string(),
@@ -137,8 +149,13 @@ pub(super) async fn create_share_for_items(
     };
     state
         .db
-        .create_share_link_with_keys(&row, &unique_ids, e2ee.as_ref())
+        .create_share_link_with_keys(&row, &unique_ids, e2ee.as_ref(), &db_expiries)
         .map_err(internal_err)?;
+    for &(item_id, owner_user_id, _) in &extended_expiries {
+        if let Ok(Some(hydrated)) = state.hydrate_single_item(owner_user_id, item_id) {
+            state.broadcast_item(&hydrated, WsEvent::ItemUpdated(hydrated.clone()));
+        }
+    }
     let mut teams: Vec<&str> = items.iter().filter_map(|it| it.team_id.as_deref()).collect();
     teams.sort_unstable();
     teams.dedup();

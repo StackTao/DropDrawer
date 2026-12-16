@@ -592,3 +592,106 @@ async fn public_share_misses_are_limited_across_endpoints() {
     let (status, _) = send_raw(&app.layer(Extension(ConnectInfo(peer))), "GET", uri, None, None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn creating_share_extends_item_expiry_within_admin_cap() {
+    let (app, state, _tmp) = spawn_test_server().await;
+    let auth = register_user(&app, "sharettl").await;
+
+    let make_note = |name: &str, ttl_hours: Option<u64>| {
+        let app = app.clone();
+        let token = auth.token.clone();
+        let name = name.to_string();
+        async move {
+            let (st, item): (StatusCode, DrawerItem) = send_json(
+                &app,
+                "POST",
+                "/api/drawer/items",
+                Some(&token),
+                Some(
+                    serde_json::to_value(CreateDrawerItemRequest {
+                        device_id: "mac-sharettl".into(),
+                        kind: DrawerItemKind::Text,
+                        name,
+                        size: 5,
+                        mime_type: Some("text/plain".into()),
+                        blake3_hash: None,
+                        text_content: Some("hello".into()),
+                        thumbnail_base64: None,
+                        transfer_mode: TransferMode::CloudCached,
+                        storage_backend_id: None,
+                        ttl_hours,
+                        target_device_ids: Vec::new(),
+                        encryption: None,
+                    })
+                    .unwrap(),
+                ),
+            )
+            .await;
+            assert_eq!(st, StatusCode::OK);
+            item
+        }
+    };
+
+    // 1. Shorter share (1h) does not shorten a 7-day item.
+    let short = make_note("short", Some(168)).await;
+    let orig_short_exp = short.expires_at.expect("initial 7d expiry");
+    let (st, _): (StatusCode, ShareLinkInfo) = send_json(
+        &app,
+        "POST",
+        &format!("/api/drawer/items/{}/share", short.id),
+        Some(&auth.token),
+        Some(json!({ "expires_hours": 1 })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let updated = state.db.get_drawer_item(&short.id, &auth.user.id).unwrap().unwrap();
+    assert_eq!(updated.expires_at, Some(orig_short_exp));
+
+    // 2. Longer share (30d) extends a 24h item to at least the share's expiry.
+    let extended = make_note("extended", Some(24)).await;
+    let (st, share): (StatusCode, ShareLinkInfo) = send_json(
+        &app,
+        "POST",
+        &format!("/api/drawer/items/{}/share", extended.id),
+        Some(&auth.token),
+        Some(json!({ "expires_hours": 720 })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let updated = state.db.get_drawer_item(&extended.id, &auth.user.id).unwrap().unwrap();
+    assert_eq!(updated.expires_at, share.expires_at);
+    assert!(updated.expires_at.unwrap() > extended.expires_at.unwrap() + chrono::Duration::days(25));
+
+    // 3. Never-expiring share clears item expiry when no admin cap is configured.
+    let forever = make_note("forever", Some(24)).await;
+    let (st, share): (StatusCode, ShareLinkInfo) = send_json(
+        &app,
+        "POST",
+        &format!("/api/drawer/items/{}/share", forever.id),
+        Some(&auth.token),
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(share.expires_at, None);
+    let updated = state.db.get_drawer_item(&forever.id, &auth.user.id).unwrap().unwrap();
+    assert_eq!(updated.expires_at, None);
+
+    // 4. With an admin max_item_ttl_hours cap (48h), a never-expiring share caps the item at created_at + 48h.
+    let mut settings = state.runtime_settings();
+    settings.limits.max_item_ttl_hours = Some(48);
+    state.apply_and_persist_settings(settings).unwrap();
+    let capped = make_note("capped", Some(24)).await;
+    let (st, _): (StatusCode, ShareLinkInfo) = send_json(
+        &app,
+        "POST",
+        &format!("/api/drawer/items/{}/share", capped.id),
+        Some(&auth.token),
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let updated = state.db.get_drawer_item(&capped.id, &auth.user.id).unwrap().unwrap();
+    assert_eq!(updated.expires_at, Some(updated.created_at + chrono::Duration::hours(48)));
+}

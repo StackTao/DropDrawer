@@ -8,16 +8,18 @@ impl Database {
         row: &ShareLinkRow,
         item_ids: &[String],
     ) -> anyhow::Result<()> {
-        self.create_share_link_with_keys(row, item_ids, None)
+        self.create_share_link_with_keys(row, item_ids, None, &[])
     }
 
     /// Creates a link; `keys` holds the wrapped content keys of its encrypted
-    /// items, written in the same transaction.
+    /// items and `item_expiries` holds any items whose expiration is extended
+    /// to cover the share link, all written in the same transaction.
     pub fn create_share_link_with_keys(
         &self,
         row: &ShareLinkRow,
         item_ids: &[String],
         keys: Option<&protocol::ShareKeys>,
+        item_expiries: &[(&str, Option<DateTime<Utc>>)],
     ) -> anyhow::Result<()> {
         let mut conn = self.lock_conn();
         // All or nothing: a failure part way must not leave a live share
@@ -51,6 +53,12 @@ impl Database {
                      e2ee_key_epoch = (SELECT key_epoch FROM e2ee_accounts WHERE user_id = ?2)
                  WHERE code = ?3",
                 params![keys.key_id, row.user_id, row.code],
+            )?;
+        }
+        for &(iid, next_expiry) in item_expiries {
+            tx.execute(
+                "UPDATE drawer_items SET expires_at = ?1 WHERE id = ?2",
+                params![next_expiry.map(|d| d.to_rfc3339()), iid],
             )?;
         }
         tx.commit()?;

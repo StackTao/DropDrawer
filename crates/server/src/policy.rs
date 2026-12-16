@@ -182,6 +182,30 @@ pub fn item_expiry(state: &AppState, requested_hours: Option<u64>, now: DateTime
     now + Duration::hours(hours.min(i64::MAX as u64 / 3600) as i64)
 }
 
+/// Computes the extended expiration for an item when it is included in a share
+/// link, returning `Some(new_expiry)` only when the item's lifetime needs to
+/// grow (capped by `limits.max_item_ttl_hours`, never shortened).
+pub fn share_extended_item_expiry(
+    state: &AppState,
+    item: &crate::db::DrawerItemRow,
+    share_expires_at: Option<DateTime<Utc>>,
+) -> Option<Option<DateTime<Utc>>> {
+    let current = item.expires_at?;
+    let cap = state.runtime_settings().limits.max_item_ttl_hours.map(|h| {
+        item.created_at + Duration::hours(h.min(i64::MAX as u64 / 3600) as i64)
+    });
+    match (share_expires_at, cap) {
+        (None, None) => Some(None),
+        (None, Some(cap)) if cap > current => Some(Some(cap)),
+        (Some(target), Some(cap)) => {
+            let next = target.min(cap);
+            (next > current).then_some(Some(next))
+        }
+        (Some(target), None) if target > current => Some(Some(target)),
+        _ => None,
+    }
+}
+
 // ---- Uploads & storage backends ---------------------------------------------
 
 pub(crate) fn delete_storage_backend(state: &AppState, id: &str, user: &str) -> Result<(), PolicyError> {
