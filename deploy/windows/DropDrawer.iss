@@ -65,6 +65,10 @@ Filename: "{app}\{#AppExe}"; Description: "Launch DropDrawer"; Flags: nowait pos
 Filename: "{app}\{#AppExe}"; Flags: nowait; Check: IsInAppUpdate
 
 [Code]
+const
+  SYNCHRONIZE = $00100000;
+  WAIT_OBJECT_0 = $00000000;
+
 function IsInAppUpdate: Boolean;
 begin
   Result := ExpandConstant('{param:UPDATE|0}') = '1';
@@ -72,19 +76,76 @@ end;
 
 function FindDrawerWindow(ClassName, WindowName: String): HWND;
   external 'FindWindowW@user32.dll stdcall';
+function GetWindowThreadProcessId(hWnd: HWND; var lpdwProcessId: DWORD): DWORD;
+  external 'GetWindowThreadProcessId@user32.dll stdcall';
+function OpenProcess(dwDesiredAccess: DWORD; bInheritHandle: Integer; dwProcessId: DWORD): THandle;
+  external 'OpenProcess@kernel32.dll stdcall';
+function WaitForSingleObject(hHandle: THandle; dwMilliseconds: DWORD): DWORD;
+  external 'WaitForSingleObject@kernel32.dll stdcall';
+function CloseProcessHandle(hObject: THandle): Integer;
+  external 'CloseHandle@kernel32.dll stdcall';
+
+procedure KillImage(const ImageName: String);
+var
+  ResultCode: Integer;
+begin
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM ' + ImageName, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+end;
 
 function CloseRunningDrawer: String;
 var
   Wnd: HWND;
+  Pid: DWORD;
+  Proc: THandle;
   Attempt: Integer;
 begin
   Result := '';
-  for Attempt := 1 to 100 do
+  { Stop headless MCP/CLI delivery helper processes (no GUI window, so Restart Manager cannot close them). }
+  KillImage('dropdrawer-push.exe');
+
+  Proc := 0;
+  Pid := 0;
+  for Attempt := 1 to 50 do
+  begin
+    Wnd := FindDrawerWindow('FLUTTER_RUNNER_WIN32_WINDOW', 'DropDrawer');
+    if (Wnd <> 0) and (Proc = 0) then
+    begin
+      GetWindowThreadProcessId(Wnd, Pid);
+      if Pid <> 0 then
+        Proc := OpenProcess(SYNCHRONIZE, 0, Pid);
+    end;
+    if Wnd <> 0 then
+      { Same quit message as the tray menu, including previously installed versions. }
+      PostMessage(Wnd, $8002, 0, 0);
+
+    if Proc <> 0 then
+    begin
+      if WaitForSingleObject(Proc, 100) = WAIT_OBJECT_0 then
+      begin
+        CloseProcessHandle(Proc);
+        Proc := 0;
+        if not CheckForMutexes('Local\DropDrawer') then Exit;
+      end;
+    end
+    else
+    begin
+      if not CheckForMutexes('Local\DropDrawer') then Exit;
+      Sleep(100);
+    end;
+  end;
+
+  { Graceful quit timed out (e.g. hung shutdown thread): force-stop so upgrade/uninstall is not blocked. }
+  KillImage('dropdrawer_app.exe');
+  if Proc <> 0 then
+  begin
+    WaitForSingleObject(Proc, 5000);
+    CloseProcessHandle(Proc);
+    Proc := 0;
+  end;
+
+  for Attempt := 1 to 30 do
   begin
     if not CheckForMutexes('Local\DropDrawer') then Exit;
-    Wnd := FindDrawerWindow('FLUTTER_RUNNER_WIN32_WINDOW', 'DropDrawer');
-    { Same quit message as the tray menu, including previously installed versions. }
-    if Wnd <> 0 then PostMessage(Wnd, $8002, 0, 0);
     Sleep(100);
   end;
   Result := 'Please quit DropDrawer from its tray menu and retry.';
@@ -93,6 +154,7 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := CloseRunningDrawer;
+  if Result = '' then KillImage('dropdrawer-push.exe');
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
@@ -103,6 +165,7 @@ begin
   begin
     CloseError := CloseRunningDrawer;
     if CloseError <> '' then RaiseException(CloseError);
+    KillImage('dropdrawer-push.exe');
   end;
   if CurUninstallStep = usPostUninstall then
   begin
