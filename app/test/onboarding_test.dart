@@ -23,7 +23,7 @@ class _Controller extends DropDrawerController {
   DrawerWindowService get windowService => _window;
   @override
   Future<AuthPublicConfig?> fetchServerAuthConfig(String url) async =>
-      const AuthPublicConfig();
+      url.contains('offline') ? null : const AuthPublicConfig();
 }
 
 void main() {
@@ -78,6 +78,22 @@ void main() {
     addTearDown(c.dispose);
     await tester.pumpWidget(MaterialApp(home: LoginScreen(controller: c)));
     expect(find.text(l10n.server), findsOneWidget);
+  });
+
+  testWidgets('custom server failure can be retried or reset', (tester) async {
+    final c = _Controller()..serverUrl = 'https://offline.example';
+    addTearDown(c.dispose);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: LoginScreen(controller: c))));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.serverUnreachable), findsOneWidget);
+    await tester.ensureVisible(find.text(l10n.serverRetry));
+    await tester.tap(find.text(l10n.serverRetry));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(l10n.serverReset));
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.server), findsNothing);
+    expect(find.text(l10n.serverUnreachable), findsNothing);
   });
 
   test('server links from the admin dashboard', () {

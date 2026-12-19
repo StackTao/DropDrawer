@@ -844,7 +844,7 @@ class _PreferencesViewState extends State<PreferencesView> {
                   ),
                 ],
               ),
-              if (c.windowService.supportsEdgeDrawer) ...[
+              if (c.windowService.hasDesktopChannel) ...[
                 const SizedBox(height: 16),
                 _SectionLabel(isLinux
                     ? l10n.windowLinuxIntegration
@@ -854,45 +854,47 @@ class _PreferencesViewState extends State<PreferencesView> {
                 const SizedBox(height: 6),
                 _GroupBox(
                   children: [
-                    Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            l10n.drawerEdge,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w500,
-                              color: MacPalette.textPrimary,
+                    if (c.windowService.supportsEdgeDrawer) ...[
+                      Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              l10n.drawerEdge,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                color: MacPalette.textPrimary,
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            l10n.youCanAlsoDragTheEdge,
-                            style: _settingDescription,
-                          ),
-                          const SizedBox(height: 8),
-                          MacSegmentedControl<String>(
-                            selected: c.windowService.dockSide,
-                            items: [
-                              ('left', l10n.leftSideOfTheScreen),
-                              ('right', l10n.rightSideOfTheScreen),
-                            ],
-                            onChanged: (side) =>
-                                c.windowService.setDockSide(side),
-                          ),
-                        ],
+                            const SizedBox(height: 2),
+                            Text(
+                              l10n.youCanAlsoDragTheEdge,
+                              style: _settingDescription,
+                            ),
+                            const SizedBox(height: 8),
+                            MacSegmentedControl<String>(
+                              selected: c.windowService.dockSide,
+                              items: [
+                                ('left', l10n.leftSideOfTheScreen),
+                                ('right', l10n.rightSideOfTheScreen),
+                              ],
+                              onChanged: (side) =>
+                                  c.windowService.setDockSide(side),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                    const GroupDivider(),
-                    _SwitchRow(
-                      title: l10n.hideInFullscreen,
-                      subtitle: l10n.hideInFullscreenHint,
-                      value: c.windowService.hideInFullscreen,
-                      onChanged: (v) => c.windowService.setHideInFullscreen(v),
-                    ),
-                    const GroupDivider(),
+                      const GroupDivider(),
+                      _SwitchRow(
+                        title: l10n.hideInFullscreen,
+                        subtitle: l10n.hideInFullscreenHint,
+                        value: c.windowService.hideInFullscreen,
+                        onChanged: (v) => c.windowService.setHideInFullscreen(v),
+                      ),
+                      const GroupDivider(),
+                    ],
                     _SwitchRow(
                       title: l10n.globalShortcutToOpenTheDrawer,
                       subtitle: l10n.opensOrClosesTheDrawerFrom,
@@ -1176,17 +1178,19 @@ class _PreferencesViewState extends State<PreferencesView> {
                           ],
                         ),
                       ),
-                    const GroupDivider(),
-                    _SwitchRow(
-                      title: c.windowService.isWindows
-                          ? l10n.showTaskbarInEdgeMode
-                          : isWindows ? l10n.showTheDrawerInTheTaskbar : l10n.showDockInEdgeMode,
-                      subtitle: c.windowService.isWindows
-                          ? l10n.taskbarInEdgeModeHint
-                          : isWindows ? l10n.whenOffOpenTheDrawerFrom : l10n.dockInEdgeModeHint,
-                      value: c.windowService.showDockIcon,
-                      onChanged: (v) => c.windowService.setShowDockIcon(v),
-                    ),
+                    if (c.windowService.supportsEdgeDrawer) ...[
+                      const GroupDivider(),
+                      _SwitchRow(
+                        title: c.windowService.isWindows
+                            ? l10n.showTaskbarInEdgeMode
+                            : isWindows ? l10n.showTheDrawerInTheTaskbar : l10n.showDockInEdgeMode,
+                        subtitle: c.windowService.isWindows
+                            ? l10n.taskbarInEdgeModeHint
+                            : isWindows ? l10n.whenOffOpenTheDrawerFrom : l10n.dockInEdgeModeHint,
+                        value: c.windowService.showDockIcon,
+                        onChanged: (v) => c.windowService.setShowDockIcon(v),
+                      ),
+                    ],
                     if (c.windowService.isWindows) ...[
                       const GroupDivider(),
                       _SwitchRow(
@@ -1210,29 +1214,6 @@ class _PreferencesViewState extends State<PreferencesView> {
                           : isWindows
                               ? l10n.staysInTheSystemTrayWhen
                               : l10n.runsQuietlyInTheMenuBar,
-                      value: c.windowService.launchAtLogin,
-                      onChanged: (v) async {
-                        final ok = await c.windowService.setLaunchAtLogin(v);
-                        c.setBanner(
-                          ok
-                              ? (v ? l10n.launchAtLoginTurnedOn : l10n.launchAtLoginTurnedOff)
-                              : l10n.couldnTChangeLaunchAtLogin,
-                        );
-                      },
-                    ),
-                  ],
-                ),
-              ] else if (c.windowService.isLinux) ...[
-                // Linux runs as a normal window for now: no edge drawer,
-                // global hotkey or tray yet, so only autostart applies.
-                const SizedBox(height: 16),
-                _SectionLabel(l10n.windowLinuxIntegration),
-                const SizedBox(height: 6),
-                _GroupBox(
-                  children: [
-                    _SwitchRow(
-                      title: l10n.launchAtLogin,
-                      subtitle: l10n.startsWhenYouLogInToLinux,
                       value: c.windowService.launchAtLogin,
                       onChanged: (v) async {
                         final ok = await c.windowService.setLaunchAtLogin(v);

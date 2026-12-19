@@ -20,7 +20,7 @@ extension DropDrawerStore {
         guard let api, let deviceId, activeCancelTokens[item.id] == nil else { return }
         if item.isText { return }
         if let record = item.encryption {
-            guard let key = e2ee.accountKey,
+            guard let key = try? e2ee.spaceKey(item.teamId, record.keyEpoch),
                   (try? E2eeCrypto.contentKey(accountKey: key, record: record)) != nil else {
                 showToast(E2eeError.needsKey.localizedDescription)
                 return
@@ -120,7 +120,7 @@ extension DropDrawerStore {
             )
             if let record = item.encryption {
                 defer { try? FileManager.default.removeItem(at: saved) }
-                try await openDownload(record, sealed: saved, dest: destURL)
+                try await openDownload(record, teamId: item.teamId, sealed: saved, dest: destURL)
                 saved = destURL
             }
             guard self.api === api else { return }

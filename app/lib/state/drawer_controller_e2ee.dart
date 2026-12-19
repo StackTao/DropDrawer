@@ -10,7 +10,10 @@ extension DrawerE2ee on DropDrawerController {
     final userId = _e2eeUser;
     if (userId == null) return;
     await e2ee.store.write(serverUrl, userId, keys);
+    final unlocked = e2ee.accountKey == null && keys.accountKey != null;
     e2ee.keys = keys;
+    if (keys.accountKey == null) e2ee.teamKeys.clear();
+    if (unlocked && teams.any((t) => t.keyEpoch > 0)) unawaited(refreshTeams());
   }
 
   Future<E2eeState> _syncDeviceKey(
@@ -287,7 +290,13 @@ extension DrawerE2ee on DropDrawerController {
 
   /// Whether new items in the current space are encrypted.
   bool _encryptsNewItems(String? space) {
-    if (space != null) return false;
+    if (space != null) {
+      final team = teams.where((t) => t.id == space).firstOrNull;
+      if (team == null || team.rotationPending) throw StateError(l10n.teamKeyLocked);
+      if (team.keyEpoch == 0) return false;
+      if (e2ee.teamKeys[space]?.epoch != team.keyEpoch) throw StateError(l10n.teamKeyLocked);
+      return true;
+    }
     if (!e2ee.state.enabled && (e2ee.stateKnown || !e2ee.serverSupports)) return false;
     if (e2ee.status != E2eeStatus.ready) throw StateError(l10n.e2eeNeedsKey);
     return true;
@@ -297,7 +306,7 @@ extension DrawerE2ee on DropDrawerController {
   ({String text, int size, ItemEncryption? record}) _sealText(String text) {
     final plain = utf8.encode(text);
     if (!_encryptsNewItems(teamId)) return (text: text, size: plain.length, record: null);
-    final content = e2ee.newContent(plain.length);
+    final content = e2ee.newContent(plain.length, team: teamId);
     final sealed = e2ee.sealBytes(content.contentKey, plain);
     return (text: sealed, size: e2ee.storedSize(plain.length), record: content.record);
   }
@@ -306,7 +315,7 @@ extension DrawerE2ee on DropDrawerController {
   /// items aren't encrypted.
   ({ItemEncryption? record, String? thumbnail, int size}) _sealFileItem(int plainSize, String? thumbnail, String name, String? space) {
     if (!_encryptsNewItems(space)) return (record: null, thumbnail: thumbnail, size: plainSize);
-    final content = e2ee.newContent(plainSize, name: name);
+    final content = e2ee.newContent(plainSize, name: name, team: space);
     final sealedThumb = thumbnail == null ? null : e2ee.sealBytes(content.contentKey, base64Decode(thumbnail));
     return (record: content.record, thumbnail: sealedThumb, size: e2ee.storedSize(plainSize));
   }
@@ -314,7 +323,7 @@ extension DrawerE2ee on DropDrawerController {
   /// For an encrypted item, encrypts [file] next to the app's cache and
   /// returns that copy to upload (the caller deletes it). Plain items upload
   /// [file] itself.
-  Future<File> _uploadCopy(String itemId, File file, ItemEncryption? record) async {
+  Future<File> _uploadCopy(String itemId, File file, ItemEncryption? record, String? team) async {
     if (record == null) return file;
     if (e2ee.accountKey == null) throw StateError(l10n.e2eeNeedsKey);
     final dir = Directory(p.join((await getApplicationSupportDirectory()).path, 'e2ee_uploads'));
@@ -322,19 +331,19 @@ extension DrawerE2ee on DropDrawerController {
     final out = p.join(dir.path, '$itemId.dde1');
     final stale = File(out);
     if (await stale.exists()) await stale.delete();
-    await e2ee.sealFile(e2ee.contentKeyFor(record), file.path, out);
+    await e2ee.sealFile(e2ee.contentKeyFor(record, team: team), file.path, out);
     return File(out);
   }
 
   /// Decrypts a downloaded copy into [destPath]: through a temporary file in
   /// the same folder, renamed into place, so a failure never leaves a half
   /// file or touches what was there (rule 7).
-  Future<void> _openDownload(ItemEncryption record, String sealedPath, String destPath) async {
+  Future<void> _openDownload(ItemEncryption record, String sealedPath, String destPath, String? team) async {
     if (e2ee.accountKey == null) throw StateError(l10n.e2eeNeedsKey);
     final tmp = p.join(p.dirname(destPath), '.${p.basename(destPath)}.dropdrawer-open');
     final stale = File(tmp);
     if (await stale.exists()) await stale.delete();
-    await e2ee.openFile(e2ee.contentKeyFor(record), sealedPath, tmp);
+    await e2ee.openFile(e2ee.contentKeyFor(record, team: team), sealedPath, tmp);
     await File(tmp).rename(destPath);
   }
 
@@ -371,7 +380,7 @@ extension DrawerE2ee on DropDrawerController {
     final share = e2ee.newShareKey();
     return {
       'key_id': share.keyId,
-      'items': {for (final item in sealed) item.id: e2ee.wrapForShare(share, item.id, item.encryption!)},
+      'items': {for (final item in sealed) item.id: e2ee.wrapForShare(share, item.id, item.encryption!, team: item.teamId)},
     };
   }
 

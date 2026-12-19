@@ -216,7 +216,9 @@ extension DrawerTransfers on DropDrawerController {
     File? upload;
     try {
       // Encrypted items upload an encrypted copy.
-      upload = await _uploadCopy(itemId, file, item?.encryption);
+      // Only legacy servers without E2EE can safely resume without metadata.
+      if (item == null && e2ee.serverSupports) throw StateError(l10n.e2eeNeedsKey);
+      upload = await _uploadCopy(itemId, file, item?.encryption, item?.teamId);
       await api.uploadItemFile(
         itemId: itemId,
         file: upload,
@@ -330,7 +332,7 @@ extension DrawerTransfers on DropDrawerController {
     final record = item.encryption;
     if (record != null) {
       try {
-        e2ee.contentKeyFor(record);
+        e2ee.contentKeyFor(record, team: item.teamId);
       } catch (_) {
         setBanner(l10n.e2eeNeedsKey);
         return;
@@ -444,6 +446,7 @@ extension DrawerTransfers on DropDrawerController {
           destPath,
           cancel,
           encryption: item.encryption,
+          team: item.teamId,
         );
         return;
       }
@@ -476,6 +479,7 @@ extension DrawerTransfers on DropDrawerController {
     String destPath,
     TransferCancelToken cancelToken, {
     ItemEncryption? encryption,
+    String? team,
   }) async {
     final sw = Stopwatch()..start();
     // Encrypted content lands beside the destination first, then is
@@ -531,7 +535,7 @@ extension DrawerTransfers on DropDrawerController {
 
       if (encryption != null) {
         try {
-          await _openDownload(encryption, saved, destPath);
+          await _openDownload(encryption, saved, destPath, team);
         } finally {
           unawaited(File(saved).delete().then((_) {}, onError: (Object _) {}));
         }

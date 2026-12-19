@@ -37,6 +37,50 @@ class _TeamDetailViewState extends State<TeamDetailView> {
   List<TeamMember> _members = const [];
   List<TeamAuditEntry> _activity = const [];
   bool _branding = false;
+  TeamKeyState? _keys;
+  bool _updating = false;
+
+  Future<void> _updateKeys({bool enable = false, TeamKeyDevice? approve}) async {
+    if (_updating) return;
+    final id = team.id;
+    final title = enable ? l10n.teamKeyEnable : l10n.teamKeyApprove;
+    if (enable || approve != null) {
+      final detail = approve == null ? l10n.teamKeyExplain :
+          '${approve.username} · ${approve.name}\n${c.e2ee.fingerprint(approve.publicKey)}\n${l10n.teamKeyCheck}';
+      if (!await _confirm(title, detail, title, destructive: false) || !mounted || team.id != id) return;
+    }
+    setState(() => _updating = true);
+    final keys = await c.loadTeamKeys(id, enable: enable, approve: approve);
+    if (!mounted) return;
+    setState(() {
+      _updating = false;
+      _keys = team.id == id ? keys : null;
+    });
+  }
+
+  Widget _encryption() {
+    final ready = c.e2ee.accountKey != null;
+    final granted = c.e2ee.teamKeys[team.id]?.epoch == team.keyEpoch;
+    return TeamGroup(header: l10n.teamKeyTitle, children: [
+      if (!ready)
+        TeamRow(title: l10n.teamKeyPersonal)
+      else if (team.keyEpoch == 0)
+        TeamRow(title: l10n.teamKeyEnable, action: true,
+          onTap: _updating ? null : () => _updateKeys(enable: true))
+      else ...[
+        TeamRow(title: team.rotationPending ? l10n.teamKeyPending :
+          granted ? l10n.teamKeyReady : l10n.teamKeyLocked,
+          subtitle: c.e2ee.fingerprint(c.e2ee.keys!.publicKey)),
+        if (team.canManage && granted && !team.rotationPending)
+          for (final d in _keys?.devices ?? const <TeamKeyDevice>[])
+            if (!d.approved)
+              TeamRow(title: '${l10n.teamKeyApprove} · ${d.username} · ${d.name}',
+                subtitle: c.e2ee.fingerprint(d.publicKey), action: true,
+                onTap: _updating ? null : () => _updateKeys(approve: d)),
+        TeamRow(title: l10n.teamKeyRefresh, action: true, onTap: _updating ? null : () => _updateKeys()),
+      ],
+    ]);
+  }
 
   DropDrawerController get c => widget.controller;
   TeamInfo get team => widget.team;
@@ -51,13 +95,15 @@ class _TeamDetailViewState extends State<TeamDetailView> {
   void didUpdateWidget(TeamDetailView old) {
     super.didUpdateWidget(old);
     // Roles or the member count changed (TeamsChanged): refetch.
-    if (old.team.role != team.role ||
+    if (old.team.keyEpoch != team.keyEpoch || old.team.rotationPending != team.rotationPending ||
+        old.team.role != team.role ||
         old.team.memberCount != team.memberCount) {
       unawaited(_reload());
     }
   }
 
   Future<void> _reload() async {
+    if (team.keyEpoch > 0 && c.e2ee.accountKey != null) unawaited(_updateKeys());
     final members = await c.listTeamMembers(team.id);
     final activity = team.canManage
         ? await c.listTeamAudit(team.id)
@@ -104,6 +150,10 @@ class _TeamDetailViewState extends State<TeamDetailView> {
             ],
           ),
           const SizedBox(height: 14),
+          if (team.isOwner || team.keyEpoch > 0) ...[
+            _encryption(),
+            const SizedBox(height: 14),
+          ],
           TeamGroup(
             header: l10n.teamMembers,
             children: [
@@ -217,7 +267,7 @@ class _TeamDetailViewState extends State<TeamDetailView> {
     );
   }
 
-  Future<bool> _confirm(String title, String message, String action) async {
+  Future<bool> _confirm(String title, String message, String action, {bool destructive = true}) async {
     await c.windowService.setModalOpen(true);
     try {
       if (!mounted) return false;
@@ -226,7 +276,7 @@ class _TeamDetailViewState extends State<TeamDetailView> {
         title: title,
         message: message,
         confirmLabel: action,
-        destructive: true,
+        destructive: destructive,
       );
     } finally {
       await c.windowService.setModalOpen(false);

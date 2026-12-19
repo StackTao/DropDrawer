@@ -19,17 +19,22 @@ public struct TeamInfo: Decodable, Sendable, Equatable, Identifiable, Hashable {
     public let name: String
     public let role: TeamRole
     public let memberCount: Int
+    public let keyEpoch: Int
+    public let rotationPending: Bool
 
     public init(id: String, name: String, role: TeamRole, memberCount: Int) {
         self.id = id
         self.name = name
         self.role = role
         self.memberCount = memberCount
+        keyEpoch = 0
+        rotationPending = false
     }
 
     enum CodingKeys: String, CodingKey {
         case id, name, role
         case memberCount = "member_count"
+        case keyEpoch = "key_epoch", rotationPending = "rotation_pending"
     }
 
     public init(from decoder: Decoder) throws {
@@ -38,6 +43,8 @@ public struct TeamInfo: Decodable, Sendable, Equatable, Identifiable, Hashable {
         name = try c.decode(String.self, forKey: .name)
         role = TeamRole(stored: try c.decodeIfPresent(String.self, forKey: .role))
         memberCount = try c.decodeIfPresent(Int.self, forKey: .memberCount) ?? 1
+        keyEpoch = try c.decodeIfPresent(Int.self, forKey: .keyEpoch) ?? 0
+        rotationPending = try c.decodeIfPresent(Bool.self, forKey: .rotationPending) ?? false
     }
 
     public var canManage: Bool { role >= .admin }
@@ -141,6 +148,11 @@ public struct TeamInviteLink: Equatable, Sendable {
 }
 
 extension APIClient {
+    func teamKeys(_ id: String, change: [String: Any]? = nil) async throws -> TeamKeyState {
+        let req = try makeRequest("\(team(id))/keys", method: change == nil ? "GET" : "POST", jsonBody: change)
+        return try JSONDecoder().decode(TeamKeyState.self, from: try await perform(req))
+    }
+
     private func team(_ id: String) -> String {
         "/api/teams/\(id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id)"
     }

@@ -26,7 +26,7 @@ extension DropDrawerStore {
         // Queued share-extension entries always go to the account's own drawer.
         let space = retryKey == nil ? teamId : nil
         do {
-            let sealed = try sealNewItem(plainSize: size, text: trimmed, thumbnail: nil, forTeam: space != nil)
+            let sealed = try sealNewItem(plainSize: size, text: trimmed, thumbnail: nil, teamId: space)
             let created = try await api.createItem(
                 deviceId: deviceId,
                 kind: "text",
@@ -123,7 +123,7 @@ extension DropDrawerStore {
             }
 
             let space = retryKey == nil ? teamId : nil
-            let sealed = try sealNewItem(plainSize: size, text: nil, thumbnail: thumb, forTeam: space != nil, name: name)
+            let sealed = try sealNewItem(plainSize: size, text: nil, thumbnail: thumb, teamId: space, name: name)
             // An encrypted name stays on this device; the server keeps a placeholder.
             let nameSealed = sealed.record?.sealedName != nil
             let created = e2ee.readable(try await api.createItem(

@@ -79,11 +79,12 @@ struct E2eeRotationTests {
     @Test("File names are sealed under the item's key and opened on arrival")
     func sealedNames() throws {
         let store = try signedInStore()
-        let sealed = try store.sealNewItem(plainSize: 10, text: nil, thumbnail: nil, forTeam: false, name: "报告.pdf")
+        let sealed = try store.sealNewItem(plainSize: 10, text: nil, thumbnail: nil, teamId: nil, name: "报告.pdf")
         let record = try #require(sealed.record)
         let ck = try E2eeCrypto.contentKey(accountKey: store.e2ee.accountKey!, record: record)
         #expect(String(decoding: try E2eeCrypto.openBytes(contentKey: ck, record.sealedName!), as: UTF8.self) == "报告.pdf")
-        #expect(try store.sealNewItem(plainSize: 10, text: nil, thumbnail: nil, forTeam: true, name: "a").record == nil)
+        store.teams = [TeamInfo(id: "t", name: "Team", role: .owner, memberCount: 1)]
+        #expect(try store.sealNewItem(plainSize: 10, text: nil, thumbnail: nil, teamId: "t", name: "a").record == nil)
 
         let stored = try item(record, name: DrawerItem.sealedFileName)
         #expect(stored.isLocked && stored.sealedName == record.sealedName)

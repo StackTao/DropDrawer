@@ -32,6 +32,8 @@ class _LoginScreenState extends State<LoginScreen> {
 
   _AuthMode _mode = _AuthMode.login;
   AuthPublicConfig? _serverConfig;
+  bool _checkingServer = true;
+  int _configRequest = 0;
   Timer? _configDebounce;
   Timer? _cooldownTimer;
   int _codeCooldown = 0;
@@ -96,7 +98,21 @@ class _LoginScreenState extends State<LoginScreen> {
       rows.isNotEmpty && rows.first is GroupDivider ? rows.sublist(1) : rows;
 
   void _onServerUrlChanged() {
-    setState(() {});
+    _configRequest++;
+    _passCtrl.clear();
+    _codeCtrl.clear();
+    _inviteCtrl.clear();
+    _cooldownTimer?.cancel();
+    setState(() {
+      _checkingServer = true;
+      _serverConfig = null;
+      _termsAccepted = false;
+      _cancelGoogle = true;
+      _googleCode = null;
+      _codeCooldown = 0;
+      _error = null;
+      _info = null;
+    });
     _configDebounce?.cancel();
     _configDebounce = Timer(const Duration(milliseconds: 500), () {
       if (mounted) unawaited(_loadServerAuthConfig());
@@ -104,10 +120,13 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _loadServerAuthConfig() async {
+    final request = ++_configRequest;
+    if (!_checkingServer) setState(() => _checkingServer = true);
     final target = _serverCtrl.text.trim();
     final cfg = await widget.controller.fetchServerAuthConfig(target);
-    if (!mounted || _serverCtrl.text.trim() != target) return;
+    if (!mounted || request != _configRequest || _serverCtrl.text.trim() != target) return;
     setState(() {
+      _checkingServer = false;
       _serverConfig = cfg;
       if (cfg != null) {
         if (!cfg.registrationAllowed && _mode == _AuthMode.register) {
@@ -513,7 +532,22 @@ class _LoginScreenState extends State<LoginScreen> {
                         ]),
                       ),
                     ),
-                    if (!_showServer)
+                    Text(l10n.serverGuide,
+                        style: TextStyle(fontSize: hintSize, color: MacPalette.textSecondary)),
+                    if (_showServer) ...[
+                      const SizedBox(height: 8),
+                      Text(_checkingServer ? l10n.serverChecking :
+                          _serverConfig == null ? l10n.serverUnreachable : l10n.serverReached,
+                        style: TextStyle(fontSize: hintSize, color: MacPalette.textPrimary)),
+                      Wrap(children: [
+                        if (!_checkingServer && _serverConfig == null)
+                          TextButton(onPressed: _loadServerAuthConfig, child: Text(l10n.serverRetry)),
+                        TextButton(onPressed: () {
+                          _serverCtrl.text = DropDrawerController.defaultServerUrl;
+                          setState(() => _showServer = false);
+                        }, child: Text(l10n.serverReset)),
+                      ]),
+                    ] else
                       Align(
                         alignment: Alignment.centerRight,
                         child: TextButton(

@@ -444,6 +444,7 @@ public final class MemoryE2eeKeyStore: E2eeKeyStore, @unchecked Sendable {
 
 /// This device's encryption keys and the account's state.
 public struct E2eeSession: Sendable, Equatable {
+    var teamKeys: [String: TeamSecret] = [:]
     public var state = E2eeState() { didSet { stateKnown = true } }
     public private(set) var stateKnown = false
     public var keys: E2eeKeys?
@@ -458,7 +459,9 @@ public struct E2eeSession: Sendable, Equatable {
 
     func pullToken(itemId: String, challenge: String) throws -> String {
         guard challenge.hasPrefix("ak1:") else { return challenge }
-        guard let accountKey, let bytes = Data(base64Encoded: accountKey) else { throw E2eeError.needsKey }
+        let team = challenge.hasPrefix("ak1:team:") ? String(challenge.components(separatedBy: ":")[2]) : nil
+        let key = try spaceKey(team)
+        guard let bytes = Data(base64Encoded: key) else { throw E2eeError.needsKey }
         let message = Data("dd-pull-v1:\(itemId):\(challenge)".utf8)
         let mac = HMAC<SHA256>.authenticationCode(for: message, using: SymmetricKey(data: bytes))
         return Data(mac).base64EncodedString()
@@ -484,7 +487,7 @@ public struct E2eeSession: Sendable, Equatable {
         let share = try E2eeCrypto.newShareKey(accountKey: accountKey)
         var wrapped: [String: String] = [:]
         for item in sealed {
-            let ck = try E2eeCrypto.contentKey(accountKey: accountKey, record: item.encryption!)
+            let ck = try E2eeCrypto.contentKey(accountKey: spaceKey(item.teamId, item.encryption?.keyEpoch), record: item.encryption!)
             wrapped[item.id] = try E2eeCrypto.wrapForShare(shareKey: share.key, keyId: share.keyId, itemId: item.id, contentKey: ck)
         }
         return ["key_id": share.keyId, "items": wrapped]
@@ -516,7 +519,7 @@ public struct E2eeSession: Sendable, Equatable {
     public func readable(_ item: DrawerItem) -> DrawerItem {
         guard let record = item.encryption, item.isLocked else { return item }
         let locked = item.sealedName == nil ? item : item.lockedAs(name: E2eeSession.lockedFileName)
-        guard let accountKey else { return locked }
+        guard let accountKey = try? spaceKey(item.teamId, record.keyEpoch) else { return locked }
         do {
             let ck = try E2eeCrypto.contentKey(accountKey: accountKey, record: record)
             let text = try item.sealedText.map { String(decoding: try E2eeCrypto.openBytes(contentKey: ck, $0), as: UTF8.self) }

@@ -362,8 +362,8 @@ extension DrawerAccount on DropDrawerController {
       await refreshShareLinks();
     } catch (_) {}
     if (!identical(_api, api)) return;
-    unawaited(refreshTeams());
     await refreshE2ee();
+    unawaited(refreshTeams());
     if (!identical(_api, api)) return;
     unawaited(_connectWs());
 

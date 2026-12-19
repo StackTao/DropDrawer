@@ -10,6 +10,7 @@ add_executable(${BINARY_NAME}
   "main.cc"
   "my_application.cc"
   "drawer_window.cc"
+  "shortcut_portal.cc"
   "desktop_files.cc"
   "linux_update.cc"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"
