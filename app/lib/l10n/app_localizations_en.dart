@@ -9,6 +9,70 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
+  String get teamKeyTitle => 'Team end-to-end encryption';
+
+  @override
+  String get teamKeyEnable => 'Enable team encryption';
+
+  @override
+  String get teamKeyExplain =>
+      'This cannot be turned off. Only new items will be encrypted. Keep your personal recovery code safe and approve a second admin device soon.';
+
+  @override
+  String get teamKeyReady => 'This device is approved';
+
+  @override
+  String get teamKeyLocked =>
+      'No team key on this device. Ask an admin for approval or refresh devices.';
+
+  @override
+  String get teamKeyPending =>
+      'Uploads are paused until an approved admin device comes online to rotate the team key.';
+
+  @override
+  String get teamKeyPersonal =>
+      'Enable and unlock personal end-to-end encryption on this device first.';
+
+  @override
+  String get teamKeyApprove => 'Approve device';
+
+  @override
+  String get teamKeyCheck =>
+      'Verify the fingerprint with the member. Approval also grants access to earlier encrypted team items.';
+
+  @override
+  String get teamKeyRefresh => 'Refresh devices';
+
+  @override
+  String get teamKeyRotate => 'rotated the team key';
+
+  @override
+  String get teamKeyApproved => 'approved a team device';
+
+  @override
+  String get teamKeyEnabled => 'enabled team encryption';
+
+  @override
+  String get serverGuide =>
+      'For sync, use the same server and account on each device. On the same local network, use Nearby without signing in. The recipient must turn on visibility and accept.';
+
+  @override
+  String get serverChecking => 'Connecting to server…';
+
+  @override
+  String get serverReached => 'Connected to server';
+
+  @override
+  String get serverUnreachable =>
+      'Couldn’t load server settings. Check the address and network.';
+
+  @override
+  String get serverReset => 'Use default server';
+
+  @override
+  String get serverRetry => 'Try again';
+
+  @override
   String get clipboardTargetsHint =>
       'Sync to selected sending targets, or all devices if none are selected.';
 
@@ -1226,8 +1290,12 @@ class AppLocalizationsEn extends AppLocalizations {
       'The global shortcut may already be in use. Choose another combination';
 
   @override
+  String get linuxShortcutGuide =>
+      'Enable the global shortcut under Desktop integration in Preferences. On Wayland, confirm the binding in the system dialog. Without permission it works only in the focused window.';
+
+  @override
   String get waylandBlocksGlobalShortcuts =>
-      'Wayland sessions do not let apps register global shortcuts; the shortcut still works while DropDrawer is focused';
+      'Allow the shortcut in the system dialog. If unavailable or denied, it works only while the window has focus.';
 
   @override
   String get dropdrawerNeedsMacosAccessibilityPermissionTo =>
@@ -2818,18 +2886,18 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get onboardingDropBodyDesktop =>
-      'Drag a file or text to the edge of the screen and the drawer pops out to catch it. Your other signed-in devices can pick it up right away.';
+      'Sign in to the same server and account on each device, then drag files or text into the drawer. For local transfers, choose Nearby without signing in.';
 
   @override
   String get onboardingDropBodyPhone =>
-      'Tap Share in Photos, Files or your browser and choose DropDrawer. Your signed-in computer and other devices can pick it up right away.';
+      'Use the same server and account on each device and choose DropDrawer when sharing files. Nearby works without signing in.';
 
   @override
   String get onboardingDirectTitle => 'Direct first, cloud as backup';
 
   @override
   String get onboardingDirectBody =>
-      'When both devices are online, files go straight from one to the other without passing through the server. If the other device is offline, they can wait in the cloud. To send to someone else, create a share link or pickup code.';
+      'Online devices try a direct transfer first. Offline pickup needs cloud storage and a completed upload. For Nearby, join the same local network and ask the recipient to turn on visibility and accept.';
 
   @override
   String get onboardingShareTitle => 'Get it on your computer too';
@@ -3090,7 +3158,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get teamItemsNote =>
-      'Team items aren\'t end-to-end encrypted yet and are stored in the cloud storage of whoever adds them.';
+      'Team owners can enable encryption. New devices need admin approval.';
 
   @override
   String teamYou(String name) {
@@ -3376,7 +3444,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get e2eeTrustNote =>
-      'Links to encrypted items are decrypted in the browser, with the key only in the link; they can\'t use pickup codes or external preview services. Team drawers aren\'t encrypted yet.';
+      'Links to encrypted items are decrypted in the browser, with the key only in the link; they can\'t use pickup codes or external preview services.';
 
   @override
   String e2eePairFingerprint(String code) {

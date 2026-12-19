@@ -15,15 +15,50 @@ extension DrawerTeams on DropDrawerController {
       final fetched = await api.listTeams();
       if (!identical(_api, api)) return;
       teams = fetched;
+      e2ee.teamKeys.removeWhere((id, _) => !fetched.any((t) => t.id == id && t.keyEpoch > 0));
       if (teamId != null && fetched.every((t) => t.id != teamId)) {
         await selectSpace(null);
         return;
       }
       _changed();
+      if (e2ee.accountKey == null) return;
+      for (final team in fetched) {
+        if (!identical(teams, fetched) || !identical(_api, api)) return;
+        if (team.keyEpoch > 0 && (team.rotationPending && team.canManage ||
+            team.keyEpoch != e2ee.teamKeys[team.id]?.epoch)) {
+          await loadTeamKeys(team.id);
+        }
+      }
     } catch (e) {
       if (identical(_api, api)) await _handleAuthFailure(e);
     }
   }
+
+  Future<TeamKeyState?> loadTeamKeys(String id, {bool enable = false, TeamKeyDevice? approve}) =>
+      _teamAction<TeamKeyState?>((api) async {
+        final device = deviceId;
+        final team = teams.where((t) => t.id == id).firstOrNull;
+        if (device == null || team == null || e2ee.accountKey == null) return null;
+        final before = e2ee.teamKeys[id]?.epoch;
+        var snapshot = await api.teamKeys(id);
+        bool current() => identical(_api, api) && device == deviceId && teams.any((t) => t.id == id);
+        if (!current()) return null;
+        e2ee.acceptTeamKey(id, device, snapshot);
+        final rotate = team.canManage && snapshot.pending && e2ee.teamKeys.containsKey(id);
+        if (enable && snapshot.epoch == 0 || approve != null && !snapshot.pending || rotate) {
+          final change = e2ee.teamChange(id, device, snapshot, approve: rotate ? null : approve);
+          snapshot = await api.teamKeys(id, change);
+          if (!current()) return null;
+          e2ee.acceptTeamKey(id, device, snapshot);
+          await refreshTeams();
+        }
+        if (!current()) return null;
+        if (teamId == id && before != e2ee.teamKeys[id]?.epoch) {
+          await _reloadE2eeItems();
+        }
+        _changed();
+        return snapshot;
+      });
 
   /// Shows [team]'s drawer, or the account's own drawer for null.
   Future<void> selectSpace(String? team) async {

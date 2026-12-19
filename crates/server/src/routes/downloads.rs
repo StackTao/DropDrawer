@@ -123,7 +123,11 @@ pub(super) async fn get_download_plan(
             };
             let challenge = Uuid::new_v4();
             let token = if item.encryption.is_some() {
-                format!("ak1:{challenge}")
+                if let Some(team) = &item.team_id {
+                    format!("ak1:team:{team}:{challenge}")
+                } else {
+                    format!("ak1:{challenge}")
+                }
             } else {
                 challenge.to_string()
             };

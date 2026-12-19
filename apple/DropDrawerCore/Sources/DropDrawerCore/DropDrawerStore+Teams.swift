@@ -8,6 +8,7 @@ extension DropDrawerStore {
     /// Stores the team list; leaves a team drawer that is no longer listed.
     func applyTeams(_ list: [TeamInfo]) {
         teams = list
+        e2ee.teamKeys = e2ee.teamKeys.filter { id, _ in list.contains { $0.id == id && $0.keyEpoch > 0 } }
         if let teamId, !list.contains(where: { $0.id == teamId }) {
             Task { await selectSpace(nil) }
         }
@@ -15,7 +16,42 @@ extension DropDrawerStore {
 
     public func refreshTeams() async {
         guard let api else { return }
-        if let list = try? await api.listTeams(), self.api === api { applyTeams(list) }
+        if let list = try? await api.listTeams(), self.api === api {
+            applyTeams(list)
+            await syncTeamKeys()
+        }
+    }
+
+    func syncTeamKeys() async {
+        guard e2ee.accountKey != nil else { return }
+        for team in teams where team.keyEpoch > 0 && (!e2ee.hasTeamKey(team) || team.rotationPending && team.canManage) {
+            _ = await loadTeamKeys(team.id)
+        }
+    }
+
+    @discardableResult
+    public func loadTeamKeys(_ id: String, enable: Bool = false, approve: TeamKeyDevice? = nil) async -> TeamKeyState? {
+        guard let deviceId, let team = teams.first(where: { $0.id == id }), e2ee.accountKey != nil else { return nil }
+        return await teamAction { api in
+            let before = self.e2ee.teamKeys[id]?.epoch
+            var snapshot = try await api.teamKeys(id)
+            guard self.api === api, self.deviceId == deviceId, self.teams.contains(where: { $0.id == id })
+            else { throw CancellationError() }
+            try self.e2ee.acceptTeamKey(id, device: deviceId, state: snapshot)
+            let rotate = team.canManage && snapshot.pending && self.e2ee.teamKeys[id] != nil
+            if enable && snapshot.epoch == 0 || approve != nil && !snapshot.pending || rotate {
+                let change = try self.e2ee.teamChange(id, device: deviceId, state: snapshot, approve: rotate ? nil : approve)
+                snapshot = try await api.teamKeys(id, change: change)
+                guard self.api === api, self.deviceId == deviceId, self.teams.contains(where: { $0.id == id })
+                else { throw CancellationError() }
+                try self.e2ee.acceptTeamKey(id, device: deviceId, state: snapshot)
+                await self.refreshTeams()
+            }
+            if self.api === api, self.teamId == id, before != self.e2ee.teamKeys[id]?.epoch {
+                await self.reloadE2eeItems()
+            }
+            return snapshot
+        }
     }
 
     /// Shows `team`'s drawer, or the account's own drawer for nil.

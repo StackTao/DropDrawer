@@ -53,7 +53,7 @@ void main() {
     expect(await window.setLaunchAtLogin(false), isTrue);
     expect(window.launchAtLogin, isFalse);
 
-    // Edge drawer, hotkey and dock calls stay macOS / Windows only.
+    // Global shortcuts can use the portal even without an edge drawer.
     await window.setHotkeyEnabled(false);
     await window.setShowDockIcon(true);
     await window.setActiveTransferCount(2);
@@ -68,6 +68,7 @@ void main() {
       'copyFilesToClipboard',
       'getSystemSettings',
       'setLaunchAtLogin',
+      'setHotkeyEnabled',
       'setActiveTransferCount',
       'setActiveTransferCount',
     ]);

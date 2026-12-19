@@ -4,6 +4,8 @@
 #include <flutter_linux/flutter_linux.h>
 #include <gtk/gtk.h>
 
+#include "shortcut_portal.h"
+
 #include <map>
 #include <string>
 #include <vector>
@@ -154,6 +156,8 @@ class DrawerWindow {
 
   bool shortcut_enabled_ = true;
   bool shortcut_registered_ = false;
+  std::shared_ptr<ShortcutPortal> portal_;
+  std::string portal_label_;
   // Windows virtual-key code and MOD_* bits, as the Dart presets send them.
   guint shortcut_key_ = 'D';
   guint shortcut_modifiers_ = 0;

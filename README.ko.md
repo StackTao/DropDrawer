@@ -86,7 +86,7 @@ DropDrawer는 파일을 전송하고 임시로 보관하는 자체 호스팅 지
 - **모바일 전송**. Android와 iOS에서 파일이나 사진을 선택하거나, 콘텐츠를 붙여넣거나, 시스템 공유 기능으로 보낼 수 있습니다. 사진 보관함에 이미지를 저장할 수도 있습니다. Android에서는 시스템 공유 메뉴로, iOS에서는 ‘DropDrawer에서 열기’로 파일을 가져올 수 있습니다.
 - **P2P 우선**. iroh QUIC으로 로컬 네트워크나 인터넷에서 직접 연결을 먼저 시도합니다. 필요하면 암호화된 릴레이를 사용합니다. 중단된 전송 이어받기, BLAKE3 무결성 검사, 수신 완료 확인, 양쪽 기기에서의 취소를 지원합니다.
 - **자체 호스팅과 오프라인 접근**. Rust 서버가 계정, 기기 접속 상태, 서랍 동기화를 관리합니다. Google Drive, Quark Drive, Baidu Netdisk, S3 호환 저장소(Cloudflare R2 포함), WebDAV, 서버의 로컬 디스크를 사용할 수 있습니다.
-- **링크 공유**. 파일 하나를 공유하거나 여러 파일을 묶어서 공유할 수 있습니다. 받는 사람은 브라우저에서 다운로드할 수 있습니다. 암호, 만료 시간, 다운로드 횟수 제한을 설정하거나 링크를 언제든지 해제할 수 있습니다. 관리자는 관리 콘솔의 「파일 미리보기」에서 미리 볼 형식과 크기 제한을 정할 수 있습니다. 기본적으로 PDF, 이미지(SVG, TIFF, HEIC 포함), Office 문서, 텍스트와 소스 코드, Markdown, CSV, JSON, HTML, 동영상과 오디오, ZIP 압축 파일, EPUB, 3D 모델, 글꼴을 브라우저에서 미리 볼 수 있습니다. 외부 뷰어에 원본을 전달하기 전에 확인을 요청합니다. 부분 읽기는 저장소에 따라 달라집니다. 같은 페이지의 모든 파일을 2시간 동안 한 번의 이용 횟수로 미리 보고 다운로드할 수 있습니다. 횟수 제한이 있으면 텍스트 표시도 포함됩니다. 새로고침하면 다시 승인이 필요합니다. HTML을 실행하려면 [별도 미리보기 사이트](docs/CONFIGURATION.md#交互网页预览)를 설정하세요.
+- **링크 공유**. 파일 하나를 공유하거나 여러 파일을 묶어서 공유할 수 있습니다. 받는 사람은 브라우저에서 다운로드할 수 있습니다. 암호, 만료 시간, 다운로드 횟수 제한을 설정하거나 링크를 언제든지 해제할 수 있습니다. 관리자는 관리 콘솔의 「파일 미리보기」에서 미리 볼 형식과 크기 제한을 정할 수 있습니다. 기본적으로 PDF, 이미지(SVG, TIFF, HEIC 포함), Office 문서, 텍스트와 소스 코드, Markdown, CSV, JSON, 동영상과 오디오, ZIP 압축 파일을 미리 볼 수 있습니다. 새로 설치하면 HTML, EPUB, 3D 모델, 글꼴 미리보기는 기본적으로 꺼져 있으며 관리자가 각각 켤 수 있습니다. 외부 뷰어에 원본을 전달하기 전에 확인을 요청합니다. 부분 읽기는 저장소에 따라 달라집니다. 같은 페이지의 모든 파일을 2시간 동안 한 번의 이용 횟수로 미리 보고 다운로드할 수 있습니다. 횟수 제한이 있으면 텍스트 표시도 포함됩니다. 새로고침하면 다시 승인이 필요합니다. HTML을 실행하려면 [별도 미리보기 사이트](docs/CONFIGURATION.md#交互网页预览)를 설정하세요.
 
 ## 클라이언트 설치
 
@@ -97,7 +97,9 @@ DropDrawer는 파일을 전송하고 임시로 보관하는 자체 호스팅 지
 | Windows (x64) | [Setup.exe](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Windows-x64-Setup.exe) |
 | Linux (x64, 미리보기) | [AppImage](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Linux-x64.AppImage) · [tar.gz](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Linux-x64.tar.gz) (`./install.sh`) |
 | Android | [ARM64 APK](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Android-arm64.apk) · [Universal APK](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Android-universal.apk) |
-| iOS 16.2+ | [IPA](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-iOS-native-arm64-unsigned.ipa) (서명 후 설치) |
+| iOS 16.2+ | [IPA](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-iOS-native-arm64-unsigned.ipa) (서명 후 설치) · [iOS 로컬 테스트](docs/IOS_PRIVATE.md) |
+
+Wayland에서는 설정에서 전역 단축키를 켜고 시스템 요청을 승인하세요. 권한이 없으면 창에 포커스가 있을 때만 동작합니다. 화면 가장자리 서랍에는 X11 또는 XWayland가 필요합니다.
 
 M 시리즈는 Apple Silicon, Intel Mac은 x64를 선택하세요. AI 파일 전송을 포함한 모든 기능을 사용하려면 macOS 14 이상을 권장합니다.
 
@@ -127,8 +129,10 @@ Windows PowerShell
 
 ### 첫 번째 파일 전송
 
-1. 두 기기 모두에서 접속할 수 있는 [DropDrawer 서버](#서버-자체-호스팅)를 실행합니다.
-2. 두 기기에서 같은 서버 주소를 입력합니다. 계정을 만든 다음 두 기기에서 그 계정으로 로그인합니다.
+같은 네트워크에서는 로그인 없이 주변 기기로 보낼 수 있습니다. 받는 쪽에서 기기 공개를 켜고 수신을 승인하세요.
+
+1. 기본 서비스 또는 두 기기에서 접속할 수 있는 자체 서버를 선택합니다.
+2. 두 기기에서 같은 계정으로 로그인합니다. 자체 서버를 쓰면 같은 주소를 입력합니다.
 3. 데스크톱에서는 파일을 서랍에 끌어 넣고, 모바일에서는 파일을 선택합니다. 다른 기기에서 서랍을 열어 파일을 내려받습니다.
 
 보낸 기기가 오프라인일 때도 파일을 받으려면 클라우드 캐시를 켜고 선택한 저장소에 업로드가 완료됐는지 확인하세요.

@@ -357,6 +357,9 @@ String teamRoleLabel(TeamRole role) => switch (role) {
 
 /// What an audit entry's action did, e.g. `item.add`.
 String teamAuditLabel(String action) => switch (action) {
+  'key.enable' => l10n.teamKeyEnabled,
+  'key.approve' => l10n.teamKeyApproved,
+  'key.rotate' => l10n.teamKeyRotate,
   'team.create' => l10n.auditTeamCreate,
   'team.rename' => l10n.auditTeamRename,
   'invite.create' => l10n.auditInviteCreate,

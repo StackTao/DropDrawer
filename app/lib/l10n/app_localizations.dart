@@ -98,6 +98,120 @@ abstract class AppLocalizations {
     Locale('zh'),
   ];
 
+  /// No description provided for @teamKeyTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'团队端到端加密'**
+  String get teamKeyTitle;
+
+  /// No description provided for @teamKeyEnable.
+  ///
+  /// In zh, this message translates to:
+  /// **'开启团队加密'**
+  String get teamKeyEnable;
+
+  /// No description provided for @teamKeyExplain.
+  ///
+  /// In zh, this message translates to:
+  /// **'开启后无法关闭。只加密新条目，旧条目保留原状。请先保管好个人恢复码，并尽快授权另一台管理员设备。'**
+  String get teamKeyExplain;
+
+  /// No description provided for @teamKeyReady.
+  ///
+  /// In zh, this message translates to:
+  /// **'本机已获授权'**
+  String get teamKeyReady;
+
+  /// No description provided for @teamKeyLocked.
+  ///
+  /// In zh, this message translates to:
+  /// **'本机尚无可用的团队密钥，请联系管理员授权或刷新设备列表。'**
+  String get teamKeyLocked;
+
+  /// No description provided for @teamKeyPending.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在更换团队密钥。请让已授权的管理员设备上线，完成后才能添加条目。'**
+  String get teamKeyPending;
+
+  /// No description provided for @teamKeyPersonal.
+  ///
+  /// In zh, this message translates to:
+  /// **'请先在本机开启并解锁个人端到端加密。'**
+  String get teamKeyPersonal;
+
+  /// No description provided for @teamKeyApprove.
+  ///
+  /// In zh, this message translates to:
+  /// **'授权此设备'**
+  String get teamKeyApprove;
+
+  /// No description provided for @teamKeyCheck.
+  ///
+  /// In zh, this message translates to:
+  /// **'请与成员核对设备指纹。授权后，该设备也能读取团队以往的加密条目。'**
+  String get teamKeyCheck;
+
+  /// No description provided for @teamKeyRefresh.
+  ///
+  /// In zh, this message translates to:
+  /// **'刷新设备列表'**
+  String get teamKeyRefresh;
+
+  /// No description provided for @teamKeyRotate.
+  ///
+  /// In zh, this message translates to:
+  /// **'更换了团队密钥'**
+  String get teamKeyRotate;
+
+  /// No description provided for @teamKeyApproved.
+  ///
+  /// In zh, this message translates to:
+  /// **'授权了团队设备'**
+  String get teamKeyApproved;
+
+  /// No description provided for @teamKeyEnabled.
+  ///
+  /// In zh, this message translates to:
+  /// **'开启了团队加密'**
+  String get teamKeyEnabled;
+
+  /// No description provided for @serverGuide.
+  ///
+  /// In zh, this message translates to:
+  /// **'跨设备同步需要在各台设备登录同一服务器上的同一账号。仅在同一局域网传文件，可直接使用「附近设备」，由对方开启可见并确认接收。'**
+  String get serverGuide;
+
+  /// No description provided for @serverChecking.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在连接服务器…'**
+  String get serverChecking;
+
+  /// No description provided for @serverReached.
+  ///
+  /// In zh, this message translates to:
+  /// **'已连接到服务器'**
+  String get serverReached;
+
+  /// No description provided for @serverUnreachable.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法获取服务器配置，请检查地址和网络。'**
+  String get serverUnreachable;
+
+  /// No description provided for @serverReset.
+  ///
+  /// In zh, this message translates to:
+  /// **'恢复默认服务器'**
+  String get serverReset;
+
+  /// No description provided for @serverRetry.
+  ///
+  /// In zh, this message translates to:
+  /// **'重新连接'**
+  String get serverRetry;
+
   /// No description provided for @clipboardTargetsHint.
   ///
   /// In zh, this message translates to:
@@ -2027,10 +2141,16 @@ abstract class AppLocalizations {
   /// **'全局快捷键可能已被占用，请换一个组合键'**
   String get theGlobalShortcutMayAlreadyBe;
 
+  /// No description provided for @linuxShortcutGuide.
+  ///
+  /// In zh, this message translates to:
+  /// **'在偏好设置的「桌面集成」中开启全局快捷键。Wayland 可能会请你确认按键组合，未授权时仅在窗口内生效。'**
+  String get linuxShortcutGuide;
+
   /// No description provided for @waylandBlocksGlobalShortcuts.
   ///
   /// In zh, this message translates to:
-  /// **'Wayland 会话不允许应用注册全局快捷键；DropDrawer 窗口在前台时快捷键仍然可用'**
+  /// **'请在系统弹窗中允许快捷键。若桌面环境不支持或未授权，快捷键仅在窗口获得焦点时生效。'**
   String get waylandBlocksGlobalShortcuts;
 
   /// No description provided for @dropdrawerNeedsMacosAccessibilityPermissionTo.
@@ -4411,13 +4531,13 @@ abstract class AppLocalizations {
   /// No description provided for @onboardingDropBodyDesktop.
   ///
   /// In zh, this message translates to:
-  /// **'把文件或文字拖到屏幕边缘，抽屉会弹出来接住它。你登录的其他设备马上就能取到。'**
+  /// **'在各台设备登录同一服务器上的同一账号，再将文件或文字拖进抽屉。只在局域网传文件？无需登录，选择「附近设备」即可。'**
   String get onboardingDropBodyDesktop;
 
   /// No description provided for @onboardingDropBodyPhone.
   ///
   /// In zh, this message translates to:
-  /// **'在相册、文件或浏览器里点「分享」，选 DropDrawer。你登录的电脑和其他设备马上就能取到。'**
+  /// **'在各台设备登录同一服务器上的同一账号，分享文件时选择 DropDrawer。也可以免登录使用「附近设备」。'**
   String get onboardingDropBodyPhone;
 
   /// No description provided for @onboardingDirectTitle.
@@ -4429,7 +4549,7 @@ abstract class AppLocalizations {
   /// No description provided for @onboardingDirectBody.
   ///
   /// In zh, this message translates to:
-  /// **'设备都在线时点对点直传，文件不经过服务器；对方不在线时可以先暂存在云端。要发给别人，就生成外链或取件码。'**
+  /// **'两台设备在线时优先直传。对方离线时，需先启用云存储并完成上传。使用「附近设备」时，双方需在同一局域网，由接收方开启可见并确认。'**
   String get onboardingDirectBody;
 
   /// No description provided for @onboardingShareTitle.
@@ -4849,7 +4969,7 @@ abstract class AppLocalizations {
   /// No description provided for @teamItemsNote.
   ///
   /// In zh, this message translates to:
-  /// **'团队条目暂不支持端到端加密，存放在放入者自己的云存储里。'**
+  /// **'团队所有者可开启团队加密。新设备需要管理员授权。'**
   String get teamItemsNote;
 
   /// No description provided for @teamYou.
@@ -5359,7 +5479,7 @@ abstract class AppLocalizations {
   /// No description provided for @e2eeTrustNote.
   ///
   /// In zh, this message translates to:
-  /// **'加密条目的外链在浏览器里解密，密钥只在链接里；它们不能用取件码和外部预览服务。团队抽屉暂不加密。'**
+  /// **'加密条目的外链在浏览器里解密，密钥只在链接里；它们不能用取件码和外部预览服务。'**
   String get e2eeTrustNote;
 
   /// No description provided for @e2eePairFingerprint.

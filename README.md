@@ -86,7 +86,7 @@ The iPhone drawer offers quick access to files, photos, and the clipboard. Synce
 - **Mobile transfers**. Pick files or photos, paste content, use the system share sheet, and save images to your photo library on Android and iOS. Import from the Android share menu or use “Open in DropDrawer” on iOS.
 - **P2P first**. iroh QUIC tries a direct connection over the local network or the internet, with an encrypted relay when needed. Transfers support resuming, BLAKE3 integrity checks, delivery receipts, and cancellation from either device.
 - **Self-hosting and offline access**. The Rust server handles accounts, device presence, and drawer sync. It supports Google Drive, Quark Drive, Baidu Netdisk, S3-compatible storage (including Cloudflare R2), WebDAV, and local server storage.
-- **Share links**. Share one file or bundle several files into a single download. Recipients download in their browser. You can set a passcode, an expiration time, and a download limit, and revoke the link at any time. Administrators choose which formats preview and their size limits under **File preview** in the admin console. By default, PDFs open with continuous scrolling, zoom and text search (up to 50 MiB); images up to 20 MiB with zoom, including SVG, TIFF and HEIC; Office documents up to 20 MiB, with Word files in a page layout and tabs for multi-sheet workbooks; text up to 2 MiB (UTF-8 or GB18030), with rendered Markdown, CSV tables, a JSON tree and highlighted source code; HTML up to 2 MiB; video and audio in the browser's own player; ZIP browsing; EPUB books; 3D models (glTF, GLB, STL, OBJ); and font specimens. Built-in viewers process files in the browser. Office layouts may differ. Range support depends on storage. Baidu and Quark require whole-file reads. Save cached previews before leaving the page. All files on one share page use a single two-hour grant. The first cloud read or LAN transfer authorization counts once. On limited shares, displaying shared text also uses that same allowance. Refreshing loses the grant. HTML is static unless interactive viewing is enabled. [Configure a separate preview site](docs/CONFIGURATION.md#交互网页预览) and the public share origin to enable interactive viewing for trusted pages. It opens in a new tab or directly in the share page in WeChat and QQ. Never enter sensitive information there.
+- **Share links**. Share one file or bundle several files into a single download. Recipients download in their browser. You can set a passcode, an expiration time, and a download limit, and revoke the link at any time. Administrators choose which formats preview and their size limits under **File preview** in the admin console. By default, PDFs open with continuous scrolling, zoom and text search (up to 50 MiB); images up to 20 MiB with zoom, including SVG, TIFF and HEIC; Office documents up to 20 MiB, with Word files in a page layout and tabs for multi-sheet workbooks; text up to 2 MiB (UTF-8 or GB18030), with rendered Markdown, CSV tables, a JSON tree and highlighted source code; video and audio in the browser's own player; and ZIP browsing. HTML, EPUB, 3D models and fonts are off by default on new installations. Administrators can enable them individually. Built-in viewers process files in the browser. Office layouts may differ. Range support depends on storage. Baidu and Quark require whole-file reads. Save cached previews before leaving the page. All files on one share page use a single two-hour grant. The first cloud read or LAN transfer authorization counts once. On limited shares, displaying shared text also uses that same allowance. Refreshing loses the grant. HTML is static unless interactive viewing is enabled. [Configure a separate preview site](docs/CONFIGURATION.md#交互网页预览) and the public share origin to enable interactive viewing for trusted pages. It opens in a new tab or directly in the share page in WeChat and QQ. Never enter sensitive information there.
 
 ## Install the client
 
@@ -97,7 +97,9 @@ The iPhone drawer offers quick access to files, photos, and the clipboard. Synce
 | Windows (x64) | [Setup.exe](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Windows-x64-Setup.exe) |
 | Linux (x64, preview) | [AppImage](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Linux-x64.AppImage) · [tar.gz](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Linux-x64.tar.gz) (`./install.sh`) |
 | Android | [ARM64 APK](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Android-arm64.apk) · [Universal APK](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Android-universal.apk) |
-| iOS 16.2+ | [IPA](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-iOS-native-arm64-unsigned.ipa) (sign before installing) |
+| iOS 16.2+ | [IPA](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-iOS-native-arm64-unsigned.ipa) (sign before installing) · [Local iOS testing](docs/IOS_PRIVATE.md) |
+
+On Wayland, enable the shortcut in Preferences and approve the system prompt. If the portal is unavailable or permission is denied, the shortcut works only in the focused window. Edge docking requires X11 or XWayland.
 
 Choose Apple silicon for M-series Macs or Intel x64 for Intel Macs. For all features, including AI delivery, use macOS 14 or later. See the [Mac build guide](docs/APP_UPDATES.md#building-and-distributing-both-mac-installers).
 
@@ -105,8 +107,10 @@ On Windows and Linux, upgrade manually from v0.1.26 or earlier using the [offici
 
 ### Your first transfer
 
-1. Start a [DropDrawer server](#self-host-the-server) that both devices can reach.
-2. Enter the same server address on both devices, create an account, and sign in to it on both.
+For a one-off transfer on the same network, open Nearby without signing in. Ask the recipient to turn on visibility and accept the transfer.
+
+1. Use the default service or [host a server](#self-host-the-server) reachable from both devices.
+2. Sign in to the same account on both devices. For self-hosting, select **Use your own server** and enter the same address on both.
 3. Drag a file into the desktop drawer or pick one on mobile. Open the drawer on the other device and download it.
 
 To make a file available while the source device is offline, enable cloud caching and let the file finish uploading to your chosen storage.

@@ -63,6 +63,9 @@ struct TeamDetailView: View {
                     }
                 }
             }
+            if team.isOwner || team.keyEpoch > 0 {
+                TeamEncryptionSection(store: store, team: team)
+            }
             Section(String(localized: "成员")) {
                 ForEach(members) { memberRow($0, team: team) }
                 if team.canManage {
@@ -214,5 +217,66 @@ struct TeamDetailView: View {
             return
         }
         await reload()
+    }
+}
+
+private struct TeamEncryptionSection: View {
+    @ObservedObject var store: DropDrawerStore
+    let team: TeamInfo
+    @State private var devices: [TeamKeyDevice] = []
+    @State private var selected: TeamKeyDevice?
+    @State private var confirming = false
+    @State private var working = false
+
+    private func refresh(enable: Bool = false, approve: TeamKeyDevice? = nil) async {
+        guard !working else { return }
+        working = true
+        defer { working = false }
+        devices = await store.loadTeamKeys(team.id, enable: enable, approve: approve)?.devices ?? []
+    }
+
+    var body: some View {
+        Section(String(localized: "团队端到端加密")) {
+            if store.e2ee.accountKey == nil {
+                Text(String(localized: "请先在本机开启并解锁个人端到端加密。"))
+            } else if team.keyEpoch == 0 {
+                Button(String(localized: "开启团队加密")) { selected = nil; confirming = true }
+            } else {
+                if team.rotationPending {
+                    Text(String(localized: "正在更换团队密钥。请让已授权的管理员设备上线，完成后才能添加条目。"))
+                } else if store.e2ee.hasTeamKey(team) {
+                    Text(String(localized: "本机已获授权"))
+                } else {
+                    Text(String(localized: "本机尚无可用的团队密钥，请联系管理员授权或刷新设备列表。"))
+                }
+                if let keys = store.e2ee.keys, let fp = try? E2eeCrypto.fingerprint(publicKey: keys.publicKey) {
+                    Text(verbatim: fp).font(.caption.monospaced()).textSelection(.enabled)
+                }
+                if team.canManage && store.e2ee.hasTeamKey(team) && !team.rotationPending {
+                    ForEach(devices.filter { !$0.approved && $0.fingerprint != nil }) { d in
+                        Button { selected = d; confirming = true } label: {
+                            Label(d.username + " · " + d.name, systemImage: "person.badge.key")
+                        }
+                    }
+                }
+                Button(String(localized: "刷新设备列表")) { Task { await refresh() } }
+            }
+        }
+        .disabled(working)
+        .task(id: team) { if team.keyEpoch > 0 { await refresh() } }
+        .alert(selected == nil ? String(localized: "开启团队加密") : String(localized: "授权此设备"), isPresented: $confirming) {
+            Button(String(localized: "取消"), role: .cancel) {}
+            Button(selected == nil ? String(localized: "开启团队加密") : String(localized: "授权此设备")) {
+                let device = selected
+                Task { await refresh(enable: device == nil, approve: device) }
+            }
+        } message: {
+            if let d = selected {
+                Text(verbatim: "\(d.username) · \(d.name)\n\(d.fingerprint ?? "")\n" +
+                     String(localized: "请与成员核对设备指纹。授权后，该设备也能读取团队以往的加密条目。"))
+            } else {
+                Text(String(localized: "开启后无法关闭。只加密新条目，旧条目保留原状。请先保管好个人恢复码，并尽快授权另一台管理员设备。"))
+            }
+        }
     }
 }

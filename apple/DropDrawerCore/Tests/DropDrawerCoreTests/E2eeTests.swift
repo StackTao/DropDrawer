@@ -15,6 +15,40 @@ struct E2eeTests {
         return try JSONSerialization.data(withJSONObject: obj)
     }
 
+    @Test("Team devices need approval and verify rewrapped history after rotation")
+    func teamKeys() throws {
+        var admin = E2eeSession(), member = E2eeSession()
+        admin.keys = try E2eeCrypto.newDeviceKeys().with(accountKey: E2eeCrypto.newAccount(userId: "a").accountKey)
+        member.keys = try E2eeCrypto.newDeviceKeys().with(accountKey: E2eeCrypto.newAccount(userId: "b").accountKey)
+        let a = try #require(admin.keys), b = try #require(member.keys)
+        var grants: [String: [String: String]] = [:]
+        func snapshot(_ epoch: Int, pending: Bool = false, items: [TeamKeyState.Item] = [], proof: String? = nil) -> TeamKeyState {
+            let devices = [("a", a), ("b", b)].map { id, keys in
+                TeamKeyDevice(id: id, username: id, name: id, publicKey: keys.publicKey,
+                    approved: grants[id] != nil, sealed: grants[id]?["sealed"])
+            }
+            return TeamKeyState(epoch: epoch, pending: pending, proof: proof, backup_id: nil, backup: nil, items: items, devices: devices)
+        }
+        let enable = try admin.teamChange("t", device: "a", state: snapshot(0))
+        grants = try #require(enable["devices"] as? [String: [String: String]])
+        try admin.acceptTeamKey("t", device: "a", state: snapshot(1))
+        try member.acceptTeamKey("t", device: "b", state: snapshot(1))
+        #expect(throws: E2eeError.self) { try member.spaceKey("t") }
+        let grant = try admin.teamChange("t", device: "a", state: snapshot(1), approve: snapshot(1).devices[1])
+        grants.merge(try #require(grant["devices"] as? [String: [String: String]])) { _, v in v }
+        try member.acceptTeamKey("t", device: "b", state: snapshot(1))
+        let file = try E2eeCrypto.newContent(accountKey: member.spaceKey("t"), keyEpoch: 1, plainSize: 5, name: "photo")
+        var record = file.record
+        let items = [TeamKeyState.Item(id: "f", key_id: record.keyId, wrapped_key: record.wrappedKey)]
+        let rotate = try admin.teamChange("t", device: "a", state: snapshot(1, pending: true, items: items))
+        grants = try #require(rotate["devices"] as? [String: [String: String]])
+        #expect(throws: E2eeError.self) { try member.acceptTeamKey("t", device: "b", state: snapshot(2, proof: "bad")) }
+        try member.acceptTeamKey("t", device: "b", state: snapshot(2, proof: rotate["proof"] as? String))
+        record.wrappedKey = try #require((rotate["items"] as? [String: String])?["f"])
+        record.keyEpoch = 2
+        #expect(try E2eeCrypto.contentKey(accountKey: member.spaceKey("t", 2), record: record) == file.contentKey)
+    }
+
     @Test("Encrypted P2P uses the same challenge response as Flutter")
     func pullToken() throws {
         var session = E2eeSession()
@@ -100,7 +134,7 @@ struct E2eeTests {
         store.e2ee.state = E2eeState(enabled: true, keyEpoch: 1)
         store.e2ee.keys = keys
         #expect(throws: E2eeError.self) {
-            try store.sealNewItem(plainSize: 2, text: "hi", thumbnail: nil, forTeam: false)
+            try store.sealNewItem(plainSize: 2, text: "hi", thumbnail: nil, teamId: nil)
         }
         let content = try E2eeCrypto.newContent(accountKey: account.accountKey, keyEpoch: 1, plainSize: 2)
         let data = try itemJSON(
@@ -116,9 +150,10 @@ struct E2eeTests {
         #expect(store.items.first?.textContent == "hi")
 
         // New personal text is sealed; team items stay plain.
-        let sealed = try store.sealNewItem(plainSize: 2, text: "hi", thumbnail: nil, forTeam: false)
+        let sealed = try store.sealNewItem(plainSize: 2, text: "hi", thumbnail: nil, teamId: nil)
         #expect(sealed.record != nil && sealed.text != "hi" && sealed.size > 2)
-        let team = try store.sealNewItem(plainSize: 2, text: "hi", thumbnail: nil, forTeam: true)
+        store.teams = [TeamInfo(id: "t", name: "Team", role: .owner, memberCount: 1)]
+        let team = try store.sealNewItem(plainSize: 2, text: "hi", thumbnail: nil, teamId: "t")
         #expect(team.record == nil && team.text == "hi" && team.size == 2)
     }
 

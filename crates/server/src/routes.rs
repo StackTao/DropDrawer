@@ -218,6 +218,8 @@ pub fn build_router_with_cors(state: Arc<AppState>, allowed_origins: Option<&[St
             "/api/teams/{id}/members/{user}",
             axum::routing::patch(teams::set_member_role).delete(teams::remove_member),
         )
+        .route("/api/teams/{id}/keys", get(teams::keys).post(teams::publish_keys)
+            .layer(axum::extract::DefaultBodyLimit::max(e2ee::ROTATE_BODY_LIMIT)))
         .route("/api/teams/{id}/audit", get(teams::list_audit))
         .route("/api/teams/{id}/branding", get(branding::get_branding).put(branding::put_branding))
         .route("/api/teams/{id}/branding/logo", put(branding::put_logo).delete(branding::delete_logo))

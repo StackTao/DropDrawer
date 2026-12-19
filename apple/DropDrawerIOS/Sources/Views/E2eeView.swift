@@ -81,7 +81,7 @@ struct E2eeView: View {
             if status != .unavailable {
                 Section {
                 } footer: {
-                    Text(String(localized: "加密条目的外链在浏览器里解密，密钥只在链接里；它们不能用取件码和外部预览服务。团队抽屉暂不加密。"))
+                    Text(String(localized: "加密条目的外链在浏览器里解密，密钥只在链接里；它们不能用取件码和外部预览服务。"))
                 }
             }
         }

@@ -86,7 +86,7 @@ DropDrawer は、ファイルを転送・一時保管できるセルフホスト
 - **モバイルでの送受信**。Android と iOS では、ファイルや写真の選択、貼り付け、システムの共有機能による送信、画像の写真ライブラリへの保存ができます。Android では共有メニューから、iOS では「DropDrawer で開く」からファイルを取り込めます。
 - **P2P を優先**。iroh QUIC を使用し、LAN またはインターネット経由で直接接続を試みます。必要な場合は暗号化リレーを使用します。中断した転送の再開、BLAKE3 による整合性チェック、受信完了通知、両端末からのキャンセルに対応しています。
 - **セルフホストとオフライン時の取得**。Rust 製のサーバーがアカウント、デバイスのオンライン状態、ドロワーの同期を管理します。Google Drive、Quark Drive、Baidu Netdisk、S3 互換ストレージ（Cloudflare R2 を含む）、WebDAV、サーバーのローカルディスクを利用できます。
-- **リンクで共有**。ファイルを単体で共有したり、複数まとめてダウンロードできるようにしたりできます。受信者はブラウザーからダウンロードできます。パスコード、有効期限、ダウンロード回数の上限を設定でき、リンクはいつでも無効化できます。管理者は管理コンソールの「ファイルプレビュー」で、プレビューする形式とサイズ上限を選べます。既定では PDF、画像（SVG、TIFF、HEIC を含む）、Office 文書、テキストとソースコード、Markdown、CSV、JSON、HTML、動画と音声、ZIP アーカイブ、EPUB、3D モデル、フォントをブラウザー内でプレビューできます。 外部ビューアーへの原本の提供には確認が必要です。分割読み込みはストレージによって異なります。同じページの全ファイルを 2 時間、1 回分の利用枠でプレビュー・ダウンロードできます。回数制限がある場合はテキストの表示も対象です。再読み込みすると再認証が必要です。HTML の実行には[独立したプレビューサイト](docs/CONFIGURATION.md#交互网页预览)を設定してください。
+- **リンクで共有**。ファイルを単体で共有したり、複数まとめてダウンロードできるようにしたりできます。受信者はブラウザーからダウンロードできます。パスコード、有効期限、ダウンロード回数の上限を設定でき、リンクはいつでも無効化できます。管理者は管理コンソールの「ファイルプレビュー」で、プレビューする形式とサイズ上限を選べます。既定では PDF、画像（SVG、TIFF、HEIC を含む）、Office 文書、テキストとソースコード、Markdown、CSV、JSON、動画と音声、ZIP アーカイブをプレビューできます。新規インストールでは HTML、EPUB、3D モデル、フォントは既定で無効です。管理者が個別に有効にできます。 外部ビューアーへの原本の提供には確認が必要です。分割読み込みはストレージによって異なります。同じページの全ファイルを 2 時間、1 回分の利用枠でプレビュー・ダウンロードできます。回数制限がある場合はテキストの表示も対象です。再読み込みすると再認証が必要です。HTML の実行には[独立したプレビューサイト](docs/CONFIGURATION.md#交互网页预览)を設定してください。
 
 ## クライアントのインストール
 
@@ -97,7 +97,9 @@ DropDrawer は、ファイルを転送・一時保管できるセルフホスト
 | Windows（x64） | [Setup.exe](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Windows-x64-Setup.exe) |
 | Linux（x64、プレビュー） | [AppImage](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Linux-x64.AppImage) · [tar.gz](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Linux-x64.tar.gz) (`./install.sh`) |
 | Android | [ARM64 APK](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Android-arm64.apk) · [Universal APK](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Android-universal.apk) |
-| iOS 16.2+ | [IPA](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-iOS-native-arm64-unsigned.ipa) (署名してからインストール) |
+| iOS 16.2+ | [IPA](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-iOS-native-arm64-unsigned.ipa) (署名してからインストール) · [iOS ローカルテスト](docs/IOS_PRIVATE.md) |
+
+Wayland では設定からショートカットを有効にしてシステムの許可を与えます。許可がない場合はウィンドウ内でのみ有効です。画面端のドロワーには X11 または XWayland が必要です。
 
 M シリーズは Apple Silicon、Intel 搭載 Mac は x64 を選択してください。AI ファイル送信を含む全機能の利用には macOS 14 以降を推奨します。
 
@@ -127,8 +129,10 @@ Windows PowerShell
 
 ### はじめての転送
 
-1. 両方のデバイスからアクセスできる [DropDrawer サーバー](#サーバーをセルフホストする)を起動します。
-2. 両方のデバイスで同じサーバーアドレスを入力し、作成したアカウントでログインします。
+同じネットワーク内ではログインせずに近くのデバイスに送れます。受信側で検出を許可し、受信を承認してください。
+
+1. 既定のサービスか、両方から接続できる自前のサーバーを選びます。
+2. 両方で同じアカウントにログインします。自前のサーバーでは同じアドレスを入力します。
 3. デスクトップではドロワーにファイルをドラッグし、モバイルではファイルを選択します。もう一方のデバイスでドロワーを開いてダウンロードします。
 
 送信元がオフラインの間にもファイルをダウンロードするには、クラウドキャッシュを有効にし、選択したストレージへのアップロードが完了していることを確認してください。

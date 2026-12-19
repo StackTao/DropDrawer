@@ -114,7 +114,7 @@ ALTER TABLE share_links ADD COLUMN encrypted INTEGER NOT NULL DEFAULT 0;
 
 ### 4.3 条目与上传
 
-- `CreateDrawerItemRequest` 加可选 `encryption`。有它时 `size` 是**密文大小**（服务端的上传校验、限额和 Range 都按它算，不用改），明文大小放在 `encryption.plain_size`，界面显示它。服务端检查 `size` 恰好等于 `plain_size` 按 `chunk_size` 加密后的大小、`key_epoch` 是账号当前的、`wrapped_key` 是 60 字节，文字和缩略图是 `DDE1` 开头的 base64。团队抽屉暂不接受加密条目（TEAMS.md 第 9 节）。
+- `CreateDrawerItemRequest` 加可选 `encryption`。有它时 `size` 是**密文大小**（服务端的上传校验、限额和 Range 都按它算，不用改），明文大小放在 `encryption.plain_size`，界面显示它。服务端检查 `size` 恰好等于 `plain_size` 按 `chunk_size` 加密后的大小、`key_epoch` 是账号当前的、`wrapped_key` 是 60 字节，文字和缩略图是 `DDE1` 开头的 base64。加密团队以独立的 TK 和团队版本代替 AK 和账号版本，见 [团队密钥](TEAMS.md#9-与端到端加密22的关系)。
 - 去重：`UploadPlan::AlreadyCached` 现在按 `content_sha256` 判断。加密后每次 CK 不同，密文不同，自然不会和明文或其他加密条目命中，不用特殊处理；`content_sha256` 一律是密文的摘要。
 - `blake3_hash`（P2P 副本匹配用）对加密条目改成「用 AK 派生的键做 keyed BLAKE3」，同账号设备仍能匹配副本，服务端看不出两个条目内容相同。P2P 本身传明文（链路已加密），接收方按明文 BLAKE3 校验，这个值由发送方在令牌里给。
 - `text_content`、`thumbnail_base64` 对加密条目存 `DDE1` 密文的 base64。服务端的文字长度限额按密文算。
