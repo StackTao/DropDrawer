@@ -170,11 +170,11 @@ jobs:
 
           $previous = 'previous-installer/DropDrawer-Windows-x64-Setup.exe'
           if (Test-Path $previous) { InstallDrawer $previous } else { InstallDrawer $env:INSTALLER_PATH }
-          function StartMcpHelper {
-            $helperPath = Join-Path $installDir 'dropdrawer-push.exe'
+          function StartMcpHelper($directory = $installDir) {
+            $helperPath = Join-Path $directory 'dropdrawer-push.exe'
             if (!(Test-Path $helperPath -PathType Leaf)) { return $null }
             $psi = [System.Diagnostics.ProcessStartInfo]::new($helperPath, 'mcp')
-            $psi.WorkingDirectory = $installDir
+            $psi.WorkingDirectory = $directory
             $psi.UseShellExecute = $false
             $psi.RedirectStandardInput = $true
             $psi.RedirectStandardOutput = $true
@@ -182,6 +182,9 @@ jobs:
             $psi.CreateNoWindow = $true
             return [System.Diagnostics.Process]::Start($psi)
           }
+          $otherDir = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'Separate CLI')
+          Copy-Item (Join-Path $env:FLUTTER_RELEASE_DIR 'dropdrawer-push.exe') $otherDir.FullName
+          $other = StartMcpHelper $otherDir.FullName
           $app = Start-Process $appExe -WorkingDirectory $installDir -PassThru
           $helper = StartMcpHelper
           try {
@@ -227,7 +230,9 @@ jobs:
                 ($null -ne [Microsoft.Win32.Registry]::GetValue($registryPath, 'DropDrawer', $null))) {
               throw 'Running uninstall failed to remove the app, process or startup entry'
             }
+            if ($other.HasExited) { throw 'Installer terminated a separate CLI installation' }
           } finally {
+            if ($other -and !$other.HasExited) { Stop-Process -Id $other.Id -Force }
             if ($helper -and !$helper.HasExited) { Stop-Process -Id $helper.Id -Force }
             if (!$app.HasExited) { Stop-Process -Id $app.Id }
           }
