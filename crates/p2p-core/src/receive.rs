@@ -277,6 +277,9 @@ impl P2pNode {
             let flush = file.flush().await;
             if received.is_ok() {
                 flush?;
+                // Surface delayed allocation errors before replacing the destination
+                // or acknowledging delivery to the sender.
+                file.sync_data().await?;
             }
         }
         if received.is_err() && matches!(part_path.try_exists(), Ok(false)) {
