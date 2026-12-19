@@ -86,7 +86,7 @@ DropDrawer 是一款可自行架設的跨平台檔案傳輸與暫存工具。桌
 - **行動裝置收發**：Android 和 iOS 支援選取檔案或相片、貼上內容、透過系統分享功能傳送，以及將圖片儲存到相簿。Android 可從系統分享選單匯入，iOS 可透過「用 DropDrawer 開啟」匯入檔案。
 - **P2P 優先**：採用 iroh QUIC，優先嘗試區域網路或網際網路直連，必要時使用加密中繼。支援斷點續傳、BLAKE3 完整性驗證、送達回執與雙向取消。
 - **自行架設與離線存取**：Rust 伺服器負責帳號、裝置上線狀態和抽屜同步。可搭配 Google Drive、夸克網盤、百度網盤、S3 相容儲存空間（含 Cloudflare R2）、WebDAV 或伺服器本機磁碟。
-- **連結分享**：可分享單一檔案，或將多個檔案打包。收件人可在瀏覽器下載。你可以設定提取碼、有效期限與下載次數上限，也能隨時撤銷連結。管理員可在管理主控台的「檔案預覽」選擇可預覽的格式與大小上限；預設可在瀏覽器中預覽 PDF、圖片（含 SVG、TIFF、HEIC）、Office 文件、文字與程式碼、Markdown、CSV、JSON、HTML、影音、ZIP 壓縮檔、EPUB、3D 模型與字型。 外部檢視器需經確認才能讀取原件。分段讀取取決於儲存服務。同頁所有檔案共用兩小時授權，預覽與下載只計一次。限次分享顯示文字時也會計次。重新整理後需再次授權。執行 HTML 前請[設定獨立預覽站點](docs/CONFIGURATION.md#交互网页预览)。
+- **連結分享**：可分享單一檔案，或將多個檔案打包。收件人可在瀏覽器下載。你可以設定提取碼、有效期限與下載次數上限，也能隨時撤銷連結。管理員可在管理主控台的「檔案預覽」選擇可預覽的格式與大小上限；預設可在瀏覽器中預覽 PDF、圖片（含 SVG、TIFF、HEIC）、Office 文件、文字與程式碼、Markdown、CSV、JSON、影音與 ZIP 壓縮檔。新安裝時預設關閉 HTML、EPUB、3D 模型與字型預覽，管理員可逐項開啟。 外部檢視器需經確認才能讀取原件。分段讀取取決於儲存服務。同頁所有檔案共用兩小時授權，預覽與下載只計一次。限次分享顯示文字時也會計次。重新整理後需再次授權。執行 HTML 前請[設定獨立預覽站點](docs/CONFIGURATION.md#交互网页预览)。
 
 ## 安裝用戶端
 
@@ -97,7 +97,9 @@ DropDrawer 是一款可自行架設的跨平台檔案傳輸與暫存工具。桌
 | Windows（x64） | [Setup.exe](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Windows-x64-Setup.exe) |
 | Linux（x64，預覽） | [AppImage](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Linux-x64.AppImage) · [tar.gz](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Linux-x64.tar.gz) (`./install.sh`) |
 | Android | [ARM64 APK](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Android-arm64.apk) · [Universal APK](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Android-universal.apk) |
-| iOS 16.2+ | [IPA](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-iOS-native-arm64-unsigned.ipa) (請自行簽署後安裝) |
+| iOS 16.2+ | [IPA](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-iOS-native-arm64-unsigned.ipa) (請自行簽署後安裝) · [iOS 本機測試](docs/IOS_PRIVATE.md) |
+
+Wayland 的全域快速鍵需在偏好設定中開啟並經系統授權，無法使用時僅在視窗內生效。貼邊抽屜仍需 X11 或 XWayland。
 
 M 系列請選 Apple Silicon，Intel 處理器請選 x64。若要使用 AI 檔案投遞等完整功能，建議使用 macOS 14 或更新版本。
 
@@ -127,8 +129,10 @@ Windows PowerShell
 
 ### 第一次傳輸
 
-1. 啟動 [DropDrawer 伺服器](#自行架設伺服器)，確認兩台裝置都能連線。
-2. 在兩台裝置輸入相同的伺服器位址。建立帳號後，使用同一個帳號登入兩台裝置。
+同一區域網路內可免登入使用「附近裝置」，由接收方開啟可見並確認接收。
+
+1. 使用預設服務或自行架設兩部裝置都能連線的伺服器。
+2. 在兩部裝置登入同一帳號。自架時請在登入頁輸入相同的伺服器位址。
 3. 在桌面版將檔案拖進抽屜，或在行動版選取檔案。接著在另一台裝置開啟抽屜並下載。
 
 若要在來源裝置離線時仍可下載檔案，請啟用雲端快取，並確認檔案已上傳至選定的儲存空間。
