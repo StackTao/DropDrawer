@@ -12,8 +12,15 @@ impl Database {
                  storage_backend_id, storage_path, cloud_ready, expires_at, created_at,
                  target_device_ids, team_id, encryption
              ) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19
-               WHERE (?18 IS NOT NULL OR
+               WHERE ((?18 IS NULL AND
                       (SELECT key_epoch FROM e2ee_accounts WHERE user_id = ?2) IS json_extract(?19, '$.key_epoch'))
+                   OR (?18 IS NOT NULL AND EXISTS (SELECT 1 FROM team_members WHERE team_id=?18 AND user_id=?2)
+                     AND ((?19 IS NULL AND NOT EXISTS (SELECT 1 FROM team_keys WHERE team_id=?18))
+                       OR EXISTS (SELECT 1 FROM team_keys t JOIN team_key_grants g ON g.team_id=t.team_id
+                         JOIN e2ee_device_keys k ON k.device_id=g.device_id AND k.user_id=g.user_id
+                         WHERE t.team_id=?18 AND t.pending=0 AND t.epoch=json_extract(?19,'$.key_epoch')
+                         AND g.user_id=?2 AND g.device_id=?3 AND g.public_key=k.public_key
+                         AND k.wrapped_account_key IS NOT NULL))))
                  AND (?12 IS NULL OR EXISTS (SELECT 1 FROM storage_backends WHERE id = ?12
                    AND ((team_id IS NULL AND user_id = ?2) OR team_id = ?18)))",
             params![

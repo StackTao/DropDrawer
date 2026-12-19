@@ -94,3 +94,8 @@ pub fn accessible_item(db: &Database, item_id: &str, user_id: &str) -> anyhow::R
     };
     Ok(allowed.then_some(item))
 }
+
+/// Recheck the role inside the transaction publishing team key material.
+pub(crate) fn manages_keys(role: &str) -> bool {
+    TeamRole::from_stored(role) >= TeamRole::Admin
+}

@@ -28,6 +28,7 @@ mod backends;
 mod items;
 mod shares;
 mod teams;
+pub(crate) mod team_keys;
 mod billing;
 mod branding;
 mod e2ee;
@@ -506,6 +507,7 @@ impl Database {
         billing::migrate(&conn)?;
         branding::migrate(&conn)?;
         e2ee::migrate(&conn)?;
+        team_keys::migrate(&conn)?;
         // The backend kind gets its own column so statistics never need to read
         // the (encrypted) configuration. Backfill it while configs are still plaintext.
         let _ = conn.execute("ALTER TABLE storage_backends ADD COLUMN kind TEXT", []);

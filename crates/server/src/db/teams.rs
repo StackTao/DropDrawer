@@ -103,6 +103,8 @@ pub struct TeamRow {
     pub name: String,
     pub role: TeamRole,
     pub member_count: i64,
+    pub key_epoch: i64,
+    pub rotation_pending: bool,
     pub created_at: DateTime<Utc>,
 }
 
@@ -168,15 +170,17 @@ impl Database {
         )?;
         audit(&tx, id, owner_user_id, "team.create", None, None)?;
         tx.commit()?;
-        Ok(Some(TeamRow { id: id.into(), name: name.into(), role: TeamRole::Owner, member_count: 1, created_at: now }))
+        Ok(Some(TeamRow { id: id.into(), name: name.into(), role: TeamRole::Owner, member_count: 1, key_epoch: 0, rotation_pending: false, created_at: now }))
     }
 
     pub fn list_teams_for_user(&self, user_id: &str) -> anyhow::Result<Vec<TeamRow>> {
         let conn = self.lock_conn();
         let mut stmt = conn.prepare(
             "SELECT t.id, t.name, m.role, t.created_at,
-                    (SELECT COUNT(*) FROM team_members c WHERE c.team_id = t.id)
+                    (SELECT COUNT(*) FROM team_members c WHERE c.team_id = t.id),
+                    COALESCE(k.epoch, 0), COALESCE(k.pending, 0)
              FROM team_members m JOIN teams t ON t.id = m.team_id
+             LEFT JOIN team_keys k ON k.team_id = t.id
              WHERE m.user_id = ?1 ORDER BY t.created_at, t.id",
         )?;
         let rows = stmt.query_map(params![user_id], |row| {
@@ -186,6 +190,8 @@ impl Database {
                 role: TeamRole::from_stored(&row.get::<_, String>(2)?),
                 created_at: parse_ts(&row.get::<_, String>(3)?),
                 member_count: row.get(4)?,
+                key_epoch: row.get(5)?,
+                rotation_pending: row.get(6)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
