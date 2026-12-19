@@ -85,11 +85,25 @@ function WaitForSingleObject(hHandle: THandle; dwMilliseconds: DWORD): DWORD;
 function CloseProcessHandle(hObject: THandle): Integer;
   external 'CloseHandle@kernel32.dll stdcall';
 
-procedure KillImage(const ImageName: String);
+function CloseInstalledHelpers: Boolean;
 var
   ResultCode: Integer;
+  Command: String;
 begin
-  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM ' + ImageName, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Result := True;
+  if not FileExists(ExpandConstant('{app}\dropdrawer-push.exe')) then Exit;
+  { Only the installed MCP server may be stopped. A CLI transfer, or a helper
+    running from another installation, must not be killed by image name. }
+  Command := '-NoProfile -NonInteractive -Command "' +
+    '$ErrorActionPreference = ''Stop''; $exe = Join-Path $PWD ''dropdrawer-push.exe''; ' +
+    '$helpers = @(Get-CimInstance Win32_Process -Filter ''Name = ''''dropdrawer-push.exe'''''' | ' +
+    'Where-Object { $_.ExecutablePath -eq $exe }); ' +
+    'if ($helpers | Where-Object { $_.CommandLine -notmatch ''\s+mcp\s*$'' }) { exit 1 }; ' +
+    'foreach ($helper in $helpers) { ' +
+    '$p = Get-Process -Id $helper.ProcessId -ErrorAction SilentlyContinue; ' +
+    'if ($p -and $p.Path -eq $exe -and !$p.HasExited) { $p.Kill(); $p.WaitForExit(5000) | Out-Null } }"';
+  Result := Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), Command,
+    ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0);
 end;
 
 function CloseRunningDrawer: String;
@@ -100,8 +114,11 @@ var
   Attempt: Integer;
 begin
   Result := '';
-  { Stop headless MCP/CLI delivery helper processes (no GUI window, so Restart Manager cannot close them). }
-  KillImage('dropdrawer-push.exe');
+  if not CloseInstalledHelpers then
+  begin
+    Result := 'Please finish any active DropDrawer CLI transfer and retry.';
+    Exit;
+  end;
 
   Proc := 0;
   Pid := 0;
@@ -134,8 +151,7 @@ begin
     end;
   end;
 
-  { Graceful quit timed out (e.g. hung shutdown thread): force-stop so upgrade/uninstall is not blocked. }
-  KillImage('dropdrawer_app.exe');
+  { A timeout must not terminate another installation or an active transfer. }
   if Proc <> 0 then
   begin
     WaitForSingleObject(Proc, 5000);
@@ -154,7 +170,6 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := CloseRunningDrawer;
-  if Result = '' then KillImage('dropdrawer-push.exe');
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
@@ -165,7 +180,6 @@ begin
   begin
     CloseError := CloseRunningDrawer;
     if CloseError <> '' then RaiseException(CloseError);
-    KillImage('dropdrawer-push.exe');
   end;
   if CurUninstallStep = usPostUninstall then
   begin

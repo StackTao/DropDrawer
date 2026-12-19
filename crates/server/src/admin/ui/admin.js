@@ -474,7 +474,7 @@
             btn(a.label, { kind: a.kind, onclick: () => finish(a.value) })))));
       close = pushOverlay(node, () => resolve(result));
       const focusTarget = node.querySelector("input, textarea") || node.querySelector(".dialog-actions .btn:last-child");
-      if (focusTarget) setTimeout(() => focusTarget.focus(), 20);
+      focusTarget?.focus();
     });
   }
 
