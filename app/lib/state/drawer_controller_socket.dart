@@ -86,6 +86,8 @@ extension DrawerSocket on DropDrawerController {
 
     if (!identical(_ws, channel)) return;
     wsConnected = true;
+    // The personal snapshot does not include team changes missed offline.
+    if (_wsReconnectAttempt > 0) unawaited(refreshTeams());
     _wsReconnectAttempt = 0;
     _publishPushVisibility(channel);
     _changed();

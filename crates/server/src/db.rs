@@ -40,7 +40,7 @@ pub use branding::{BrandingSaved, BrandingUpdate, TeamBranding};
 pub use e2ee::{DeviceKeySaved, E2eeAccount, E2eeDeviceKey, ShareItemKeys};
 pub use e2ee_rotate::{Rotated, Rotation, WrappedItemKey};
 pub use push::PushTokenRecord;
-pub use teams::{JoinOutcome, TeamAuditRow, TeamMemberRow, TeamRole, TeamRow, MAX_TEAMS_PER_USER, MAX_TEAM_MEMBERS};
+pub use teams::{JoinOutcome, RoleChange, TeamAuditRow, TeamMemberRow, TeamRole, TeamRow, MAX_TEAMS_PER_USER, MAX_TEAM_MEMBERS};
 pub use reports::{BlockedContentRow, ReportFiled, ShareReportRow};
 pub use transfer_stats::TransferSummaryRow;
 

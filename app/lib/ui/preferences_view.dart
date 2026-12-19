@@ -92,6 +92,11 @@ class _PreferencesViewState extends State<PreferencesView> {
     );
   }
 
+  bool get _usesShortcutPortal {
+    final engine = widget.controller.windowService.hotkeyEngine;
+    return engine == 'wayland' || engine == 'portal';
+  }
+
   Future<void> _toggleRecordHotkey() async {
     if (_recordingHotkey) {
       await widget.controller.windowService.cancelHotkeyRecording();
@@ -111,13 +116,13 @@ class _PreferencesViewState extends State<PreferencesView> {
     final label = res['label'] as String? ?? widget.controller.windowService.hotkeyLabel;
     setState(() {
       _recordingHotkey = false;
-      if (recorded) {
+      if (recorded && !_usesShortcutPortal) {
         _hotkeyHint = ok ? l10n.hotkeyActive(label) : l10n.hotkeyTakenChooseAnother(label);
       } else {
         _hotkeyHint = null;
       }
     });
-    if (recorded && ok) {
+    if (recorded && ok && !_usesShortcutPortal) {
       widget.controller.setBanner(l10n.hotkeyUpdatedTo(label));
     }
   }
@@ -137,9 +142,9 @@ class _PreferencesViewState extends State<PreferencesView> {
     );
     if (!mounted) return;
     setState(() {
-      _hotkeyHint = ok ? l10n.hotkeyActive(label) : l10n.hotkeyTakenTryAnother(label);
+      _hotkeyHint = _usesShortcutPortal ? null : ok ? l10n.hotkeyActive(label) : l10n.hotkeyTakenTryAnother(label);
     });
-    if (ok) {
+    if (ok && !_usesShortcutPortal) {
       widget.controller.setBanner(l10n.hotkeySetTo(label));
     }
   }

@@ -539,6 +539,22 @@ async fn encrypted_team_approvals_removal_and_rotation() {
         post(&app, &items, &member, file.clone()).await.0,
         StatusCode::CONFLICT
     );
+    let (_, members) = get(&app, &format!("/api/teams/{team}/members"), &owner).await;
+    let uid = members
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["username"] == "member")
+        .unwrap()["user_id"]
+        .as_str()
+        .unwrap();
+    // The only key holder must not hand over the team and leave it locked.
+    let handover = format!("/api/teams/{team}/members/{uid}");
+    let next = Some(json!({"role":"owner"}));
+    assert_eq!(
+        call(&app, Method::PATCH, &handover, Some(&owner), next).await.0,
+        StatusCode::CONFLICT
+    );
     let approve = json!({"expected_epoch":1,"devices":{b:grant(2)},"items":{}});
     assert_eq!(
         post(&app, &endpoint, &owner, approve.clone()).await.0,
@@ -551,15 +567,6 @@ async fn encrypted_team_approvals_removal_and_rotation() {
     let (status, created) = post(&app, &items, &member, file.clone()).await;
     assert_eq!(status, StatusCode::OK, "{created}");
     let id = created["id"].as_str().unwrap();
-    let (_, members) = get(&app, &format!("/api/teams/{team}/members"), &owner).await;
-    let uid = members
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|m| m["username"] == "member")
-        .unwrap()["user_id"]
-        .as_str()
-        .unwrap();
     assert_eq!(
         call(
             &app,

@@ -134,12 +134,14 @@ extension DropDrawerStore {
             }
             guard self.api === api else { return }
             let rotated = wasEnabled && previousEpoch != state.keyEpoch
+            let unlocked = e2ee.accountKey == nil && own.accountKey != nil
             if storedKeys != own {
                 try saveE2eeKeys(own)
             } else {
                 e2ee.keys = own
             }
             e2ee.state = state
+            if unlocked { await syncTeamKeys() }
             openLockedItems()
             // Rotation re-wrapped every item's content key: fetch the new records.
             if rotated { await reloadE2eeItems() }
@@ -211,6 +213,7 @@ extension DropDrawerStore {
             wrappedAccountKey: try E2eeCrypto.seal(publicKey: keys.publicKey, accountKey: accountKey),
             keyEpoch: epoch)
         try saveE2eeKeys(keys.with(accountKey: accountKey, epoch: epoch))
+        await syncTeamKeys()
         e2eeRefreshError = nil
         openLockedItems()
     }

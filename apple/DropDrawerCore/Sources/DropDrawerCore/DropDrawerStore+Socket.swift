@@ -135,6 +135,7 @@ extension DropDrawerStore {
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let type = root["type"] as? String
         else { return }
+        if wsReconnectAttempt > 0 { Task { await refreshTeams() } }
         wsReconnectAttempt = 0
         let payload = root["payload"]
 

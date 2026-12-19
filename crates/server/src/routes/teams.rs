@@ -335,8 +335,17 @@ pub(super) async fn set_member_role(
         .db
         .set_team_member_role(&team_id, &user_id, role, &auth.user_id)
         .map_err(internal_err)?;
-    if !changed {
-        return Err((StatusCode::NOT_FOUND, t!("成员不存在", "No such member").to_string()));
+    match changed {
+        crate::db::RoleChange::NotFound => {
+            return Err((StatusCode::NOT_FOUND, t!("成员不存在", "No such member").to_string()));
+        }
+        crate::db::RoleChange::NeedsTeamKey => {
+            return Err((StatusCode::CONFLICT, t!(
+                "请先在团队加密设置中授权新所有者的设备",
+                "Approve a device for the new owner in team encryption settings first"
+            ).to_string()));
+        }
+        crate::db::RoleChange::Updated => {}
     }
     for member in state.db.team_member_ids(&team_id).map_err(internal_err)? {
         teams_changed(&state, &member);

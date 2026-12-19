@@ -138,7 +138,7 @@ impl Database {
             &conn,
             team,
             user,
-            crate::access::manages_keys(&role),
+            crate::access::manages_keys(&role, false),
         )?))
     }
 
@@ -151,7 +151,7 @@ impl Database {
     ) -> anyhow::Result<bool> {
         let mut conn = self.lock_conn();
         let tx = conn.transaction()?;
-        if !role(&tx, team, user)?.is_some_and(|r| crate::access::manages_keys(&r)) {
+        if !role(&tx, team, user)?.is_some_and(|r| crate::access::manages_keys(&r, change.expected_epoch == 0)) {
             return Ok(false);
         }
         let old = snapshot(&tx, team, user, true)?;
