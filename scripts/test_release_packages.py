@@ -4,8 +4,10 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
+import check_android_upgrade
 import prepare_flathub
 
 
@@ -38,6 +40,36 @@ class ReleaseTagTest(unittest.TestCase):
             (root / "app/pubspec.yaml").write_text("version: 1.2.3+45\n")
             project.write_text('  MARKETING_VERSION: "1.2.3-preview"\n')
             self.assertFalse(accepted("v1.2.3"))
+
+
+class AndroidUpgradeTest(unittest.TestCase):
+    def test_reject_unidentified_signer_or_wrong_app_before_comparison(self):
+        apk = Path("release.apk")
+        cert = "Signer #1 certificate SHA-256 digest: " + "a" * 64 + "\n"
+        package = "package: name='com.dropdrawer.dropdrawer_app' versionCode='33' versionName='0.2.3'"
+        with patch("subprocess.check_output", side_effect=[cert, package]):
+            self.assertEqual(check_android_upgrade.inspect_apk(Path("sdk"), apk),
+                             ("0.2.3", 33, "a" * 64))
+        for output in ([""], [cert + cert], [cert, package.replace("dropdrawer_app", "other")]):
+            with patch("subprocess.check_output", side_effect=output), self.assertRaises(ValueError):
+                check_android_upgrade.inspect_apk(Path("sdk"), apk)
+
+    def test_both_apks_must_upgrade_the_published_packages(self):
+        old = ("0.2.2", 32, "a")
+        new = ("0.2.3", 33, "a")
+        split = ("0.2.3", 2033, "a")
+        for candidate, valid in [(split, True), (new, False), (("0.2.3", 2032, "a"), False),
+                                 (("0.2.3", 2033, "b"), False), (("0.2.2", 2033, "a"), False)]:
+            with self.subTest(candidate=candidate), patch.object(
+                check_android_upgrade, "inspect_apk",
+                side_effect=[old, new, ("0.2.2", 2032, "a"), candidate],
+            ):
+                args = Path("sdk"), Path("old"), Path("new"), "0.2.3", 33
+                if valid:
+                    check_android_upgrade.check(*args)
+                else:
+                    with self.assertRaises(ValueError):
+                        check_android_upgrade.check(*args)
 
 
 class StorePackagingTest(unittest.TestCase):

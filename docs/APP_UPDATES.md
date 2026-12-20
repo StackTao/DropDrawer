@@ -28,7 +28,7 @@ Only **release builds** take part. A release build embeds its tag with `--dart-d
 
 ### Direct distribution with the v0.1.26 signing identities
 
-For a release explicitly using the previous distribution method, pass `--apple-development` to the tagged macOS build and set `DROPDRAWER_SIGN_IDENTITY` to the SHA-1 of the Apple Development identity used for the previous DMG. Verify both new apps against the previous apps’ designated requirements. These DMGs are not notarized.
+For a release explicitly using the previous distribution method, pass `--apple-development` to the tagged macOS build and set `DROPDRAWER_SIGN_IDENTITY` to the SHA-1 of the Apple Development identity used for the previous app. This signs the app and the DMG locally without notarization. Verify both new apps against the previous apps’ designated requirements.
 
 For Windows select `ed25519_only` alongside the release tag. This builds the direct installer without Authenticode or the signed Windows 11 Explorer package. The three detached update signatures and draft digest checks below are still required. Disclose the platform signing limitations in the release notes.
 
@@ -80,6 +80,8 @@ Set these repository Actions secrets for tagged Android builds:
 - `DROPDRAWER_ANDROID_KEY_PASSWORD`
 
 Keep the keystore backed up and reuse it for every release. Untagged CI builds use the debug key, and Android does not install an update signed with a different key over an existing install. Publish both APKs: an install from the split arm64 APK has a higher version code than the universal APK, so it keeps updating from the arm64 APK.
+
+Gradle rejects a nonempty release tag without distribution signing. Before uploading artifacts, the tagged workflow verifies the signatures and application IDs of both APKs against the latest public release and checks that each version code increases. To repeat this offline, put the previous release and candidate APKs in separate directories with their release filenames and run `python3 scripts/check_android_upgrade.py "$ANDROID_HOME/build-tools/36.0.0" previous candidate`.
 
 ### Staged rollout
 

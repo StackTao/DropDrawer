@@ -18,9 +18,15 @@ require(hasReleaseSigning || releaseSigning.all { it.isNullOrBlank() }) {
 }
 
 // Flutter passes the same base64-encoded defines to Gradle and Dart.
-val distributionChannel = providers.gradleProperty("dart-defines").orNull.orEmpty()
+val dartDefines = providers.gradleProperty("dart-defines").orNull.orEmpty()
     .split(",").filter(String::isNotEmpty)
     .map { Base64.getDecoder().decode(it).toString(Charsets.UTF_8) }
+require(hasReleaseSigning || dartDefines.none {
+    it.startsWith("DROPDRAWER_RELEASE_TAG=") && it.substringAfter('=').isNotBlank()
+}) {
+    "Tagged Android builds require the DropDrawer distribution signing key."
+}
+val distributionChannel = dartDefines
     .lastOrNull { it.startsWith("DROPDRAWER_CHANNEL=") }
     ?.substringAfter('=') ?: "direct"
 val directInstall = distributionChannel == "direct"
