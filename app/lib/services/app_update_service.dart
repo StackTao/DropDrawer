@@ -289,12 +289,13 @@ class AppUpdateService {
       throw const UpdateException(UpdateFailure.unavailable);
     }
 
-    final List<dynamic> rows;
+    final Object? rows;
     try {
-      rows = jsonDecode(response.body) as List<dynamic>;
+      rows = jsonDecode(response.body);
     } on FormatException {
       throw const UpdateException(UpdateFailure.unavailable);
     }
+    if (rows is! List<dynamic>) throw const UpdateException(UpdateFailure.unavailable);
     return rows;
   }
 

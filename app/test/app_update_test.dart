@@ -372,7 +372,9 @@ void main() {
         UpdateFailure.rateLimited,
       );
       expect(await failure(MockClient((_) async => http.Response('', 502))), UpdateFailure.unavailable);
-      expect(await failure(MockClient((_) async => http.Response('not json', 200))), UpdateFailure.unavailable);
+      for (final body in ['not json', 'null', '{"message":"unavailable"}']) {
+        expect(await failure(MockClient((_) async => http.Response(body, 200))), UpdateFailure.unavailable);
+      }
     });
 
     test('uses the mirror first and falls back when it is missing or corrupt', () async {
