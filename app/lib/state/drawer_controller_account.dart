@@ -313,6 +313,7 @@ extension DrawerAccount on DropDrawerController {
     _transferReports.reset();
 
     await _forgetE2eeKeys();
+    _clearPendingShares();
     token = null;
     user = null;
     accountInfo = null;
@@ -372,14 +373,8 @@ extension DrawerAccount on DropDrawerController {
     }
     if (windowService.isMobile) {
       await checkPendingMobileShares();
-    } else if (_pendingSharedFiles.isNotEmpty ||
-        _pendingSharedTexts.isNotEmpty) {
-      // Files handed over by the system before signing in.
-      final files = List.of(_pendingSharedFiles);
-      final texts = List.of(_pendingSharedTexts);
-      _pendingSharedFiles.clear();
-      _pendingSharedTexts.clear();
-      await handleIncomingSharePayload(files, texts);
+    } else {
+      await _drainPendingShares();
     }
   }
 }

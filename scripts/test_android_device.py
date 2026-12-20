@@ -1,7 +1,7 @@
 """Offline safety checks for the Android device smoke test."""
 from pathlib import Path
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import android_device as device
 
@@ -43,6 +43,14 @@ class DeviceTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             device.exercise(adb, Path("test.apk"))
         adb.assert_called_with("install", "-R", "test.apk")
+
+    def test_flutter_exception_fails_even_when_activity_stays_open(self):
+        adb = Mock(side_effect=["package:android", "UserInfo{0:owner}", "Success", "Status: ok",
+                                "123", "topResumedActivity " + device.PACKAGE + "/.MainActivity",
+                                "E flutter: Unhandled Exception: Bad state", "Success", "package:android"])
+        with patch("android_device.time.sleep"), self.assertRaisesRegex(SystemExit, "Unhandled"):
+            device.exercise(adb, Path("test.apk"))
+        self.assertEqual(adb.call_args_list[7].args, ("uninstall", device.PACKAGE))
 
     def test_failed_launch_still_cleans_new_install(self):
         adb = Mock(side_effect=["package:android", "UserInfo{0:owner}", "Success", "Error", "Success", "package:android"])

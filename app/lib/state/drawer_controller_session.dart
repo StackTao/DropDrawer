@@ -71,6 +71,7 @@ extension DrawerSession on DropDrawerController {
           statusBanner = l10n.yourSessionHasExpiredSignIn;
           // The server rejected this token; don't keep it on disk.
           await SessionTokenStore.clear(prefs);
+          _clearPendingShares();
           token = null;
           user = null;
           _api = null;

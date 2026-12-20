@@ -47,6 +47,7 @@ extension DrawerE2ee on DropDrawerController {
     try {
       state = await api.e2eeState();
     } on HttpException catch (e) {
+      if (!identical(_api, api)) return;
       // An older server without `/api/e2ee`.
       if (e.message.startsWith('HTTP 404')) e2ee.serverSupports = false;
       AppLog.instance?.warn('e2ee: refresh failed (${e.message.split(':').first})');
@@ -209,6 +210,9 @@ extension DrawerE2ee on DropDrawerController {
   }
 
   void _openLockedItems() {
+    if (windowService.isMobile && e2ee.status == E2eeStatus.ready) {
+      unawaited(_drainPendingShares());
+    }
     if (e2ee.accountKey == null || !items.any((i) => i.isLocked)) return;
     items = items.map(e2ee.readable).toList();
   }

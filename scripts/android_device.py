@@ -56,7 +56,9 @@ def exercise(adb, apk):
         activities = adb("shell", "dumpsys", "activity", "activities", PACKAGE)
         if not any("ResumedActivity" in line and PACKAGE + "/" in line for line in activities.splitlines()):
             raise SystemExit("DropDrawer is not in the foreground. Check the lock screen or system prompts.")
-        warnings = adb("logcat", "-d", "--pid", pid, "-s", "DropDrawer:W")
+        warnings = adb("logcat", "-d", "--pid", pid, "-s", "DropDrawer:W", "flutter:E", "AndroidRuntime:E")
+        if "Unhandled Exception:" in warnings or "FATAL EXCEPTION:" in warnings:
+            raise SystemExit("Unhandled application error during device test.")
         if "Native P2P unavailable" in warnings or "System DNS unavailable for P2P" in warnings:
             raise SystemExit("Native P2P or DNS initialization failed.")
 

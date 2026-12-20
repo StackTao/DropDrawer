@@ -241,6 +241,10 @@ extension DrawerSocket on DropDrawerController {
         devices = (pMap['devices'] as List<dynamic>)
             .map((e) => DeviceInfo.fromJson(e as Map<String, dynamic>))
             .toList();
+        // An offline cold start can miss the initial encryption state.
+        if (windowService.isMobile && !e2ee.stateKnown && e2ee.serverSupports) {
+          unawaited(_refreshMobileShareState());
+        }
         // The snapshot carries the account's own drawer only.
         if (teamId == null) {
           items = (pMap['items'] as List<dynamic>)
