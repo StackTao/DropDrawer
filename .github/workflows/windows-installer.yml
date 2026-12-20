@@ -190,7 +190,11 @@ jobs:
           try {
             CloseRegular $app (Test-Path $previous)
             HideForInstaller $app
-            InstallDrawer $env:INSTALLER_PATH
+            # The updater relaunches the app. Waiting for its entire process
+            # tree with Start-Process -Wait would also wait for that new app.
+            $setup = Start-Process $env:INSTALLER_PATH -PassThru -ArgumentList @(
+              '/SILENT', '/UPDATE=1', '/SUPPRESSMSGBOXES', '/NORESTART', ('/DIR="' + $installDir + '"'))
+            if (!$setup.WaitForExit(120000) -or $setup.ExitCode -ne 0) { throw 'In-app upgrade failed' }
             if (!$app.WaitForExit(5000)) { throw 'Upgrade left the old tray process running' }
             if ($helper -and !$helper.WaitForExit(5000)) { throw 'Upgrade left the old MCP helper process running' }
             if (!(Test-Path (Join-Path $installDir 'dropdrawer-push.exe') -PathType Leaf)) {
@@ -213,7 +217,10 @@ jobs:
             }
             python scripts/check_desktop_runtime.py (Join-Path $installDir 'dropdrawer_p2p.dll') (Join-Path $installDir 'dropdrawer-push.exe')
             if ($LASTEXITCODE -ne 0) { throw 'Installed P2P engine or delivery helper failed' }
-            $app = Start-Process $appExe -WorkingDirectory $installDir -PassThru
+            $reopened = @(Get-Process -Name dropdrawer_app -ErrorAction SilentlyContinue |
+              Where-Object { $_.Path -eq $appExe -and $_.Id -ne $app.Id })
+            if ($reopened.Count -ne 1) { throw 'Expected one automatic restart after upgrade' }
+            $app = $reopened[0]
             CloseRegular $app
             $second = Start-Process $appExe -WorkingDirectory $installDir -PassThru
             if (!$second.WaitForExit(10000) -or $second.ExitCode -ne 0 -or $app.HasExited) {
