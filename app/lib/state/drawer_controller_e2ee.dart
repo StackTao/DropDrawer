@@ -114,7 +114,7 @@ extension DrawerE2ee on DropDrawerController {
       e2ee.state = state;
       _openLockedItems();
       // Rotation re-wrapped every item's content key: fetch the new records.
-      if (rotated) unawaited(_reloadE2eeItems());
+      if (rotated) unawaited(_reloadCurrentItems());
     } on HttpException catch (e) {
       AppLog.instance?.warn('e2ee: refresh failed (${e.message.split(':').first})');
     } catch (e) {
@@ -183,7 +183,7 @@ extension DrawerE2ee on DropDrawerController {
         // right one (and a crash here is recovered by `_followRotation`).
         await _saveE2eeKeys(keys.withAccountKey(next.accountKey, epoch: epoch));
         e2ee.state = rotated;
-        unawaited(_reloadE2eeItems());
+        unawaited(_reloadCurrentItems());
         _changed();
         return next.recoveryCode;
       } on HttpException catch (e) {
@@ -193,18 +193,18 @@ extension DrawerE2ee on DropDrawerController {
     }
   }
 
-  /// Fetches the current space's items again: after a rotation every
-  /// encrypted item's record holds a new wrapped key.
-  Future<void> _reloadE2eeItems() async {
+  /// Refresh the visible drawer after a key rotation or a team reconnect.
+  Future<void> _reloadCurrentItems({bool resumeUploads = false}) async {
     final api = _api, space = teamId;
     if (api == null) return;
     try {
       final fetched = await api.listItems(deviceId: deviceId, teamId: space);
       if (!identical(_api, api) || space != teamId) return;
       items = fetched.where((i) => i.isForDevice(deviceId)).map(e2ee.readable).toList();
+      if (resumeUploads) _resumePendingCloudUploads();
       _changed();
     } catch (e) {
-      AppLog.instance?.warn('e2ee: reloading items failed: ${e.runtimeType}');
+      AppLog.instance?.warn('reloading items failed: ${e.runtimeType}');
     }
   }
 

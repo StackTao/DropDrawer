@@ -144,7 +144,7 @@ extension DropDrawerStore {
             if unlocked { await syncTeamKeys() }
             openLockedItems()
             // Rotation re-wrapped every item's content key: fetch the new records.
-            if rotated { await reloadE2eeItems() }
+            if rotated { await reloadCurrentItems() }
         } catch {
             guard self.api === api else { return }
             e2eeRefreshError = error.localizedDescription

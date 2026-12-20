@@ -48,7 +48,7 @@ extension DropDrawerStore {
                 await self.refreshTeams()
             }
             if self.api === api, self.teamId == id, before != self.e2ee.teamKeys[id]?.epoch {
-                await self.reloadE2eeItems()
+                await self.reloadCurrentItems()
             }
             return snapshot
         }

@@ -54,7 +54,7 @@ extension DrawerTeams on DropDrawerController {
         }
         if (!current()) return null;
         if (teamId == id && before != e2ee.teamKeys[id]?.epoch) {
-          await _reloadE2eeItems();
+          await _reloadCurrentItems();
         }
         _changed();
         return snapshot;

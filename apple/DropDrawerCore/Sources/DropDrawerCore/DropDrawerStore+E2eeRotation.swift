@@ -57,7 +57,7 @@ extension DropDrawerStore {
                 try e2eeKeyStore.write(keys.with(accountKey: next.accountKey, epoch: epoch), server: serverUrl, user: userId)
                 e2ee.keys = keys.with(accountKey: next.accountKey, epoch: epoch)
                 e2ee.state = rotated
-                await reloadE2eeItems()
+                await reloadCurrentItems()
                 return next.recoveryCode
             } catch APIError.httpStatus(409, _) where attempt < 2 {
                 // An item was added or removed meanwhile: start over.
@@ -66,14 +66,17 @@ extension DropDrawerStore {
         }
     }
 
-    /// Fetches the current space's items again: after a rotation every
-    /// encrypted item's record holds a new wrapped key.
-    func reloadE2eeItems() async {
+    /// Refresh the visible drawer after a key rotation or a team reconnect.
+    func reloadCurrentItems(resumeUploads: Bool = false) async {
         guard let api else { return }
         let space = teamId
         guard let list = try? await api.listItems(deviceId: deviceId, teamId: space), self.api === api, space == teamId
         else { return }
         items = list.filter { $0.isForDevice(deviceId) }.map(e2ee.readable)
+        if resumeUploads {
+            reRegisterLocalFilesForP2P()
+            resumePendingCloudUploads()
+        }
     }
 
     /// The name to show for `link`. A name the server made from an encrypted

@@ -384,6 +384,33 @@ struct DropDrawerCoreTests {
         #expect(store.activeCancelTokens.isEmpty)
     }
 
+    @Test("A reconnect snapshot catches up the open team drawer") @MainActor
+    func teamSnapshotCatchUp() async throws {
+        let host = "team-snapshot.example.test"
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.protocolClasses = [StubURLProtocol.self]
+        let session = URLSession(configuration: cfg)
+        defer { session.invalidateAndCancel(); StubURLProtocol.setHandler(for: host, nil) }
+        StubURLProtocol.setHandler(for: host) { req in
+            let url = try #require(req.url)
+            #expect(url.path == "/api/drawer/items")
+            #expect(url.query?.removingPercentEncoding == "space=team:t1")
+            let response = try #require(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil))
+            return (response, Data(#"[{"id":"new","user_id":"u","owner_device_id":"mac","name":"test.pdf","team_id":"t1"}]"#.utf8))
+        }
+        let suite = "test.\(UUID().uuidString)"
+        let store = DropDrawerStore(storage: SessionStorage(suiteName: suite, keychainService: suite))
+        store.api = APIClient(baseUrl: "https://\(host)", session: session)
+        store.teamId = "t1"
+        store.handleWSMessage(#"{"type":"item_added","payload":{"id":"removed","user_id":"u","owner_device_id":"mac","name":"test.pdf","team_id":"t1"}}"#)
+        #expect(store.items.map(\.id) == ["removed"])
+        store.handleWSMessage(#"{"type":"snapshot","payload":{"devices":[],"items":[{"id":"personal"}]}}"#)
+        for _ in 0..<100 where store.items.first?.id != "new" {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(store.items.map(\.id) == ["new"])
+    }
+
     @Test("A partial cloud response never replaces the destination", arguments: [200, 206])
     func partialCloudDownload(status: Int) async throws {
         let host = "download-\(status).example.test"

@@ -126,6 +126,39 @@ void main() {
     expect(c.items, isEmpty);
   });
 
+  test('a reconnect snapshot catches up the open team drawer', () async {
+    final c = _Controller()
+      ..debugApi = ApiClient(baseUrl: 'https://drop.example.com', token: 't')
+      ..teamId = 't1';
+    addTearDown(c.dispose);
+    c.debugHandleWsMessage(_event('item_added', _item('removed', team: 't1')));
+    final client = MockClient((req) async {
+      expect(req.url.path, '/api/drawer/items');
+      expect(req.url.queryParameters['space'], 'team:t1');
+      return http.Response(jsonEncode([_item('new', team: 't1')]), 200);
+    });
+    await http.runWithClient(() async {
+      c.debugHandleWsMessage(_event('snapshot', {
+        'devices': [],
+        'items': [_item('personal')],
+      }));
+      await Future<void>.delayed(Duration.zero);
+    }, () => client);
+    expect(c.items.map((i) => i.id), ['new']);
+
+    // Switching drawers before the HTTP response must discard that team list.
+    await http.runWithClient(() async {
+      c.debugHandleWsMessage(_event('snapshot', {'devices': [], 'items': []}));
+      c.teamId = null;
+      c.debugHandleWsMessage(_event('snapshot', {
+        'devices': [],
+        'items': [_item('personal')],
+      }));
+      await Future<void>.delayed(Duration.zero);
+    }, () => client);
+    expect(c.items.map((i) => i.id), ['personal']);
+  });
+
   testWidgets('the drawer switcher appears only for accounts in a team', (
     tester,
   ) async {

@@ -246,8 +246,10 @@ extension DrawerSocket on DropDrawerController {
           items = (pMap['items'] as List<dynamic>)
               .map((e) => e2ee.readable(DrawerItem.fromJson(e as Map<String, dynamic>)))
               .toList();
+          _resumePendingCloudUploads();
+        } else {
+          unawaited(_reloadCurrentItems(resumeUploads: true));
         }
-        _resumePendingCloudUploads();
         break;
       case 'teams_changed':
         unawaited(refreshTeams());

@@ -91,14 +91,13 @@ extension DrawerTransfers on DropDrawerController {
     final toResume = <({String itemId, String path, String? backendId})>[];
     for (final entry in _pendingCloudUploads.entries.toList()) {
       final item = itemsById[entry.key];
-      if (item == null ||
-          item.cloudReady ||
-          !File(entry.value.path).existsSync()) {
+      // A snapshot only covers one drawer. Another team's file may still be pending.
+      if (item?.cloudReady == true || !File(entry.value.path).existsSync()) {
         _pendingCloudUploads.remove(entry.key);
         changed = true;
         continue;
       }
-      if (!_activeCancelTokens.containsKey(entry.key)) {
+      if (item != null && !_activeCancelTokens.containsKey(entry.key)) {
         toResume.add((
           itemId: entry.key,
           path: entry.value.path,

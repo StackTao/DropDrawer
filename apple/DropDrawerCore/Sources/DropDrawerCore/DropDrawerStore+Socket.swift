@@ -159,7 +159,12 @@ extension DropDrawerStore {
                 devices = parsed
             }
             // The snapshot carries the account's own drawer only.
-            if teamId == nil, let itemsObj = dict["items"],
+            if let teamId {
+                Task { [api] in
+                    guard self.api === api, self.teamId == teamId else { return }
+                    await reloadCurrentItems(resumeUploads: true)
+                }
+            } else if let itemsObj = dict["items"],
                let itemsData = try? JSONSerialization.data(withJSONObject: itemsObj),
                let parsed = try? JSONDecoder().decode([DrawerItem].self, from: itemsData) {
                 let previousIDs = Set(items.map(\.id))
