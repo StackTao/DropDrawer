@@ -683,7 +683,7 @@ async fn creating_share_extends_item_expiry_within_admin_cap() {
     settings.limits.max_item_ttl_hours = Some(48);
     state.apply_and_persist_settings(settings).unwrap();
     let capped = make_note("capped", Some(24)).await;
-    let (st, _): (StatusCode, ShareLinkInfo) = send_json(
+    let (st, link): (StatusCode, ShareLinkInfo) = send_json(
         &app,
         "POST",
         &format!("/api/drawer/items/{}/share", capped.id),
@@ -694,4 +694,22 @@ async fn creating_share_extends_item_expiry_within_admin_cap() {
     assert_eq!(st, StatusCode::OK);
     let updated = state.db.get_drawer_item(&capped.id, &auth.user.id).unwrap().unwrap();
     assert_eq!(updated.expires_at, Some(updated.created_at + chrono::Duration::hours(48)));
+    assert_eq!(link.expires_at, updated.expires_at);
+    assert_eq!(state.db.get_share_link(&link.code).unwrap().unwrap().expires_at, updated.expires_at);
+
+    let (st, _): (StatusCode, _) = send_raw(
+        &app, "POST", &format!("/api/drawer/items/{}/share", capped.id),
+        Some(&auth.token), Some(json!({ "expires_hours": u64::MAX })),
+    ).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
+    // A request that read the old TTL before the permanent share committed
+    // must not overwrite that newer decision when its transaction runs last.
+    let mut stale = state.db.get_share_link(&share.code).unwrap().unwrap();
+    stale.code = "stale-ttl".into();
+    stale.expires_at = Some(updated.created_at + chrono::Duration::hours(36));
+    state.db.create_share_link_with_keys(
+        &stale, &[forever.id.clone()], None, &[(&forever.id, stale.expires_at)],
+    ).unwrap();
+    assert_eq!(state.db.get_drawer_item(&forever.id, &auth.user.id).unwrap().unwrap().expires_at, None);
 }

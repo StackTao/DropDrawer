@@ -109,9 +109,7 @@ pub(super) async fn create_share_for_items(
         .map(ToString::to_string);
 
     let now = Utc::now();
-    let expires_at = expires_hours
-        .filter(|&h| h > 0)
-        .map(|h| now + Duration::hours(h as i64));
+    let expires_at = policy::share_expiry(state, &items, now, expires_hours)?;
 
     let primary_item_id = items[0].id.clone();
     let display_name = format_share_display_name(clean_title.as_deref(), &items);
@@ -126,10 +124,8 @@ pub(super) async fn create_share_for_items(
 
     let extended_expiries: Vec<_> = items
         .iter()
-        .filter_map(|item| {
-            policy::share_extended_item_expiry(state, item, expires_at)
-                .map(|next| (item.id.as_str(), item.user_id.as_str(), next))
-        })
+        .filter(|item| item.expires_at.is_some_and(|current| expires_at.is_none_or(|end| end > current)))
+        .map(|item| (item.id.as_str(), item.user_id.as_str(), expires_at))
         .collect();
     let db_expiries: Vec<_> = extended_expiries
         .iter()

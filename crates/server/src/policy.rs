@@ -182,28 +182,29 @@ pub fn item_expiry(state: &AppState, requested_hours: Option<u64>, now: DateTime
     now + Duration::hours(hours.min(i64::MAX as u64 / 3600) as i64)
 }
 
-/// Computes the extended expiration for an item when it is included in a share
-/// link, returning `Some(new_expiry)` only when the item's lifetime needs to
-/// grow (capped by `limits.max_item_ttl_hours`, never shortened).
-pub fn share_extended_item_expiry(
+/// A batch link can last only as long as its earliest item. A new cap
+/// restricts extensions without shortening previously granted lifetimes.
+pub fn share_expiry(
     state: &AppState,
-    item: &crate::db::DrawerItemRow,
-    share_expires_at: Option<DateTime<Utc>>,
-) -> Option<Option<DateTime<Utc>>> {
-    let current = item.expires_at?;
-    let cap = state.runtime_settings().limits.max_item_ttl_hours.map(|h| {
-        item.created_at + Duration::hours(h.min(i64::MAX as u64 / 3600) as i64)
-    });
-    match (share_expires_at, cap) {
-        (None, None) => Some(None),
-        (None, Some(cap)) if cap > current => Some(Some(cap)),
-        (Some(target), Some(cap)) => {
-            let next = target.min(cap);
-            (next > current).then_some(Some(next))
+    items: &[crate::db::DrawerItemRow],
+    now: DateTime<Utc>,
+    hours: Option<u64>,
+) -> Result<Option<DateTime<Utc>>, PolicyError> {
+    let deadline = |start: DateTime<Utc>, hours: u64| {
+        i64::try_from(hours).ok().and_then(Duration::try_hours)
+            .and_then(|delta| start.checked_add_signed(delta))
+            .ok_or_else(|| (StatusCode::BAD_REQUEST, t!("有效期过长", "Expiration is too far in the future").to_string()))
+    };
+    let mut expiry = hours.filter(|&h| h > 0).map(|h| deadline(now, h)).transpose()?;
+    if let Some(cap) = state.runtime_settings().limits.max_item_ttl_hours {
+        for item in items {
+            if let Some(current) = item.expires_at {
+                let limit = current.max(deadline(item.created_at, cap)?);
+                expiry = Some(expiry.map_or(limit, |requested| requested.min(limit)));
+            }
         }
-        (Some(target), None) if target > current => Some(Some(target)),
-        _ => None,
     }
+    Ok(expiry)
 }
 
 // ---- Uploads & storage backends ---------------------------------------------

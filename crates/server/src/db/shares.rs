@@ -57,7 +57,8 @@ impl Database {
         }
         for &(iid, next_expiry) in item_expiries {
             tx.execute(
-                "UPDATE drawer_items SET expires_at = ?1 WHERE id = ?2",
+                "UPDATE drawer_items SET expires_at = ?1 WHERE id = ?2
+                 AND expires_at IS NOT NULL AND (?1 IS NULL OR expires_at < ?1)",
                 params![next_expiry.map(|d| d.to_rfc3339()), iid],
             )?;
         }

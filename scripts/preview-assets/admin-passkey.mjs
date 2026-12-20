@@ -52,13 +52,24 @@ try {
   await dialog.getByRole("button", { name: "添加通行密钥" }).click();
   assert.equal((await denied).status(), 400);
   await page.locator("#me-cur").waitFor();
-  await page.getByRole("button", { name: "添加", exact: true }).click();
+  // Opening the dialog must focus its first field before the user can tab away.
+  const focused = await page.getByRole("button", { name: "添加", exact: true }).evaluate(button => {
+    button.click();
+    return document.activeElement === document.querySelector('[role="dialog"] input');
+  });
+  assert.equal(focused, true, "registration dialog must focus the name field immediately");
   await dialog.getByLabel("密钥名称").fill("Test device");
   await dialog.getByLabel("当前密码").fill(password);
   await dialog.getByLabel("当前验证码").fill(code(0));
-  const enrolled = page.waitForResponse(r => r.url().endsWith("/passkeys/finish"));
-  await dialog.getByRole("button", { name: "添加通行密钥" }).click();
-  assert.equal((await enrolled).status(), 200);
+  // A rejected start never issues a finish request. Report the failed step
+  // immediately and install both listeners before submitting the dialog.
+  await Promise.all([
+    ...["start", "finish"].map(async step => {
+      const response = await page.waitForResponse(origin + "/api/admin/me/passkeys/" + step);
+      assert.equal(response.status(), 200, "passkey registration " + step);
+    }),
+    dialog.getByRole("button", { name: "添加通行密钥" }).click(),
+  ]);
   await page.getByText("Test device", { exact: true }).waitFor();
   assert.equal((await session()).passkeys.length, 1);
   await post("logout", {});
