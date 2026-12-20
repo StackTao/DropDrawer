@@ -938,3 +938,21 @@ async fn alternating_transfer_soak() {
         started.elapsed().as_secs()
     );
 }
+
+#[test]
+fn path_migration_keeps_the_last_sample_for_payload_accounting() {
+    use crate::transfers::{count_payload, record_path};
+    use P2pPathKind::{Direct, Relay, Unknown};
+
+    let mut transfer = Arc::new(Transfers::default()).begin("item".into(), None);
+    let progress = &mut transfer.progress;
+    assert!(!record_path(progress, Unknown));
+    assert_eq!(progress.path_kind, Unknown);
+    assert!(record_path(progress, Relay));
+    count_payload(progress, 7);
+    assert!(!record_path(progress, Unknown));
+    count_payload(progress, 11);
+    assert!(record_path(progress, Direct));
+    count_payload(progress, 13);
+    assert_eq!((progress.relay_bytes, progress.direct_bytes), (18, 13));
+}

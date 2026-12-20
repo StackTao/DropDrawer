@@ -34,6 +34,16 @@ struct Events {
     finished: Vec<P2pTransferProgress>,
 }
 
+// During migration iroh may temporarily report no selected path while data
+// keeps flowing. Use the last known sample for reporting, never for probing.
+pub(super) fn record_path(progress: &mut P2pTransferProgress, path: P2pPathKind) -> bool {
+    if path == P2pPathKind::Unknown || path == progress.path_kind {
+        return false;
+    }
+    progress.path_kind = path;
+    true
+}
+
 pub(super) fn count_payload(progress: &mut P2pTransferProgress, bytes: u64) {
     match progress.path_kind {
         P2pPathKind::Direct => progress.direct_bytes += bytes,

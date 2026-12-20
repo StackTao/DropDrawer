@@ -212,7 +212,7 @@ impl P2pNode {
             let report_interval = Duration::from_millis(200);
             progress.bytes_transferred = offset;
             progress.total_bytes = total_bytes;
-            progress.path_kind = detect_path_kind(&conn);
+            transfers::record_path(progress, detect_path_kind(&conn));
             self.transfers.report(progress);
             let mut path_poll = tokio::time::interval_at(
                 tokio::time::Instant::now() + report_interval,
@@ -230,8 +230,7 @@ impl P2pNode {
                                 self.relay_probe.try_start(&conn, &remote_addr)
                             });
                         }
-                        if path != progress.path_kind {
-                            progress.path_kind = path;
+                        if transfers::record_path(progress, path) {
                             progress.bytes_transferred = offset;
                             self.transfers.report(progress);
                         }
@@ -268,10 +267,7 @@ impl P2pNode {
                 }
             }
 
-            let path = detect_path_kind(&conn);
-            if path != P2pPathKind::Unknown {
-                progress.path_kind = path;
-            }
+            transfers::record_path(progress, detect_path_kind(&conn));
             Ok(resp_header)
         };
         let received = while_connected(&conn, &mut transfer.cancel, receive).await;

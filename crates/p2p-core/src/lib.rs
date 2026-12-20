@@ -303,6 +303,14 @@ impl P2pNode {
                 .secret_key(secret_key)
                 .alpns(vec![DROPDRAWER_ALPN.to_vec(), LAN_ALPN.to_vec()])
                 .relay_mode(relay_mode)
+                // Retire a silent direct path promptly when there is a backup.
+                // Iroh gives relay paths their own longer idle timeout.
+                .transport_config(
+                    iroh::endpoint::QuicTransportConfig::builder()
+                        .default_path_keep_alive_interval(Duration::from_secs(2))
+                        .default_path_max_idle_timeout(Duration::from_secs(5))
+                        .build(),
+                )
                 .bind()
                 .await?
         };
