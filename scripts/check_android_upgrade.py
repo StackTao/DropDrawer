@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 import subprocess
 
-from android_device import PACKAGE
+from android_device import PACKAGE, REQUIRED_LIBRARIES, apk_libraries
 
 
 def inspect_apk(tools, apk):
@@ -20,6 +20,13 @@ def inspect_apk(tools, apk):
     if not package or package[1] != PACKAGE:
         raise ValueError(f"Unexpected application ID or version in {apk.name}")
     return package[3], int(package[2]), signers[0]
+
+
+def check_abis(apk, expected):
+    libs = apk_libraries(apk)
+    for abi in expected | libs.keys():
+        if not REQUIRED_LIBRARIES <= libs.get(abi, set()):
+            raise ValueError(f"{apk.name} lacks Flutter or P2P libraries for {abi}")
 
 
 def check(tools, previous, candidate, version, build):
@@ -48,4 +55,6 @@ if __name__ == "__main__":
     if not match:
         parser.error("Expected a version and Android build number in pubspec.yaml")
     check(args.tools, args.previous, args.candidate, match[1], int(match[2]))
+    check_abis(args.candidate / "DropDrawer-Android-arm64.apk", {"arm64-v8a"})
+    check_abis(args.candidate / "DropDrawer-Android-universal.apk", {"arm64-v8a", "armeabi-v7a"})
     print("Both APKs match the distribution signer and advance the installed version codes.")

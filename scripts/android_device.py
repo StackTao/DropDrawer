@@ -9,6 +9,7 @@ import time
 import zipfile
 
 PACKAGE = "com.dropdrawer.dropdrawer_app"
+REQUIRED_LIBRARIES = {"libflutter.so", "libapp.so", "libdropdrawer_p2p.so"}
 
 
 def select(output, serial):
@@ -22,10 +23,19 @@ def select(output, serial):
 def compatible_abi(abis, libs):
     for abi in abis:
         if abi in libs:
-            if {"libflutter.so", "libapp.so", "libdropdrawer_p2p.so"} <= libs[abi]:
+            if REQUIRED_LIBRARIES <= libs[abi]:
                 return abi
             break
     raise SystemExit("No complete Flutter and P2P libraries for the device's preferred APK architecture.")
+
+
+def apk_libraries(path):
+    libs = {}
+    with zipfile.ZipFile(path) as apk:
+        for entry in apk.namelist():
+            if match := re.fullmatch(r"lib/([^/]+)/([^/]+\.so)", entry):
+                libs.setdefault(match[1], set()).add(match[2])
+    return libs
 
 
 def installed(adb):
@@ -109,11 +119,7 @@ def main():
     api = int(target("shell", "getprop", "ro.build.version.sdk"))
     if api < int(minimum[1]):
         raise SystemExit("Device Android version is too old for this APK.")
-    libs = {}
-    with zipfile.ZipFile(args.apk) as apk:
-        for entry in apk.namelist():
-            if match := re.fullmatch(r"lib/([^/]+)/([^/]+\.so)", entry):
-                libs.setdefault(match[1], set()).add(match[2])
+    libs = apk_libraries(args.apk)
     abi = compatible_abi(target("shell", "getprop", "ro.product.cpu.abilist").split(","), libs)
     kind = "emulator" if target("shell", "getprop", "ro.kernel.qemu") == "1" else "device"
     print(f"{kind}: Android API {api}, {abi}. APK compatibility checks passed.")

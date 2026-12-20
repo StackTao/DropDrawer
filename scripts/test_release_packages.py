@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
+import zipfile
 
 import check_android_upgrade
 import prepare_flathub
@@ -43,6 +44,20 @@ class ReleaseTagTest(unittest.TestCase):
 
 
 class AndroidUpgradeTest(unittest.TestCase):
+    def test_universal_apk_must_not_advertise_an_incomplete_abi(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            apk = Path(tmp) / "universal.apk"
+            with zipfile.ZipFile(apk, "w") as archive:
+                for lib in ("libflutter.so", "libapp.so", "libdropdrawer_p2p.so"):
+                    archive.writestr(f"lib/arm64-v8a/{lib}", b"fixture")
+            check_android_upgrade.check_abis(apk, {"arm64-v8a"})
+            with self.assertRaisesRegex(ValueError, "armeabi-v7a"):
+                check_android_upgrade.check_abis(apk, {"arm64-v8a", "armeabi-v7a"})
+            with zipfile.ZipFile(apk, "a") as archive:
+                archive.writestr("lib/x86_64/libdartjni.so", b"fixture")
+            with self.assertRaisesRegex(ValueError, "x86_64"):
+                check_android_upgrade.check_abis(apk, {"arm64-v8a"})
+
     def test_reject_unidentified_signer_or_wrong_app_before_comparison(self):
         apk = Path("release.apk")
         cert = "Signer #1 certificate SHA-256 digest: " + "a" * 64 + "\n"

@@ -53,6 +53,13 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         buildConfigField("boolean", "DIRECT_INSTALL", directInstall.toString())
+
+        // Flutter's non-split filters include x86_64 even for ARM-only builds.
+        // An ABI with only plugin libraries can be selected ahead of a usable one.
+        val targets = providers.gradleProperty("target-platform").orNull?.split(",")
+        if (targets != null && "android-x64" !in targets) {
+            ndk.abiFilters.remove("x86_64")
+        }
     }
 
     packaging {
