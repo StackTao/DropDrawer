@@ -37,6 +37,13 @@ private final class StubURLProtocol: URLProtocol, @unchecked Sendable {
     override func stopLoading() {}
 }
 
+private final class StalledPlanProtocol: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {}
+    override func stopLoading() {}
+}
+
 @Suite("DropDrawerCore Tests")
 struct DropDrawerCoreTests {
     @Test @MainActor
@@ -302,6 +309,79 @@ struct DropDrawerCoreTests {
         for url in [cached, inbox, queue] { #expect(!FileManager.default.fileExists(atPath: url.path)) }
         #expect(FileManager.default.fileExists(atPath: unrelated.path))
         UserDefaults.standard.removePersistentDomain(forName: suite)
+    }
+
+    @Test("Cancelling a stalled plan releases the request and the download slot")
+    @MainActor
+    func cancelStalledPlan() async throws {
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.protocolClasses = [StalledPlanProtocol.self]
+        let session = URLSession(configuration: cfg)
+        defer { session.invalidateAndCancel() }
+        let suite = "test.plan.\(UUID().uuidString)"
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let store = DropDrawerStore(storage: SessionStorage(suiteName: suite, keychainService: suite))
+        store.api = APIClient(baseUrl: "https://stall.example.test", session: session)
+        store.deviceId = "phone"
+        let item = DrawerItem(id: "file", userId: "user", ownerDeviceId: "desktop",
+                              name: "file.bin", transferMode: "cloud_cached")
+        let download = Task { await store.downloadItem(item) }
+        defer { download.cancel() }
+        for _ in 0..<100 {
+            if !(await session.allTasks).isEmpty { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let tasks = await session.allTasks
+        try #require(tasks.count == 1)
+        store.cancelTransfer(for: item.id)
+        for _ in 0..<100 where store.activeCancelTokens[item.id] != nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(store.activeCancelTokens[item.id] == nil)
+        #expect(store.activeTransfers[item.id] == nil)
+        #expect((await session.allTasks).isEmpty)
+    }
+
+    @Test("A temporarily empty plan is retried once for a previously online source")
+    @MainActor
+    func planDuringReconnect() async throws {
+        let host = "handoff.example.test"
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.protocolClasses = [StubURLProtocol.self]
+        let session = URLSession(configuration: cfg)
+        defer { session.invalidateAndCancel(); StubURLProtocol.setHandler(for: host, nil) }
+        let suite = "test.handoff.\(UUID().uuidString)"
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        defer {
+            UserDefaults.standard.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: dir)
+        }
+        let store = DropDrawerStore(storage: SessionStorage(suiteName: suite, keychainService: suite),
+                                    documentsRoot: dir, shareQueues: [])
+        store.api = APIClient(baseUrl: "https://\(host)", session: session)
+        store.deviceId = "phone"
+        store.p2pReady = true
+        let item = DrawerItem(id: "file", userId: "user", ownerDeviceId: "desktop",
+                              ownerOnline: true, name: "file.bin", size: 4, transferMode: "smart")
+        await confirmation(expectedCount: 2) { requested in
+            var first = true
+            StubURLProtocol.setHandler(for: host) { req in
+                let response = try #require(HTTPURLResponse(url: req.url!, statusCode: 200,
+                                                           httpVersion: nil, headerFields: nil))
+                if req.url?.path == "/copy" { return (response, Data("test".utf8)) }
+                try #require(req.url?.path.hasSuffix("/download-plan") == true)
+                requested()
+                if first {
+                    first = false
+                    return (response, Data(#"{"item_id":"file"}"#.utf8))
+                }
+                return (response, Data(#"{"item_id":"file","cloud":{"url":"/copy"}}"#.utf8))
+            }
+            await store.downloadItem(item)
+        }
+        let saved = try #require(store.localFilePaths[item.id])
+        #expect(try Data(contentsOf: URL(fileURLWithPath: saved)) == Data("test".utf8))
+        #expect(store.activeCancelTokens.isEmpty)
     }
 
     @Test("A partial cloud response never replaces the destination", arguments: [200, 206])

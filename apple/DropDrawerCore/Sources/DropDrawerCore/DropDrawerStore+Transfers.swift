@@ -48,13 +48,30 @@ extension DropDrawerStore {
                     if let wsTask { publishNodeAddress(task: wsTask, force: true) }
                 }
             }
-            let plan = try await api.getDownloadPlan(
-                itemId: item.id,
-                requesterDeviceId: deviceId,
-                preferReplica: preferReplica
-            )
+            let planning = Task {
+                @MainActor func fetch() async throws -> DownloadPlan {
+                    try Task.checkCancellation()
+                    guard self.api === api else { throw TransferCancelledError() }
+                    return try await api.getDownloadPlan(
+                        itemId: item.id, requesterDeviceId: deviceId,
+                        preferReplica: preferReplica && !cloudOnly
+                    )
+                }
+                let first = try await fetch()
+                // The source can briefly disappear while its WebSocket changes networks.
+                guard !cloudOnly, p2pReady, item.ownerOnline, item.transferMode != "cloud_cached",
+                      first.p2p == nil, first.cloud == nil else { return first }
+                try await Task.sleep(for: .seconds(4))
+                return try await fetch()
+            }
+            cancelToken.attach { planning.cancel() }
+            let plan = try await withTaskCancellationHandler {
+                try await planning.value
+            } onCancel: {
+                planning.cancel()
+            }
             guard self.api === api else { return }
-            if cancelToken.isCancelled { throw TransferCancelledError() }
+            if cancelToken.isCancelled || Task.isCancelled { throw TransferCancelledError() }
             let destURL = reserveDownloadDestination(for: item.name, itemId: item.id)
             defer {
                 // A native download keeps its reservation until the terminal event.
@@ -133,7 +150,7 @@ extension DropDrawerStore {
             cloudTransferSpeedMeters.removeValue(forKey: item.id)
             reportCloud("cloud:\(item.id)", .receive, .ok, bytes: item.size)
             showToast(String(localized: "已从云端下载完成", bundle: Bundle.module))
-        } catch is TransferCancelledError {
+        } catch where error is TransferCancelledError || cancelToken.isCancelled || Task.isCancelled {
             guard self.api === api else { return }
             activeTransfers.removeValue(forKey: item.id)
             activeCancelTokens.removeValue(forKey: item.id)
