@@ -20,6 +20,8 @@ pub(super) struct TeamInfo {
     name: String,
     role: &'static str,
     member_count: i64,
+    key_epoch: i64,
+    rotation_pending: bool,
     created_at: chrono::DateTime<Utc>,
 }
 
@@ -30,6 +32,8 @@ impl From<TeamRow> for TeamInfo {
             name: row.name,
             role: row.role.as_str(),
             member_count: row.member_count,
+            key_epoch: row.key_epoch,
+            rotation_pending: row.rotation_pending,
             created_at: row.created_at,
         }
     }
@@ -331,8 +335,17 @@ pub(super) async fn set_member_role(
         .db
         .set_team_member_role(&team_id, &user_id, role, &auth.user_id)
         .map_err(internal_err)?;
-    if !changed {
-        return Err((StatusCode::NOT_FOUND, t!("成员不存在", "No such member").to_string()));
+    match changed {
+        crate::db::RoleChange::NotFound => {
+            return Err((StatusCode::NOT_FOUND, t!("成员不存在", "No such member").to_string()));
+        }
+        crate::db::RoleChange::NeedsTeamKey => {
+            return Err((StatusCode::CONFLICT, t!(
+                "请先在团队加密设置中授权新所有者的设备",
+                "Approve a device for the new owner in team encryption settings first"
+            ).to_string()));
+        }
+        crate::db::RoleChange::Updated => {}
     }
     for member in state.db.team_member_ids(&team_id).map_err(internal_err)? {
         teams_changed(&state, &member);
@@ -360,4 +373,73 @@ pub(super) async fn list_audit(
             })
             .collect(),
     ))
+}
+
+use crate::db::team_keys::{Change as KeyChange, State as KeyState};
+
+pub(super) async fn keys(
+    State(state): State<Arc<AppState>>,
+    auth: AuthUser,
+    Path(team): Path<String>,
+) -> Result<Json<KeyState>, access::HttpError> {
+    require_team_role(&state.db, &team, &auth.user_id, TeamRole::Member)?;
+    state
+        .db
+        .team_key_state(&team, &auth.user_id)
+        .map_err(internal_err)?
+        .map(Json)
+        .ok_or_else(access::team_not_found)
+}
+
+pub(super) async fn publish_keys(
+    State(state): State<Arc<AppState>>,
+    auth: AuthUser,
+    Path(team): Path<String>,
+    Json(update): Json<KeyChange>,
+) -> Result<Json<KeyState>, access::HttpError> {
+    use crate::e2ee::{PUBLIC_KEY_LEN, SEALED_KEY_LEN, WRAPPED_KEY_LEN, is_key};
+    let required = if update.expected_epoch == 0 {
+        TeamRole::Owner
+    } else {
+        TeamRole::Admin
+    };
+    require_team_role(&state.db, &team, &auth.user_id, required)?;
+    if update.devices.is_empty()
+        || update
+            .devices
+            .values()
+            .any(|g| !is_key(&g.public_key, PUBLIC_KEY_LEN) || !is_key(&g.sealed, SEALED_KEY_LEN))
+        || update.proof.as_ref().is_some_and(|v| !is_key(v, 32))
+        || update
+            .backup
+            .as_ref()
+            .is_some_and(|v| !is_key(v, WRAPPED_KEY_LEN))
+        || update
+            .backup_id
+            .as_ref()
+            .is_some_and(|v| !crate::e2ee::is_key_id(v))
+        || update.items.values().any(|v| !is_key(v, WRAPPED_KEY_LEN))
+    {
+        return Err(bad_request(
+            t!("密钥格式不正确", "Invalid key format").into(),
+        ));
+    }
+    if !state
+        .db
+        .publish_team_keys(&team, &auth.user_id, &update)
+        .map_err(internal_err)?
+    {
+        return Err((
+            StatusCode::CONFLICT,
+            t!(
+                "团队密钥或设备已变化，请刷新后重试",
+                "Team keys or devices changed. Refresh and retry."
+            )
+            .into(),
+        ));
+    }
+    for member in state.db.team_member_ids(&team).map_err(internal_err)? {
+        teams_changed(&state, &member);
+    }
+    keys(State(state), auth, Path(team)).await
 }

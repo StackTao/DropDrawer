@@ -258,7 +258,7 @@ pub struct P2pNode {
     source: Arc<SourceState>,
     transfers: Arc<Transfers>,
     accept_task: tokio::task::JoinHandle<()>,
-    relay_probe: Arc<relay_probe::RelayProbe>,
+    relay_probe: relay_probe::RelayProbe,
     browser_share_permits: Arc<Semaphore>,
     browser_share_shutdown: tokio_util::sync::CancellationToken,
     lan: Arc<lan::LanState>,
@@ -303,6 +303,14 @@ impl P2pNode {
                 .secret_key(secret_key)
                 .alpns(vec![DROPDRAWER_ALPN.to_vec(), LAN_ALPN.to_vec()])
                 .relay_mode(relay_mode)
+                // Retire a silent direct path promptly when there is a backup.
+                // Iroh gives relay paths their own longer idle timeout.
+                .transport_config(
+                    iroh::endpoint::QuicTransportConfig::builder()
+                        .default_path_keep_alive_interval(Duration::from_secs(2))
+                        .default_path_max_idle_timeout(Duration::from_secs(5))
+                        .build(),
+                )
                 .bind()
                 .await?
         };
@@ -338,7 +346,7 @@ impl P2pNode {
         let lan_clone = lan.clone();
         let ep_clone = endpoint.clone();
         let source_clone = source.clone();
-        let relay_probe = Arc::new(relay_probe::RelayProbe::new(endpoint.clone()));
+        let relay_probe = relay_probe::RelayProbe::new(endpoint.clone());
         let accept_task = tokio::spawn(async move {
             // Anyone who knows the endpoint id can connect before a token is
             // checked, so concurrent incoming connections are capped.

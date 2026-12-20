@@ -114,10 +114,7 @@ pub(crate) async fn handle_incoming_connection(
             if elapsed >= Duration::from_millis(200) {
                 progress.speed_bps =
                     (bytes_since_report as f64 / elapsed.as_secs_f64().max(0.001)) as u64;
-                let path = detect_path_kind(&conn);
-                if path != P2pPathKind::Unknown {
-                    progress.path_kind = path;
-                }
+                transfers::record_path(progress, detect_path_kind(&conn));
                 transfers.report(progress);
                 last_report = Instant::now();
                 bytes_since_report = 0;

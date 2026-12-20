@@ -13,6 +13,9 @@ extension TeamApi on ApiClient {
 
   String _team(String id) => '/api/teams/${Uri.encodeComponent(id)}';
 
+  Future<TeamKeyState> teamKeys(String id, [Map<String, dynamic>? change]) async =>
+      TeamKeyState(await _teamCall(change == null ? 'GET' : 'POST', '${_team(id)}/keys', change));
+
   Future<List<TeamInfo>> listTeams() async =>
       ((await _teamCall('GET', '/api/teams')) as List<dynamic>)
           .map((e) => TeamInfo.fromJson(e as Map<String, dynamic>))

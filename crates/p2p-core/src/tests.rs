@@ -867,3 +867,92 @@ async fn large_folder_archive_round_trip() {
     sender.shutdown().await;
     receiver.shutdown().await;
 }
+
+/// Two long-lived nodes, alternating directions. Each iteration needs a fresh
+/// connection, a new grant and a confirmed receipt for the exact payload.
+#[tokio::test]
+#[ignore = "sustained transfer test; set DROPDRAWER_SOAK_SECONDS for a longer run"]
+async fn alternating_transfer_soak() {
+    let duration = Duration::from_secs(
+        std::env::var("DROPDRAWER_SOAK_SECONDS")
+            .map(|s| s.parse::<u64>().expect("integer duration"))
+            .unwrap_or(600),
+    );
+    assert!(!duration.is_zero());
+    let dir = TempDir::new().unwrap();
+    let a = lan_node(dir.path(), "a").await;
+    let b = lan_node(dir.path(), "b").await;
+    let src = dir.path().join("source");
+    let dest = dir.path().join("received");
+    let started = Instant::now();
+    let mut count = 0u64;
+    let mut bytes = 0u64;
+    let mut next_report = Duration::ZERO;
+    while started.elapsed() < duration {
+        let (sender, receiver) = if count % 2 == 0 { (&a, &b) } else { (&b, &a) };
+        let payload = patterned(
+            [0, 71, 16384, CHUNK_SIZE + 1][count as usize % 4],
+            count as u8,
+        );
+        std::fs::write(&src, &payload).unwrap();
+        let token = Uuid::new_v4().to_string();
+        tokio::time::timeout(Duration::from_secs(45), async {
+            sender.register_file("item".into(), &src).await.unwrap();
+            grant(sender, "item", &token);
+            let done = pull(receiver, sender, "item", &token, &dest).await.unwrap();
+            assert_eq!(done.direct_bytes, payload.len() as u64);
+            assert_eq!(std::fs::read(&dest).unwrap(), payload);
+            for node in [receiver, sender] {
+                loop {
+                    let mut finished = node.drain_events().into_iter().filter(|e| e.finished);
+                    if let Some(event) = finished.next() {
+                        assert!(finished.next().is_none());
+                        assert_eq!(event.error, None);
+                        assert!(!event.cancelled);
+                        assert_eq!(event.bytes_transferred, done.total_bytes);
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                node.unregister_file("item");
+            }
+        })
+        .await
+        .expect("each transfer and its receipt must finish");
+        count += 1;
+        bytes += payload.len() as u64;
+        if started.elapsed() >= next_report {
+            eprintln!(
+                "elapsed={} transfers={count} bytes={bytes}",
+                started.elapsed().as_secs()
+            );
+            next_report += Duration::from_secs(30);
+        }
+        let remaining = duration.saturating_sub(started.elapsed());
+        tokio::time::sleep(Duration::from_millis(100).min(remaining)).await;
+    }
+    a.shutdown().await;
+    b.shutdown().await;
+    eprintln!(
+        "complete elapsed={} transfers={count} bytes={bytes}",
+        started.elapsed().as_secs()
+    );
+}
+
+#[test]
+fn path_migration_keeps_the_last_sample_for_payload_accounting() {
+    use crate::transfers::{count_payload, record_path};
+    use P2pPathKind::{Direct, Relay, Unknown};
+
+    let mut transfer = Arc::new(Transfers::default()).begin("item".into(), None);
+    let progress = &mut transfer.progress;
+    assert!(!record_path(progress, Unknown));
+    assert_eq!(progress.path_kind, Unknown);
+    assert!(record_path(progress, Relay));
+    count_payload(progress, 7);
+    assert!(!record_path(progress, Unknown));
+    count_payload(progress, 11);
+    assert!(record_path(progress, Direct));
+    count_payload(progress, 13);
+    assert_eq!((progress.relay_bytes, progress.direct_bytes), (18, 13));
+}

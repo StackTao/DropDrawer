@@ -190,7 +190,7 @@ async fn encrypted_items_must_fit_the_account() {
     let (status, _) = call(&app, "POST", &format!("/api/drawer/items/{id}/share"), Some(&alice), Some(json!({}))).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 
-    // Team drawers stay plaintext for now.
+    // A team without its own key cannot use the personal account key.
     let (_, team) = call(&app, "POST", "/api/teams", Some(&alice), Some(json!({"name": "T"}))).await;
     let team_uri = format!("/api/drawer/items?space=team:{}", team["id"].as_str().unwrap());
     assert_eq!(call(&app, "POST", &team_uri, Some(&alice), Some(item)).await.0, StatusCode::BAD_REQUEST);

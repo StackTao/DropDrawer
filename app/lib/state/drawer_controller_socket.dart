@@ -86,6 +86,8 @@ extension DrawerSocket on DropDrawerController {
 
     if (!identical(_ws, channel)) return;
     wsConnected = true;
+    // The personal snapshot does not include team changes missed offline.
+    if (_wsReconnectAttempt > 0) unawaited(refreshTeams());
     _wsReconnectAttempt = 0;
     _publishPushVisibility(channel);
     _changed();
@@ -239,13 +241,19 @@ extension DrawerSocket on DropDrawerController {
         devices = (pMap['devices'] as List<dynamic>)
             .map((e) => DeviceInfo.fromJson(e as Map<String, dynamic>))
             .toList();
+        // An offline cold start can miss the initial encryption state.
+        if (windowService.isMobile && !e2ee.stateKnown && e2ee.serverSupports) {
+          unawaited(_refreshMobileShareState());
+        }
         // The snapshot carries the account's own drawer only.
         if (teamId == null) {
           items = (pMap['items'] as List<dynamic>)
               .map((e) => e2ee.readable(DrawerItem.fromJson(e as Map<String, dynamic>)))
               .toList();
+          _resumePendingCloudUploads();
+        } else {
+          unawaited(_reloadCurrentItems(resumeUploads: true));
         }
-        _resumePendingCloudUploads();
         break;
       case 'teams_changed':
         unawaited(refreshTeams());

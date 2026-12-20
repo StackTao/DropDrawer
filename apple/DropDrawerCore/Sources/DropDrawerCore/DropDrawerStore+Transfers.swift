@@ -20,7 +20,7 @@ extension DropDrawerStore {
         guard let api, let deviceId, activeCancelTokens[item.id] == nil else { return }
         if item.isText { return }
         if let record = item.encryption {
-            guard let key = e2ee.accountKey,
+            guard let key = try? e2ee.spaceKey(item.teamId, record.keyEpoch),
                   (try? E2eeCrypto.contentKey(accountKey: key, record: record)) != nil else {
                 showToast(E2eeError.needsKey.localizedDescription)
                 return
@@ -48,13 +48,30 @@ extension DropDrawerStore {
                     if let wsTask { publishNodeAddress(task: wsTask, force: true) }
                 }
             }
-            let plan = try await api.getDownloadPlan(
-                itemId: item.id,
-                requesterDeviceId: deviceId,
-                preferReplica: preferReplica
-            )
+            let planning = Task {
+                @MainActor func fetch() async throws -> DownloadPlan {
+                    try Task.checkCancellation()
+                    guard self.api === api else { throw TransferCancelledError() }
+                    return try await api.getDownloadPlan(
+                        itemId: item.id, requesterDeviceId: deviceId,
+                        preferReplica: preferReplica && !cloudOnly
+                    )
+                }
+                let first = try await fetch()
+                // The source can briefly disappear while its WebSocket changes networks.
+                guard !cloudOnly, p2pReady, item.ownerOnline, item.transferMode != "cloud_cached",
+                      first.p2p == nil, first.cloud == nil else { return first }
+                try await Task.sleep(for: .seconds(4))
+                return try await fetch()
+            }
+            cancelToken.attach { planning.cancel() }
+            let plan = try await withTaskCancellationHandler {
+                try await planning.value
+            } onCancel: {
+                planning.cancel()
+            }
             guard self.api === api else { return }
-            if cancelToken.isCancelled { throw TransferCancelledError() }
+            if cancelToken.isCancelled || Task.isCancelled { throw TransferCancelledError() }
             let destURL = reserveDownloadDestination(for: item.name, itemId: item.id)
             defer {
                 // A native download keeps its reservation until the terminal event.
@@ -98,9 +115,10 @@ extension DropDrawerStore {
             // Encrypted content lands beside the destination first, then is
             // decrypted into place.
             let fetchURL = item.encryption == nil ? destURL : sealedDownloadURL(for: destURL, itemId: item.id)
-            var saved = try await api.downloadFromCloud(
+            let downloaded = try await api.downloadFromCloud(
                 cloud: cloud,
                 destURL: fetchURL,
+                expectedSize: item.storedSize,
                 onProgress: { [weak self] received, total in
                     Task { @MainActor in
                         guard let self, self.activeCancelTokens[item.id] === cancelToken,
@@ -119,22 +137,20 @@ extension DropDrawerStore {
                 cancelToken: cancelToken
             )
             if let record = item.encryption {
-                defer { try? FileManager.default.removeItem(at: saved) }
-                try await openDownload(record, sealed: saved, dest: destURL)
-                saved = destURL
+                try await openDownload(record, teamId: item.teamId, sealed: downloaded, dest: destURL)
             }
             guard self.api === api else { return }
-            localFilePaths[item.id] = saved.path
+            localFilePaths[item.id] = destURL.path
             storage.localFilePaths = localFilePaths
             if p2pReady {
-                _ = try? p2p.registerFile(itemId: item.id, path: saved.path)
+                _ = try? p2p.registerFile(itemId: item.id, path: destURL.path)
             }
             activeTransfers.removeValue(forKey: item.id)
             activeCancelTokens.removeValue(forKey: item.id)
             cloudTransferSpeedMeters.removeValue(forKey: item.id)
             reportCloud("cloud:\(item.id)", .receive, .ok, bytes: item.size)
             showToast(String(localized: "已从云端下载完成", bundle: Bundle.module))
-        } catch is TransferCancelledError {
+        } catch where error is TransferCancelledError || cancelToken.isCancelled || Task.isCancelled {
             guard self.api === api else { return }
             activeTransfers.removeValue(forKey: item.id)
             activeCancelTokens.removeValue(forKey: item.id)

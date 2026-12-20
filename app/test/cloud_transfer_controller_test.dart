@@ -53,6 +53,10 @@ class _Api extends ApiClient {
   int shareCalls = 0;
 
   @override
+  Future<List<DrawerItem>> listItems({String? deviceId, String? teamId}) async =>
+      [DrawerItem.fromJson({..._json('team-file'), 'team_id': teamId})];
+
+  @override
   Future<ShareLinkInfo> createShareLink({
     required String itemId,
     String? passcode,
@@ -107,6 +111,7 @@ class _Api extends ApiClient {
     String itemId, {
     required String requesterDeviceId,
     bool preferReplica = true,
+    TransferCancelToken? cancelToken,
   }) async {
     plans.add(itemId);
     await planning?.future;
@@ -120,9 +125,11 @@ class _Api extends ApiClient {
   Future<String> downloadFromCloud({
     required CloudDownloadInfo cloud,
     required String destPath,
+    int? expectedSize,
     void Function(int received, int total)? onProgress,
     TransferCancelToken? cancelToken,
   }) async {
+    expect(expectedSize, 4);
     downloads.add(cloud.url);
     onProgress?.call(4, 0);
     await finish(cloud.url, cancelToken!);
@@ -226,6 +233,32 @@ void main() {
     await complete.future.timeout(const Duration(seconds: 3));
     expect(api.uploads, [(id: 'local', backend: 'chosen'), (id: 'local', backend: 'chosen')]);
     expect(c.activeTransfers[local.id]!.finished, isTrue);
+  });
+
+  test('a personal snapshot preserves a pending team upload until the team reopens', () async {
+    final team = DrawerItem.fromJson({..._json('team-file'), 'team_id': 't1'});
+    c.teamId = 't1';
+    c.items = [team];
+    api.failing.add(team.id);
+    await c.cacheItemToCloud(team.id, source.path, storageBackendId: 'chosen');
+    api.failing.clear();
+    c.teamId = null;
+    final snapshot = jsonEncode({
+      'type': 'snapshot',
+      'payload': {'devices': [], 'items': [_json('local')]},
+    });
+    c.debugHandleWsMessage(snapshot);
+    expect(c.pendingCloudUploadCount, 1);
+    expect(api.uploads, hasLength(1));
+
+    final complete = Completer<void>();
+    c.addListener(() {
+      if (!complete.isCompleted && c.pendingCloudUploadCount == 0) complete.complete();
+    });
+    c.teamId = 't1';
+    c.debugHandleWsMessage(snapshot);
+    await complete.future.timeout(const Duration(seconds: 3));
+    expect(api.uploads, List.filled(2, (id: team.id, backend: 'chosen')));
   });
 
   test('cancel upload clears its retry entry and leaves the source intact', () async {

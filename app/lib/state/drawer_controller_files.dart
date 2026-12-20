@@ -7,19 +7,28 @@ extension DrawerFiles on DropDrawerController {
     List<String> texts,
   ) async {
     if (files.isEmpty && texts.isEmpty) return;
-    if (!isLoggedIn || _api == null || deviceId == null) {
+    // A restored session can receive Android intents before refreshE2ee.
+    final waitingForKeys = windowService.isMobile && isLoggedIn && teamId == null &&
+        (e2ee.state.enabled
+            ? e2ee.status != E2eeStatus.ready
+            : !e2ee.stateKnown && e2ee.serverSupports);
+    if (!isLoggedIn || _api == null || deviceId == null || waitingForKeys) {
       _pendingSharedFiles.addAll(files);
       _pendingSharedTexts.addAll(texts);
-      statusBanner = l10n.sharedContentReceivedItWillSync;
+      if (!waitingForKeys) {
+        statusBanner = l10n.sharedContentReceivedItWillSync;
+      } else if (e2ee.state.enabled) {
+        statusBanner = l10n.e2eeNeedsKey;
+      }
       _changed();
       return;
     }
-    final api = _api;
+    final api = _api, space = teamId;
     if (files.isNotEmpty) {
       await addFilesToDrawer(files);
     }
     for (final text in texts) {
-      if (!identical(_api, api)) return;
+      if (!identical(_api, api) || space != teamId) return;
       if (text.trim().isNotEmpty) {
         await addTextToDrawer(text);
       }
@@ -28,25 +37,34 @@ extension DrawerFiles on DropDrawerController {
 
   Future<void> checkPendingMobileShares() async {
     if (!windowService.isMobile) return;
-    final api = _api;
+    final api = _api, space = teamId;
     final payload = await windowService.consumePendingShares();
     if (await windowService.consumePairLink() case final link?) {
       receivePairLink(link);
     }
-    if (api != null && !identical(_api, api)) return;
-    final files = <String>[
-      ..._pendingSharedFiles,
-      ...(payload['files'] ?? const []),
-    ];
-    final texts = <String>[
-      ..._pendingSharedTexts,
-      ...(payload['texts'] ?? const []),
-    ];
+    if (api != null && (!identical(_api, api) || space != teamId)) return;
+    await _drainPendingShares(payload['files'] ?? const [], payload['texts'] ?? const []);
+  }
+
+  Future<void> _drainPendingShares([List<String> files = const [], List<String> texts = const []]) async {
+    // Shares queued before sign-in or key recovery belong to the personal drawer.
+    if (teamId == null && (_pendingSharedFiles.isNotEmpty || _pendingSharedTexts.isNotEmpty)) {
+      files = [..._pendingSharedFiles, ...files];
+      texts = [..._pendingSharedTexts, ...texts];
+      _clearPendingShares();
+    }
+    await handleIncomingSharePayload(files, texts);
+  }
+
+  Future<void> _refreshMobileShareState() async {
+    final api = _api;
+    await refreshE2ee();
+    if (identical(_api, api)) await _drainPendingShares();
+  }
+
+  void _clearPendingShares() {
     _pendingSharedFiles.clear();
     _pendingSharedTexts.clear();
-    if (files.isNotEmpty || texts.isNotEmpty) {
-      await handleIncomingSharePayload(files, texts);
-    }
   }
 
   /// Writes a diagnostics report (device details and the local log) and

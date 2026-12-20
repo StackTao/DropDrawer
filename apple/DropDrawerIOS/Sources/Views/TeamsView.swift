@@ -84,6 +84,9 @@ extension TeamRole {
 func teamAuditLabel(_ action: String) -> String {
     switch action {
     case "team.create": String(localized: "创建了团队")
+    case "key.enable": String(localized: "开启了团队加密")
+    case "key.approve": String(localized: "授权了团队设备")
+    case "key.rotate": String(localized: "更换了团队密钥")
     case "team.rename": String(localized: "重命名了团队")
     case "invite.create": String(localized: "创建了邀请")
     case "member.join": String(localized: "加入了团队")

@@ -226,7 +226,7 @@ DrawerWindow::DrawerWindow(GtkApplication* application, GtkWindow* window,
   dock_left_ = LoadPreference("DockLeft", 0) != 0;
   show_taskbar_ = LoadPreference("ShowTaskbar", 0) != 0;
   hide_in_fullscreen_ = LoadPreference("HideInFullscreen", 0) != 0;
-  shortcut_enabled_ = LoadPreference("ShortcutEnabled", 1) != 0;
+  shortcut_enabled_ = LoadPreference("ShortcutEnabled", wayland_session_ ? 0 : 1) != 0;
   shortcut_key_ = static_cast<guint>(LoadPreference("ShortcutKey", 'D'));
   shortcut_modifiers_ =
       static_cast<guint>(LoadPreference("ShortcutModifiers", kModAlt | kModShift));
@@ -419,7 +419,7 @@ FlValue* DrawerWindow::State() const {
   put("hotkeyEnabled", fl_value_new_bool(shortcut_enabled_));
   put("hotkeyLabel", fl_value_new_string(ShortcutLabel().c_str()));
   put("hasGlobalHotkeyPermission", fl_value_new_bool(shortcut_registered_));
-  put("hotkeyEngine", fl_value_new_string(shortcut_registered_ ? "xgrabkey"
+  put("hotkeyEngine", fl_value_new_string(shortcut_registered_ ? (wayland_session_ ? "portal" : "xgrabkey")
                                           : wayland_session_ ? "wayland"
                                                              : "local_only"));
   put("launchAtLogin", fl_value_new_bool(desktop_launch_at_login()));
@@ -1098,7 +1098,7 @@ GdkFilterReturn DrawerWindow::OnXEvent(void* raw) {
     }
     return GDK_FILTER_CONTINUE;
   }
-  if (xevent->type == KeyPress && shortcut_registered_ &&
+  if (xevent->type == KeyPress && !wayland_session_ && shortcut_registered_ &&
       xevent->xkey.keycode == grabbed_keycode_) {
     const unsigned int relevant = ShiftMask | ControlMask | Mod1Mask | Mod4Mask;
     if ((xevent->xkey.state & relevant) == grabbed_x_modifiers_) {
@@ -1114,9 +1114,28 @@ GdkFilterReturn DrawerWindow::OnXEvent(void* raw) {
 
 bool DrawerWindow::RegisterShortcut() {
   UnregisterShortcut();
-  // Under Wayland an X11 grab only sees keys sent to X11 windows, so it would
-  // not work while another app is focused; the in-window shortcut remains.
-  if (!x11_ || wayland_session_ || !shortcut_enabled_) return false;
+  if (!shortcut_enabled_) return false;
+  if (wayland_session_) {
+    std::string trigger;
+    if (shortcut_modifiers_ & kModControl) trigger += "CTRL+";
+    if (shortcut_modifiers_ & kModAlt) trigger += "ALT+";
+    if (shortcut_modifiers_ & kModShift) trigger += "SHIFT+";
+    if (shortcut_modifiers_ & kModSuper) trigger += "LOGO+";
+    const char* key = gdk_keyval_name(gdk_keyval_to_lower(KeysymForKey(shortcut_key_)));
+    if (!key) return false;
+    portal_ = BindPortalShortcut(
+        g_application_get_dbus_connection(G_APPLICATION(application_)),
+        Text("trayToggle", "Toggle DropDrawer"), trigger + key,
+        [this] { if (shortcut_registered_ && !modal_open_) Toggle(); },
+        [this](const std::string& label) {
+          portal_label_ = label;
+          shortcut_registered_ = !label.empty();
+          NotifyState();
+          UpdateTrayLabels();
+        });
+    return true;  // The local binding remains usable if the portal declines.
+  }
+  if (!x11_) return false;
   const KeySym keysym = KeysymForKey(shortcut_key_);
   if (keysym == 0) return false;
   GdkDisplay* display = gdk_display_get_default();
@@ -1148,6 +1167,12 @@ bool DrawerWindow::RegisterShortcut() {
 }
 
 void DrawerWindow::UnregisterShortcut() {
+  if (wayland_session_) {
+    portal_.reset();
+    portal_label_.clear();
+    shortcut_registered_ = false;
+    return;
+  }
   if (!shortcut_registered_) return;
   shortcut_registered_ = false;
   GdkDisplay* display = gdk_display_get_default();
@@ -1168,7 +1193,7 @@ bool DrawerWindow::SetShortcut(guint key, guint modifiers) {
   const guint old_modifiers = shortcut_modifiers_;
   shortcut_key_ = key;
   shortcut_modifiers_ = modifiers;
-  if (shortcut_enabled_ && x11_ && !wayland_session_ && !RegisterShortcut()) {
+  if (shortcut_enabled_ && (x11_ || wayland_session_) && !RegisterShortcut()) {
     shortcut_key_ = old_key;
     shortcut_modifiers_ = old_modifiers;
     RegisterShortcut();
@@ -1182,6 +1207,7 @@ bool DrawerWindow::SetShortcut(guint key, guint modifiers) {
 }
 
 std::string DrawerWindow::ShortcutLabel() const {
+  if (!portal_label_.empty()) return portal_label_;
   std::string label;
   if (shortcut_modifiers_ & kModControl) label += "Ctrl+";
   if (shortcut_modifiers_ & kModAlt) label += "Alt+";

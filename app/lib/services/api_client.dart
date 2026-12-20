@@ -678,7 +678,7 @@ class ApiClient {
       }
     }
     if (cancel.isCancelled) throw TransferCancelledException();
-    final plan = await getDownloadPlan(id, requesterDeviceId: device);
+    final plan = await getDownloadPlan(id, requesterDeviceId: device, cancelToken: cancel);
     if (item.id != id || !item.cloudReady || item.size != size || plan.itemId != id ||
         plan.cloud?.contentSha256 != hash || (plan.cloud?.url.isEmpty ?? true)) {
       throw const FormatException('Unverified cloud copy');
@@ -974,25 +974,39 @@ class ApiClient {
     String itemId, {
     required String requesterDeviceId,
     bool preferReplica = true,
+    TransferCancelToken? cancelToken,
   }) async {
     final uri = Uri.parse(
       '$_cleanBase/api/drawer/items/$itemId/download-plan?prefer_replica=$preferReplica&requester_device_id=${Uri.encodeQueryComponent(requesterDeviceId)}',
     );
-    final resp = await http.get(uri, headers: _headers());
-    _check(resp);
-    return DownloadPlan.fromJson(jsonDecode(resp.body) as Map<String, dynamic>);
+    if (cancelToken?.isCancelled ?? false) throw TransferCancelledException();
+    final client = http.Client();
+    cancelToken?.attach(client.close);
+    try {
+      final resp = await client.get(uri, headers: _headers()).timeout(const Duration(seconds: 30));
+      if (cancelToken?.isCancelled ?? false) throw TransferCancelledException();
+      _check(resp);
+      return DownloadPlan.fromJson(jsonDecode(resp.body) as Map<String, dynamic>);
+    } catch (_) {
+      if (cancelToken?.isCancelled ?? false) throw TransferCancelledException();
+      rethrow;
+    } finally {
+      client.close();
+    }
   }
 
   Future<String> downloadFromCloud({
     required CloudDownloadInfo cloud,
     required String destPath,
+    int? expectedSize,
     void Function(int received, int total)? onProgress,
     TransferCancelToken? cancelToken,
   }) async {
     final uri = cloud.isDirectUrl
         ? Uri.parse(cloud.url)
         : _serverPath(cloud.url);
-    final client = _createHttpClient();
+    const idleTimeout = Duration(seconds: 30);
+    final client = _createHttpClient()..connectionTimeout = idleTimeout;
     cancelToken?.attach(() => client.close(force: true));
     IOSink? sink;
     Directory? staging;
@@ -1005,8 +1019,9 @@ class ApiClient {
         req.headers.set('Authorization', 'Bearer $token');
         req.headers.set('Accept-Language', AppLocale.tag);
       }
-      final resp = await req.close();
-      if (resp.statusCode < 200 || resp.statusCode >= 300) {
+      final resp = await req.close().timeout(idleTimeout);
+      // No Range was requested. A 206 response is not a complete copy.
+      if (resp.statusCode != HttpStatus.ok) {
         throw HttpException('Cloud download failed (${resp.statusCode})');
       }
       final total = resp.contentLength > 0 ? resp.contentLength : 0;
@@ -1016,7 +1031,7 @@ class ApiClient {
       final partial = File('${staging.path}/download.part');
       sink = partial.openWrite();
       var received = 0;
-      await for (final chunk in resp) {
+      await for (final chunk in resp.timeout(idleTimeout)) {
         if (cancelToken?.isCancelled ?? false) {
           throw TransferCancelledException();
         }
@@ -1028,6 +1043,9 @@ class ApiClient {
       await sink.close();
       sink = null;
       if (cancelToken?.isCancelled ?? false) throw TransferCancelledException();
+      if (expectedSize != null && received != expectedSize) {
+        throw FormatException(l10n.cloudChecksumMismatch);
+      }
       if (cloud.contentSha256 case final expected?) {
         final actual = await _computeFileSha256Cancellable(partial.path, cancelToken);
         if (actual != expected) throw FormatException(l10n.cloudChecksumMismatch);
@@ -1045,7 +1063,7 @@ class ApiClient {
       }
       rethrow;
     } finally {
-      client.close();
+      client.close(force: true);
       try {
         if (staging != null && await staging.exists()) {
           await staging.delete(recursive: true);

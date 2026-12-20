@@ -13,7 +13,7 @@ import tempfile
 from threading import Thread
 
 
-def check_upgrade(package, driver, root):
+def check_upgrade(package, driver, root, appimage):
     home = root / "home"
     data = home / ".local/share"
     launch = home / ".local/bin/dropdrawer"
@@ -118,6 +118,16 @@ def check_upgrade(package, driver, root):
         assert run_until_registered([launch, package], updating=True) == node
         assert hashlib.sha256(binary.read_bytes()).digest() == expected
         check_data()
+        # Run the real AppImage without requiring FUSE on the CI runner.
+        target = home / "DropDrawer.AppImage"
+        shutil.copyfile(appimage, target)
+        target.chmod(0o755)
+        previous = target.stat().st_ino
+        env.update(APPIMAGE=str(target), APPIMAGE_EXTRACT_AND_RUN="1")
+        assert run_until_registered([driver, appimage], updating=True) == node
+        assert target.stat().st_ino != previous and os.access(target, os.X_OK)
+        assert target.read_bytes() == appimage.read_bytes()
+        check_data()
         assert all((folder / "keep").read_text() == "keep me" for folder in backups)
         subprocess.run([installer, "--uninstall"], env=env, check=True)
         check_data()
@@ -127,4 +137,5 @@ def check_upgrade(package, driver, root):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="dropdrawer-upgrade-") as temp:
-        check_upgrade(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), Path(temp))
+        check_upgrade(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), Path(temp),
+                      Path(sys.argv[3]).resolve())

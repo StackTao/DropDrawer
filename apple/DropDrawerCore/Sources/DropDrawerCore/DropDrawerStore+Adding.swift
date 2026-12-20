@@ -26,7 +26,7 @@ extension DropDrawerStore {
         // Queued share-extension entries always go to the account's own drawer.
         let space = retryKey == nil ? teamId : nil
         do {
-            let sealed = try sealNewItem(plainSize: size, text: trimmed, thumbnail: nil, forTeam: space != nil)
+            let sealed = try sealNewItem(plainSize: size, text: trimmed, thumbnail: nil, teamId: space)
             let created = try await api.createItem(
                 deviceId: deviceId,
                 kind: "text",
@@ -43,8 +43,10 @@ extension DropDrawerStore {
                 encryption: sealed.record
             )
             guard self.api === api else { return false }
-            items.removeAll { $0.id == created.id }
-            items.insert(e2ee.readable(created), at: 0)
+            if teamId == created.teamId {
+                items.removeAll { $0.id == created.id }
+                items.insert(e2ee.readable(created), at: 0)
+            }
             showToast(String(localized: "已同步文本", bundle: Bundle.module))
             return true
         } catch {
@@ -56,6 +58,8 @@ extension DropDrawerStore {
 
     public func addFiles(_ urls: [URL]) async {
         guard let api, deviceId != nil else { return }
+        // Staging and uploading can outlast the drawer selection.
+        let space = teamId, targets = activeSendTargets
         appendDiagnosticLog(String(localized: "开始导入 \(urls.count) 个文件", bundle: Bundle.module))
         var staged: [(file: URL, pending: PendingDrop)] = []
         for source in urls {
@@ -78,7 +82,8 @@ extension DropDrawerStore {
         }
         for entry in staged {
             guard self.api === api else { return }
-            _ = await addFile(entry.file, preferredName: entry.pending.name, stagedDrop: entry.pending)
+            _ = await addFile(entry.file, preferredName: entry.pending.name, space: space,
+                              targets: targets, stagedDrop: entry.pending)
         }
     }
 
@@ -86,7 +91,8 @@ extension DropDrawerStore {
         _ sourceURL: URL,
         preferredName: String? = nil,
         retryKey: String? = nil,
-        queuedTargets: [String]? = nil,
+        space: String?,
+        targets: [String],
         stagedDrop: PendingDrop? = nil
     ) async -> Bool {
         guard let api, let deviceId else { return false }
@@ -122,8 +128,7 @@ extension DropDrawerStore {
                 }
             }
 
-            let space = retryKey == nil ? teamId : nil
-            let sealed = try sealNewItem(plainSize: size, text: nil, thumbnail: thumb, forTeam: space != nil, name: name)
+            let sealed = try sealNewItem(plainSize: size, text: nil, thumbnail: thumb, teamId: space, name: name)
             // An encrypted name stays on this device; the server keeps a placeholder.
             let nameSealed = sealed.record?.sealedName != nil
             let created = e2ee.readable(try await api.createItem(
@@ -136,7 +141,7 @@ extension DropDrawerStore {
                 transferMode: canUploadToCloud ? transferMode : "p2p_only",
                 ttlHours: defaultTtlHours > 0 ? defaultTtlHours : nil,
                 retryKey: retryKey,
-                targetDeviceIds: queuedTargets ?? activeSendTargets,
+                targetDeviceIds: targets,
                 teamId: space,
                 encryption: sealed.record
             ))
@@ -151,8 +156,10 @@ extension DropDrawerStore {
             } else {
                 localCopy = sourceURL
             }
-            items.removeAll { $0.id == created.id }
-            items.insert(created, at: 0)
+            if teamId == created.teamId {
+                items.removeAll { $0.id == created.id }
+                items.insert(created, at: 0)
+            }
             // Remove the placeholder row before cloud upload starts so the
             // list never shows both "正在加入…" and the uploading item row.
             pendingDrops.removeAll { $0.id == pending.id }
@@ -165,7 +172,7 @@ extension DropDrawerStore {
 
             if created.cloudReady { return true }
             if created.transferMode != "p2p_only" && canUploadToCloud {
-                await cacheItemToCloud(itemId: created.id, fileURL: localCopy)
+                await cacheItemToCloud(created, fileURL: localCopy)
             } else if shouldUploadCloud && !canUploadToCloud {
                 showToast(String(localized: "服务器已关闭云端上传，文件将只通过 P2P 传输", bundle: Bundle.module))
             } else {
@@ -231,6 +238,12 @@ extension DropDrawerStore {
     }
 
     public func cacheItemToCloud(itemId: String, fileURL: URL) async {
+        guard let item = items.first(where: { $0.id == itemId }) else { return }
+        await cacheItemToCloud(item, fileURL: fileURL)
+    }
+
+    private func cacheItemToCloud(_ item: DrawerItem, fileURL: URL) async {
+        let itemId = item.id
         guard let api, activeCancelTokens[itemId] == nil else { return }
         guard canUploadToCloud else {
             showToast(String(localized: "服务器已关闭云端上传，请使用设备间 P2P 传输", bundle: Bundle.module))
@@ -263,7 +276,7 @@ extension DropDrawerStore {
         }
         do {
             // Encrypted items upload an encrypted copy.
-            let source = try await uploadCopy(itemId: itemId, file: fileURL)
+            let source = try await uploadCopy(item: item, file: fileURL)
             upload = source
             let updated = try await api.uploadItemFile(
                 itemId: itemId,

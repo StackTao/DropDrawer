@@ -6,6 +6,12 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use super::{Database, parse_ts};
 
+pub enum RoleChange {
+    Updated,
+    NotFound,
+    NeedsTeamKey,
+}
+
 /// Most members one team can have.
 pub const MAX_TEAM_MEMBERS: i64 = 200;
 /// Most teams one account can belong to.
@@ -103,6 +109,8 @@ pub struct TeamRow {
     pub name: String,
     pub role: TeamRole,
     pub member_count: i64,
+    pub key_epoch: i64,
+    pub rotation_pending: bool,
     pub created_at: DateTime<Utc>,
 }
 
@@ -168,15 +176,17 @@ impl Database {
         )?;
         audit(&tx, id, owner_user_id, "team.create", None, None)?;
         tx.commit()?;
-        Ok(Some(TeamRow { id: id.into(), name: name.into(), role: TeamRole::Owner, member_count: 1, created_at: now }))
+        Ok(Some(TeamRow { id: id.into(), name: name.into(), role: TeamRole::Owner, member_count: 1, key_epoch: 0, rotation_pending: false, created_at: now }))
     }
 
     pub fn list_teams_for_user(&self, user_id: &str) -> anyhow::Result<Vec<TeamRow>> {
         let conn = self.lock_conn();
         let mut stmt = conn.prepare(
             "SELECT t.id, t.name, m.role, t.created_at,
-                    (SELECT COUNT(*) FROM team_members c WHERE c.team_id = t.id)
+                    (SELECT COUNT(*) FROM team_members c WHERE c.team_id = t.id),
+                    COALESCE(k.epoch, 0), COALESCE(k.pending, 0)
              FROM team_members m JOIN teams t ON t.id = m.team_id
+             LEFT JOIN team_keys k ON k.team_id = t.id
              WHERE m.user_id = ?1 ORDER BY t.created_at, t.id",
         )?;
         let rows = stmt.query_map(params![user_id], |row| {
@@ -186,6 +196,8 @@ impl Database {
                 role: TeamRole::from_stored(&row.get::<_, String>(2)?),
                 created_at: parse_ts(&row.get::<_, String>(3)?),
                 member_count: row.get(4)?,
+                key_epoch: row.get(5)?,
+                rotation_pending: row.get(6)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -342,7 +354,7 @@ impl Database {
 
     /// Changes a member's role. Making someone the owner hands ownership over:
     /// the previous owner becomes an admin.
-    pub fn set_team_member_role(&self, team_id: &str, user_id: &str, role: TeamRole, actor: &str) -> anyhow::Result<bool> {
+    pub fn set_team_member_role(&self, team_id: &str, user_id: &str, role: TeamRole, actor: &str) -> anyhow::Result<RoleChange> {
         let mut conn = self.lock_conn();
         let tx = conn.transaction()?;
         let current: Option<String> = tx
@@ -353,9 +365,21 @@ impl Database {
             )
             .optional()?;
         if current.is_none() {
-            return Ok(false);
+            return Ok(RoleChange::NotFound);
         }
         if role == TeamRole::Owner {
+            // The departing owner could otherwise leave no admin able to rotate.
+            let needs_key: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM team_keys WHERE team_id=?1) AND NOT EXISTS(
+                    SELECT 1 FROM team_key_grants g JOIN e2ee_device_keys k
+                    ON k.device_id=g.device_id AND k.user_id=g.user_id AND k.public_key=g.public_key
+                    WHERE g.team_id=?1 AND g.user_id=?2 AND k.wrapped_account_key IS NOT NULL)",
+                params![team_id, user_id],
+                |row| row.get(0),
+            )?;
+            if needs_key {
+                return Ok(RoleChange::NeedsTeamKey);
+            }
             tx.execute(
                 "UPDATE team_members SET role = 'admin' WHERE team_id = ?1 AND role = 'owner'",
                 params![team_id],
@@ -370,7 +394,7 @@ impl Database {
         )?;
         audit(&tx, team_id, actor, "member.role", Some(user_id), Some(role.as_str()))?;
         tx.commit()?;
-        Ok(true)
+        Ok(RoleChange::Updated)
     }
 
     /// Records an action on the team's items or shares. `detail` must never

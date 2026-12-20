@@ -184,6 +184,11 @@ rm -rf "$STAGING_DIR"
 echo "Built Release app: $APP_BUNDLE"
 echo "Built DMG installer: $DMG_PATH"
 
+if [[ "$APPLE_DEVELOPMENT" == true ]]; then
+  codesign --force --timestamp=none --sign "$SIGN_ID" "$DMG_PATH"
+  codesign --verify --strict "$DMG_PATH"
+fi
+
 if [[ "$NOTARIZE" == "true" ]]; then
   if [[ -n "$SIGN_ID" ]]; then
     codesign --force --timestamp --sign "$SIGN_ID" "$DMG_PATH"

@@ -76,14 +76,41 @@ struct E2eeRotationTests {
         return try JSONDecoder().decode(ShareLinkInfo.self, from: JSONSerialization.data(withJSONObject: obj))
     }
 
+    @Test("Encrypted downloads keep the final file and discard only the staging copy")
+    func encryptedCloudDownload() async throws {
+        let store = try signedInStore()
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let dest = dir.appendingPathComponent("报告.pdf")
+        let sealed = store.sealedDownloadURL(for: dest, itemId: "f1")
+        let bytes = Data("download".utf8)
+        let key = try #require(store.e2ee.accountKey)
+        let content = try E2eeCrypto.newContent(accountKey: key, keyEpoch: 1, plainSize: Int64(bytes.count))
+        try bytes.write(to: dest)
+        try E2eeCrypto.sealFile(contentKey: content.contentKey, input: dest, output: sealed)
+        try FileManager.default.removeItem(at: dest)
+        try await store.openDownload(content.record, teamId: nil, sealed: sealed, dest: dest)
+        #expect(try Data(contentsOf: dest) == bytes)
+        #expect(!FileManager.default.fileExists(atPath: sealed.path))
+
+        try Data().write(to: sealed)
+        await #expect(throws: (any Error).self) {
+            try await store.openDownload(content.record, teamId: nil, sealed: sealed, dest: dest)
+        }
+        #expect(try Data(contentsOf: dest) == bytes)
+        #expect(!FileManager.default.fileExists(atPath: sealed.path))
+    }
+
     @Test("File names are sealed under the item's key and opened on arrival")
     func sealedNames() throws {
         let store = try signedInStore()
-        let sealed = try store.sealNewItem(plainSize: 10, text: nil, thumbnail: nil, forTeam: false, name: "报告.pdf")
+        let sealed = try store.sealNewItem(plainSize: 10, text: nil, thumbnail: nil, teamId: nil, name: "报告.pdf")
         let record = try #require(sealed.record)
         let ck = try E2eeCrypto.contentKey(accountKey: store.e2ee.accountKey!, record: record)
         #expect(String(decoding: try E2eeCrypto.openBytes(contentKey: ck, record.sealedName!), as: UTF8.self) == "报告.pdf")
-        #expect(try store.sealNewItem(plainSize: 10, text: nil, thumbnail: nil, forTeam: true, name: "a").record == nil)
+        store.teams = [TeamInfo(id: "t", name: "Team", role: .owner, memberCount: 1)]
+        #expect(try store.sealNewItem(plainSize: 10, text: nil, thumbnail: nil, teamId: "t", name: "a").record == nil)
 
         let stored = try item(record, name: DrawerItem.sealedFileName)
         #expect(stored.isLocked && stored.sealedName == record.sealedName)

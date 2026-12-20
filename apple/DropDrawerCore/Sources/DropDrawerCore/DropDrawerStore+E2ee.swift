@@ -7,6 +7,7 @@ extension DropDrawerStore {
     private func saveE2eeKeys(_ keys: E2eeKeys) throws {
         guard let userId = user?.id else { return }
         try e2eeKeyStore.write(keys, server: serverUrl, user: userId)
+        if keys.accountKey == nil { e2ee.teamKeys.removeAll() }
         e2ee.keys = keys
     }
 
@@ -133,15 +134,17 @@ extension DropDrawerStore {
             }
             guard self.api === api else { return }
             let rotated = wasEnabled && previousEpoch != state.keyEpoch
+            let unlocked = e2ee.accountKey == nil && own.accountKey != nil
             if storedKeys != own {
                 try saveE2eeKeys(own)
             } else {
                 e2ee.keys = own
             }
             e2ee.state = state
+            if unlocked { await syncTeamKeys() }
             openLockedItems()
             // Rotation re-wrapped every item's content key: fetch the new records.
-            if rotated { await reloadE2eeItems() }
+            if rotated { await reloadCurrentItems() }
         } catch {
             guard self.api === api else { return }
             e2eeRefreshError = error.localizedDescription
@@ -210,6 +213,7 @@ extension DropDrawerStore {
             wrappedAccountKey: try E2eeCrypto.seal(publicKey: keys.publicKey, accountKey: accountKey),
             keyEpoch: epoch)
         try saveE2eeKeys(keys.with(accountKey: accountKey, epoch: epoch))
+        await syncTeamKeys()
         e2eeRefreshError = nil
         openLockedItems()
     }
@@ -227,15 +231,18 @@ extension DropDrawerStore {
     /// what the server stores; `text` and `thumbnail` are ciphertext when
     /// encrypted.
     /// A file's `name` is encrypted too.
-    func sealNewItem(plainSize: Int64, text: String?, thumbnail: String?, forTeam: Bool, name: String? = nil)
+    func sealNewItem(plainSize: Int64, text: String?, thumbnail: String?, teamId: String?, name: String? = nil)
         throws -> (size: Int64, text: String?, thumbnail: String?, record: ItemEncryption?)
     {
-        if forTeam || (!e2ee.state.enabled && (e2ee.stateKnown || !e2ee.serverSupports)) {
+        let team = teams.first { $0.id == teamId }
+        if teamId != nil && (team == nil || team?.rotationPending == true) { throw E2eeError.keyChanged }
+        if team?.keyEpoch == 0 || (teamId == nil && !e2ee.state.enabled && (e2ee.stateKnown || !e2ee.serverSupports)) {
             return (plainSize, text, thumbnail, nil)
         }
-        guard e2ee.status == .ready, let accountKey = e2ee.accountKey else { throw E2eeError.needsKey }
+        guard e2ee.status == .ready else { throw E2eeError.needsKey }
+        let accountKey = try e2ee.spaceKey(teamId, team?.keyEpoch)
         let content = try E2eeCrypto.newContent(
-            accountKey: accountKey, keyEpoch: e2ee.keys?.accountEpoch ?? e2ee.state.keyEpoch, plainSize: plainSize, name: name)
+            accountKey: accountKey, keyEpoch: team?.keyEpoch ?? e2ee.keys?.accountEpoch ?? e2ee.state.keyEpoch, plainSize: plainSize, name: name)
         let sealedText = try text.map { try E2eeCrypto.sealBytes(contentKey: content.contentKey, Data($0.utf8)) }
         let sealedThumb = try thumbnail.flatMap { Data(base64Encoded: $0) }
             .map { try E2eeCrypto.sealBytes(contentKey: content.contentKey, $0) }
@@ -244,12 +251,13 @@ extension DropDrawerStore {
 
     /// For an encrypted item, an encrypted copy of `file` to upload (the
     /// caller deletes it); plain items upload `file` itself.
-    func uploadCopy(itemId: String, file: URL) async throws -> URL {
-        guard let record = items.first(where: { $0.id == itemId })?.encryption else { return file }
-        guard let accountKey = e2ee.accountKey else { throw E2eeError.needsKey }
+    func uploadCopy(item: DrawerItem, file: URL) async throws -> URL {
+        guard let record = item.encryption else { return file }
+        let teamId = item.teamId
+        let accountKey = try e2ee.spaceKey(teamId, record.keyEpoch)
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("e2ee_uploads", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let out = dir.appendingPathComponent("\(itemId).dde1")
+        let out = dir.appendingPathComponent("\(item.id).dde1")
         try? FileManager.default.removeItem(at: out)
         let ck = try E2eeCrypto.contentKey(accountKey: accountKey, record: record)
         try await Task.detached(priority: .userInitiated) {
@@ -264,11 +272,12 @@ extension DropDrawerStore {
         dest.deletingLastPathComponent().appendingPathComponent(".\(dest.lastPathComponent).\(itemId).dde1")
     }
 
-    /// Decrypts a downloaded copy into `dest`: through a temporary file in the
+    /// Consumes the sealed download and decrypts it through a temporary file in the
     /// same folder, moved into place, so a failure never leaves a half file
     /// or touches what was there.
-    func openDownload(_ record: ItemEncryption, sealed: URL, dest: URL) async throws {
-        guard let accountKey = e2ee.accountKey else { throw E2eeError.needsKey }
+    func openDownload(_ record: ItemEncryption, teamId: String?, sealed: URL, dest: URL) async throws {
+        defer { try? FileManager.default.removeItem(at: sealed) }
+        let accountKey = try e2ee.spaceKey(teamId, record.keyEpoch)
         let ck = try E2eeCrypto.contentKey(accountKey: accountKey, record: record)
         let tmp = dest.deletingLastPathComponent().appendingPathComponent(".\(dest.lastPathComponent).dropdrawer-open")
         try? FileManager.default.removeItem(at: tmp)

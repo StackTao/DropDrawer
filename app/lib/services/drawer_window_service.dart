@@ -783,13 +783,13 @@ class DrawerWindowService {
 
   Future<void> setHotkeyEnabled(bool enabled) async {
     hotkeyEnabled = enabled;
-    if (!supportsEdgeDrawer) return;
+    if (!hasDesktopChannel) return;
     await _channel.invokeMethod('setHotkeyEnabled', {'enabled': enabled});
     onStateChanged?.call();
   }
 
   Future<Map<String, dynamic>> recordHotkeyNative() async {
-    if (!supportsEdgeDrawer) return {'recorded': false};
+    if (!hasDesktopChannel) return {'recorded': false};
     final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('startHotkeyRecording');
     final map = raw != null ? Map<String, dynamic>.from(raw) : {'recorded': false};
     if (map['label'] is String) {
@@ -800,7 +800,7 @@ class DrawerWindowService {
   }
 
   Future<void> cancelHotkeyRecording() async {
-    if (!supportsEdgeDrawer) return;
+    if (!hasDesktopChannel) return;
     try {
       await _channel.invokeMethod('cancelHotkeyRecording');
     } catch (_) {}
@@ -810,7 +810,7 @@ class DrawerWindowService {
     required int keyCode,
     required List<String> modifiers,
   }) async {
-    if (!supportsEdgeDrawer) return false;
+    if (!hasDesktopChannel) return false;
     final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
       'setHotkeyPreset',
       {'keyCode': keyCode, 'modifiers': modifiers},

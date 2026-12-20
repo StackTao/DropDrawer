@@ -75,6 +75,8 @@ extension DropDrawerStore {
         await refreshedConfig
         await refreshedE2ee
         guard self.api === api else { return }
+        await syncTeamKeys()
+        guard self.api === api else { return }
         openLockedItems()
         reRegisterLocalFilesForP2P()
         resumePendingCloudUploads()

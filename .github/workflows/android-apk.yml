@@ -156,15 +156,24 @@ jobs:
           cp build/app/outputs/bundle/release/app-release.aab ../dist/DropDrawer-Android-Play.aab
           ls -lh ../dist/*.apk ../dist/*.aab
 
+      - name: Remove distribution signing file
+        if: always() && inputs.release_tag != ''
+        run: rm -f "$RUNNER_TEMP/dropdrawer-release.keystore"
+
+      - name: Verify both direct APKs upgrade the latest public release
+        if: inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --pattern 'DropDrawer-Android-*.apk' --dir "$RUNNER_TEMP/previous"
+          tools="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)"
+          python3 scripts/check_android_upgrade.py "$(dirname "$tools")" "$RUNNER_TEMP/previous" dist
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: DropDrawer-Android-Play
           path: dist/DropDrawer-Android-Play.aab
           if-no-files-found: error
-
-      - name: Remove distribution signing file
-        if: always() && inputs.release_tag != ''
-        run: rm -f "$RUNNER_TEMP/dropdrawer-release.keystore"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

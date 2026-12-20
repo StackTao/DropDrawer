@@ -91,14 +91,13 @@ extension DrawerTransfers on DropDrawerController {
     final toResume = <({String itemId, String path, String? backendId})>[];
     for (final entry in _pendingCloudUploads.entries.toList()) {
       final item = itemsById[entry.key];
-      if (item == null ||
-          item.cloudReady ||
-          !File(entry.value.path).existsSync()) {
+      // A snapshot only covers one drawer. Another team's file may still be pending.
+      if (item?.cloudReady == true || !File(entry.value.path).existsSync()) {
         _pendingCloudUploads.remove(entry.key);
         changed = true;
         continue;
       }
-      if (!_activeCancelTokens.containsKey(entry.key)) {
+      if (item != null && !_activeCancelTokens.containsKey(entry.key)) {
         toResume.add((
           itemId: entry.key,
           path: entry.value.path,
@@ -216,7 +215,9 @@ extension DrawerTransfers on DropDrawerController {
     File? upload;
     try {
       // Encrypted items upload an encrypted copy.
-      upload = await _uploadCopy(itemId, file, item?.encryption);
+      // Only legacy servers without E2EE can safely resume without metadata.
+      if (item == null && e2ee.serverSupports) throw StateError(l10n.e2eeNeedsKey);
+      upload = await _uploadCopy(itemId, file, item?.encryption, item?.teamId);
       await api.uploadItemFile(
         itemId: itemId,
         file: upload,
@@ -330,7 +331,7 @@ extension DrawerTransfers on DropDrawerController {
     final record = item.encryption;
     if (record != null) {
       try {
-        e2ee.contentKeyFor(record);
+        e2ee.contentKeyFor(record, team: item.teamId);
       } catch (_) {
         setBanner(l10n.e2eeNeedsKey);
         return;
@@ -382,6 +383,7 @@ extension DrawerTransfers on DropDrawerController {
         item.id,
         requesterDeviceId: deviceId!,
         preferReplica: preferReplica && !cloudOnly,
+        cancelToken: cancel,
       );
       var plan = await fetchPlan();
       // Presence can briefly disappear while the source WebSocket reconnects.
@@ -444,6 +446,7 @@ extension DrawerTransfers on DropDrawerController {
           destPath,
           cancel,
           encryption: item.encryption,
+          team: item.teamId,
         );
         return;
       }
@@ -476,6 +479,7 @@ extension DrawerTransfers on DropDrawerController {
     String destPath,
     TransferCancelToken cancelToken, {
     ItemEncryption? encryption,
+    String? team,
   }) async {
     final sw = Stopwatch()..start();
     // Encrypted content lands beside the destination first, then is
@@ -502,6 +506,7 @@ extension DrawerTransfers on DropDrawerController {
       var saved = await _api!.downloadFromCloud(
         cloud: cloud,
         destPath: fetchPath,
+        expectedSize: expectedSize,
         cancelToken: cancelToken,
         onProgress: (rec, tot) {
           if (cancelToken.isCancelled ||
@@ -531,7 +536,7 @@ extension DrawerTransfers on DropDrawerController {
 
       if (encryption != null) {
         try {
-          await _openDownload(encryption, saved, destPath);
+          await _openDownload(encryption, saved, destPath, team);
         } finally {
           unawaited(File(saved).delete().then((_) {}, onError: (Object _) {}));
         }

@@ -18,9 +18,15 @@ require(hasReleaseSigning || releaseSigning.all { it.isNullOrBlank() }) {
 }
 
 // Flutter passes the same base64-encoded defines to Gradle and Dart.
-val distributionChannel = providers.gradleProperty("dart-defines").orNull.orEmpty()
+val dartDefines = providers.gradleProperty("dart-defines").orNull.orEmpty()
     .split(",").filter(String::isNotEmpty)
     .map { Base64.getDecoder().decode(it).toString(Charsets.UTF_8) }
+require(hasReleaseSigning || dartDefines.none {
+    it.startsWith("DROPDRAWER_RELEASE_TAG=") && it.substringAfter('=').isNotBlank()
+}) {
+    "Tagged Android builds require the DropDrawer distribution signing key."
+}
+val distributionChannel = dartDefines
     .lastOrNull { it.startsWith("DROPDRAWER_CHANNEL=") }
     ?.substringAfter('=') ?: "direct"
 val directInstall = distributionChannel == "direct"
@@ -47,6 +53,13 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         buildConfigField("boolean", "DIRECT_INSTALL", directInstall.toString())
+
+        // Flutter's non-split filters include x86_64 even for ARM-only builds.
+        // An ABI with only plugin libraries can be selected ahead of a usable one.
+        val targets = providers.gradleProperty("target-platform").orNull?.split(",")
+        if (targets != null && "android-x64" !in targets) {
+            ndk.abiFilters.remove("x86_64")
+        }
     }
 
     packaging {

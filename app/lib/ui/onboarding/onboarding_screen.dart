@@ -76,6 +76,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         l10n.onboardingShareBody,
       );
     }
+    if (window.isLinux && !window.hasGlobalHotkeyPermission) {
+      return _OnboardingStep(
+        Icons.keyboard_outlined,
+        l10n.onboardingHotkeyTitle,
+        l10n.linuxShortcutGuide,
+      );
+    }
     if (!window.isWindowsLike && !window.hasGlobalHotkeyPermission) {
       return _OnboardingStep(
         Icons.keyboard_command_key,

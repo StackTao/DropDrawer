@@ -88,7 +88,7 @@ pub fn check_item(
     if well_formed { Ok(()) } else { Err(Invalid::Malformed) }
 }
 
-fn is_key_id(id: &str) -> bool {
+pub(crate) fn is_key_id(id: &str) -> bool {
     (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 

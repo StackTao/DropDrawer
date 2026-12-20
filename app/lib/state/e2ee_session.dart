@@ -4,6 +4,7 @@ import 'package:crypto/crypto.dart';
 
 import '../l10n/l10n.dart';
 import '../models/models.dart';
+import '../models/teams.dart';
 import '../services/e2ee_key_store.dart';
 import '../services/p2p_ffi.dart';
 
@@ -49,7 +50,68 @@ class E2eeSession {
   List<E2eeDeviceKey> waitingDevices(String? thisDevice) =>
       state.devices.where((d) => d.waiting && d.deviceId != thisDevice).toList();
 
+  final teamKeys = <String, ({int epoch, String key})>{};
+
+  String _spaceKey(String? team, [int? epoch]) {
+    if (accountKey == null) throw StateError(l10n.e2eeNeedsKey);
+    if (team == null) return accountKey!;
+    final current = teamKeys[team];
+    if (current == null || (epoch != null && epoch != current.epoch)) {
+      throw StateError(l10n.teamKeyLocked);
+    }
+    return current.key;
+  }
+
+  /// The issuing administrator also has a recovery copy wrapped by their AK.
+  void acceptTeamKey(String team, String device, TeamKeyState snapshot) {
+    final previous = teamKeys[team];
+    if (accountKey == null || snapshot.epoch == 0 ||
+        (previous != null && snapshot.epoch < previous.epoch)) {
+      return;
+    }
+    final mine = snapshot.devices.where((d) => d.id == device && d.publicKey == keys?.publicKey).firstOrNull;
+    String? next;
+    if (mine?.sealed != null) {
+      next = open(keys!, mine!.sealed!);
+    } else if (mine != null && snapshot.backup != null && snapshot.backupId != null) {
+      next = _call({'op':'unwrap_content_key','account_key':accountKey!,
+        'key_id':snapshot.backupId,'wrapped_key':snapshot.backup})['content_key'] as String;
+    }
+    if (next == null) {
+      teamKeys.remove(team);
+      return;
+    }
+    if (previous != null && (previous.epoch == snapshot.epoch ? previous.key != next :
+        previous.epoch + 1 != snapshot.epoch ||
+        !rotationIsGenuine(previous.key, next, snapshot.epoch, snapshot.proof ?? ''))) {
+      throw StateError(l10n.teamKeyLocked);
+    }
+    teamKeys[team] = (epoch: snapshot.epoch, key: next);
+  }
+
+  Map<String,dynamic> teamChange(String team, String device, TeamKeyState snapshot, {TeamKeyDevice? approve}) {
+    final mine = snapshot.devices.where((d) => d.id == device && d.publicKey == keys?.publicKey).firstOrNull;
+    if (mine == null || accountKey == null) throw StateError(l10n.teamKeyLocked);
+    final old = snapshot.epoch == 0 ? null : _spaceKey(team, snapshot.epoch);
+    final replace = old == null || snapshot.pending;
+    if (replace == (approve != null)) throw StateError(l10n.teamKeyLocked);
+    final fresh = replace ? newContent(0) : null;
+    final tk = fresh?.contentKey ?? old!;
+    final targets = replace ? snapshot.devices.where((d) => d.approved || d.id == device) : [approve!];
+    return {
+      'expected_epoch':snapshot.epoch,
+      'devices':{for(final d in targets) d.id:{'public_key':d.publicKey,'sealed':seal(d.publicKey,tk)}},
+      if (fresh != null) ...{'backup':fresh.record.wrappedKey,'backup_id':fresh.record.keyId},
+      if (snapshot.pending) ...{
+        'proof':rotationProof(tk, snapshot.epoch+1, previous:old!),
+        'items':{for(final item in snapshot.items) item['id'] as String:
+          rewrap(tk,item['key_id'],item['wrapped_key'],previous:old)},
+      },
+    };
+  }
+
   void reset() {
+    teamKeys.clear();
     _state = null;
     keys = null;
     pairingKeys = null;
@@ -94,15 +156,15 @@ class E2eeSession {
 
   /// A content key for a new item of [plainSize] bytes, with a file's [name]
   /// sealed under it. Needs the account key.
-  SealedContent newContent(int plainSize, {String? name}) {
-    final ck = _call({'op': 'new_content_key', 'account_key': accountKey!});
+  SealedContent newContent(int plainSize, {String? name, String? team}) {
+    final ck = _call({'op': 'new_content_key', 'account_key': _spaceKey(team)});
     final contentKey = ck['content_key'] as String;
     return (
       contentKey: contentKey,
       record: ItemEncryption(
         sealedName: name == null ? null : sealBytes(contentKey, utf8.encode(name)),
         chunkSize: e2eeChunkSize,
-        keyEpoch: keys?.accountEpoch ?? state.keyEpoch,
+        keyEpoch: team == null ? keys?.accountEpoch ?? state.keyEpoch : teamKeys[team]!.epoch,
         wrappedKey: ck['wrapped_key'] as String,
         keyId: ck['key_id'] as String,
         plainSize: plainSize,
@@ -118,15 +180,14 @@ class E2eeSession {
   /// A server challenge alone cannot authorize an encrypted P2P pull.
   String pullToken(String itemId, String challenge) {
     if (!challenge.startsWith('ak1:')) return challenge;
-    final key = accountKey;
-    if (key == null) throw StateError(l10n.e2eeNeedsKey);
+    final key = _spaceKey(challenge.startsWith('ak1:team:') ? challenge.split(':')[2] : null);
     final mac = Hmac(sha256, base64Decode(key));
     return base64Encode(mac.convert(utf8.encode('dd-pull-v1:$itemId:$challenge')).bytes);
   }
 
-  String contentKeyFor(ItemEncryption record) => _call({
+  String contentKeyFor(ItemEncryption record, {String? team}) => _call({
     'op': 'unwrap_content_key',
-    'account_key': accountKey!,
+    'account_key': _spaceKey(team, record.keyEpoch),
     'key_id': record.keyId,
     'wrapped_key': record.wrappedKey,
   })['content_key'] as String;
@@ -146,12 +207,12 @@ class E2eeSession {
 
   /// [record]'s content key wrapped for a share link, bound to the link's key
   /// id and the item.
-  String wrapForShare(({String keyId, String key}) share, String itemId, ItemEncryption record) => _call({
+  String wrapForShare(({String keyId, String key}) share, String itemId, ItemEncryption record, {String? team}) => _call({
     'op': 'wrap_for_share',
     'share_key': share.key,
     'share_key_id': share.keyId,
     'item_id': itemId,
-    'content_key': contentKeyFor(record),
+    'content_key': contentKeyFor(record, team: team),
   })['wrapped_key'] as String;
 
   /// base64 `DDE1` ciphertext of [plain].
@@ -182,7 +243,7 @@ class E2eeSession {
     final locked = item.sealedName == null ? item : item.lockedAs(l10n.e2eeLockedFileName);
     if (accountKey == null) return locked;
     try {
-      final ck = contentKeyFor(record);
+      final ck = contentKeyFor(record, team: item.teamId);
       final text = item.sealedText == null ? null : utf8.decode(openBytes(ck, item.sealedText!));
       final thumb = item.sealedThumbnail == null ? null : base64Encode(openBytes(ck, item.sealedThumbnail!));
       final name = item.sealedName == null ? null : utf8.decode(openBytes(ck, item.sealedName!));
@@ -207,9 +268,9 @@ class E2eeSession {
   }
 
   /// [record]'s content key wrapped by [newAccountKey] instead.
-  String rewrap(String newAccountKey, String keyId, String wrappedKey) => _call({
+  String rewrap(String newAccountKey, String keyId, String wrappedKey, {String? previous}) => _call({
     'op': 'rewrap_content_key',
-    'account_key': accountKey!,
+    'account_key': previous ?? accountKey!,
     'new_account_key': newAccountKey,
     'key_id': keyId,
     'wrapped_key': wrappedKey,
@@ -217,9 +278,9 @@ class E2eeSession {
 
   /// Proof, made with the current account key, that this device rotated to
   /// [newAccountKey] at [epoch].
-  String rotationProof(String newAccountKey, int epoch) => _call({
+  String rotationProof(String newAccountKey, int epoch, {String? previous}) => _call({
     'op': 'rotation_proof',
-    'account_key': accountKey!,
+    'account_key': previous ?? accountKey!,
     'new_account_key': newAccountKey,
     'key_epoch': epoch,
   })['proof'] as String;

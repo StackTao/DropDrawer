@@ -95,7 +95,7 @@ pub(super) async fn create_drawer_item(
     crate::access::require_writable(&state.db, &space, &auth.user_id)?;
     let team_id = space.team_id().map(str::to_owned);
     policy::ensure_content_allowed(&state, req.blake3_hash.as_deref(), None)?;
-    let encryption = checked_encryption(&state, &auth.user_id, team_id.is_some(), &req)?;
+    let encryption = checked_encryption(&state, &auth.user_id, team_id.as_deref(), &req)?;
     // The share extension retries queued entries after a lost response. Give one
     // queue entry a stable UUID within this account/device, before checking quota.
     let (id, _retry_lock) = if let Some(key) = headers.get("idempotency-key") {
@@ -175,7 +175,8 @@ pub(super) async fn create_drawer_item(
     if !state.db.create_drawer_item(&row).map_err(internal_err)? {
         // The INSERT compares epochs atomically with the write, including
         // a plaintext request racing the first enable.
-        if team_id.is_none() && state.db.e2ee_account(&auth.user_id).map_err(internal_err)?.map(|a| a.key_epoch)
+        if team_id.is_some() { return Err(team_key_changed()); }
+        if state.db.e2ee_account(&auth.user_id).map_err(internal_err)?.map(|a| a.key_epoch)
             != req.encryption.as_ref().map(|e| e.key_epoch)
         {
             return Err((StatusCode::CONFLICT, t!("加密密钥已更换，请刷新后重试", "The encryption key changed. Refresh and try again.").into()));
@@ -195,24 +196,34 @@ pub(super) async fn create_drawer_item(
     Ok(Json(hydrated))
 }
 
+fn team_key_changed() -> (StatusCode,String) {
+    (StatusCode::CONFLICT,t!("请刷新团队密钥，或联系管理员授权此设备","Refresh team keys or ask an administrator to approve this device").into())
+}
+
 /// The item's encryption record as stored, after checking it fits the
 /// account's keys and the item's size (docs/E2EE.md §4.3).
 fn checked_encryption(
     state: &AppState,
     user_id: &str,
-    team: bool,
+    team: Option<&str>,
     req: &CreateDrawerItemRequest,
 ) -> Result<Option<String>, (StatusCode, String)> {
-    let Some(enc) = &req.encryption else {
-        return Ok(None);
+    let epoch = if let Some(team) = team {
+        let row = state.db.get_team_for_user(team,user_id).map_err(internal_err)?
+            .ok_or_else(crate::access::team_not_found)?;
+        if row.rotation_pending || (row.key_epoch > 0 && req.encryption.is_none()) {
+            return Err(team_key_changed());
+        }
+        if let Some(enc) = &req.encryption {
+            if row.key_epoch == 0 || (req.kind == protocol::DrawerItemKind::File && enc.sealed_name.is_none()) {
+                return Err((StatusCode::BAD_REQUEST,t!("团队加密信息不正确","Invalid team encryption details").into()))
+            }
+        }
+        Some(row.key_epoch)
+    } else {
+        state.db.e2ee_account(user_id).map_err(internal_err)?.map(|a| a.key_epoch)
     };
-    if team {
-        return Err((
-            StatusCode::BAD_REQUEST,
-            t!("团队抽屉暂不支持端到端加密", "Team drawers don't support end-to-end encryption yet").into(),
-        ));
-    }
-    let epoch = state.db.e2ee_account(user_id).map_err(internal_err)?.map(|a| a.key_epoch);
+    let Some(enc) = &req.encryption else {return Ok(None)};
     let text = req.text_content.as_deref();
     match crate::e2ee::check_item(enc, epoch, req.size, text, req.thumbnail_base64.as_deref()) {
         Ok(()) => Ok(Some(serde_json::to_string(enc).map_err(internal_err)?)),

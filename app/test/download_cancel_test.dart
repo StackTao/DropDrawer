@@ -9,6 +9,53 @@ import 'package:dropdrawer_app/services/api_client.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('cancelling while waiting for a download plan closes the pending request', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final started = Completer<void>();
+    server.listen((req) => started.complete());
+    final cancel = TransferCancelToken();
+    final api = ApiClient(baseUrl: 'http://127.0.0.1:${server.port}');
+    final plan = api.getDownloadPlan('item', requesterDeviceId: 'test', cancelToken: cancel);
+    final result = expectLater(
+      plan.timeout(const Duration(seconds: 3)),
+      throwsA(isA<TransferCancelledException>()),
+    );
+    await started.future.timeout(const Duration(seconds: 2));
+    cancel.cancel();
+    await result;
+  });
+
+  for (final status in [HttpStatus.ok, HttpStatus.partialContent]) {
+    test('cloud HTTP $status with a partial body preserves the destination', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((req) {
+        req.response.statusCode = status;
+        if (status == HttpStatus.partialContent) {
+          req.response.headers.set('Content-Range', 'bytes 0-2/8');
+        }
+        req.response.write('abc');
+        req.response.close();
+      });
+      final dir = await Directory.systemTemp.createTemp();
+      addTearDown(() => dir.delete(recursive: true));
+      final dest = await File('${dir.path}/original').writeAsString('original');
+      final url = 'http://127.0.0.1:${server.port}';
+      final result = ApiClient(baseUrl: url).downloadFromCloud(
+        cloud: CloudDownloadInfo(url: url, isDirectUrl: true, backendName: 'test'),
+        destPath: dest.path,
+        expectedSize: 8,
+      );
+      await expectLater(
+        result,
+        status == HttpStatus.ok ? throwsFormatException : throwsA(isA<HttpException>()),
+      );
+      expect(await dest.readAsString(), 'original');
+      expect(await dir.list().length, 1);
+    });
+  }
+
   test('a cloud integrity failure preserves the original file', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => server.close(force: true));

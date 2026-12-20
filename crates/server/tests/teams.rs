@@ -472,3 +472,149 @@ fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
         })
         .collect()
 }
+
+#[tokio::test]
+async fn encrypted_team_approvals_removal_and_rotation() {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let (app, _, _tmp) = server();
+    let key = |n, len| STANDARD.encode(vec![n; len]);
+    let owner = register(&app, "owner").await;
+    let member = register(&app, "member").await;
+    let team = create_team(&app, &owner, "Encrypted").await;
+    let endpoint = format!("/api/teams/{team}/keys");
+    let items = format!("/api/drawer/items?space=team:{team}");
+    assert_eq!(get(&app, &endpoint, &member).await.0, StatusCode::NOT_FOUND);
+    let code = invite(&app, &owner, &team, json!({})).await;
+    join(&app, &member, &code).await;
+    let mut devices = vec![];
+    for (user, n) in [(&owner, 1), (&member, 2)] {
+        let (_, d) = post(
+            &app,
+            "/api/devices",
+            user,
+            json!({"name":"Mac","platform":"macos"}),
+        )
+        .await;
+        assert_eq!(
+            post(
+                &app,
+                "/api/e2ee/enable",
+                user,
+                json!({
+                    "device_id":d["id"], "public_key":key(n,32), "wrapped_account_key":key(3,80),
+                    "recovery_wrapped_key":key(4,60)
+                })
+            )
+            .await
+            .0,
+            StatusCode::OK
+        );
+        devices.push(d["id"].as_str().unwrap().to_owned());
+    }
+    let (a, b) = (&devices[0], &devices[1]);
+    let grant = |n| json!({"public_key":key(n,32),"sealed":key(n,80)});
+    let mut change = json!({"expected_epoch":0,"devices":{a:grant(1)},"items":{},
+        "backup_id":"backup","backup":key(5,60)});
+    assert_eq!(
+        post(&app, &endpoint, &member, change.clone()).await.0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        post(&app, &endpoint, &owner, change.clone()).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        post(&app, &endpoint, &owner, change.clone()).await.0,
+        StatusCode::CONFLICT
+    );
+    let plain = json!({"kind":"text","name":"text","size":5,"text_content":"hello","device_id":a,"transfer_mode":"cloud_cached"});
+    assert_eq!(
+        post(&app, &items, &owner, plain).await.0,
+        StatusCode::CONFLICT
+    );
+    let mut file = json!({"kind":"file","name":"encrypted","size":38,"device_id":b,"transfer_mode":"cloud_cached",
+        "encryption":{"scheme":"dde1","plain_size":5,"key_id":"test","key_epoch":1,"chunk_size":4096,
+        "wrapped_key":key(8,60),"sealed_name":STANDARD.encode([b"DDE1".as_slice(), &[0;34]].concat())}});
+    assert_eq!(
+        post(&app, &items, &member, file.clone()).await.0,
+        StatusCode::CONFLICT
+    );
+    let (_, members) = get(&app, &format!("/api/teams/{team}/members"), &owner).await;
+    let uid = members
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["username"] == "member")
+        .unwrap()["user_id"]
+        .as_str()
+        .unwrap();
+    // The only key holder must not hand over the team and leave it locked.
+    let handover = format!("/api/teams/{team}/members/{uid}");
+    let next = Some(json!({"role":"owner"}));
+    assert_eq!(
+        call(&app, Method::PATCH, &handover, Some(&owner), next).await.0,
+        StatusCode::CONFLICT
+    );
+    let approve = json!({"expected_epoch":1,"devices":{b:grant(2)},"items":{}});
+    assert_eq!(
+        post(&app, &endpoint, &owner, approve.clone()).await.0,
+        StatusCode::OK
+    );
+    let (_, own) = get(&app, &endpoint, &member).await;
+    assert_eq!(own["devices"].as_array().unwrap().len(), 1);
+    assert_eq!(own["devices"][0]["sealed"], key(2, 80));
+    assert!(own["backup"].is_null());
+    let (status, created) = post(&app, &items, &member, file.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{created}");
+    let id = created["id"].as_str().unwrap();
+    assert_eq!(
+        call(
+            &app,
+            Method::DELETE,
+            &format!("/api/teams/{team}/members/{uid}"),
+            Some(&owner),
+            None
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    assert_eq!(get(&app, &endpoint, &member).await.0, StatusCode::NOT_FOUND);
+    file["device_id"] = json!(a);
+    assert_eq!(
+        post(&app, &items, &owner, file.clone()).await.0,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        post(&app, &endpoint, &owner, approve).await.0,
+        StatusCode::CONFLICT
+    );
+    change["expected_epoch"] = json!(1);
+    change["proof"] = json!(key(9, 32));
+    change["devices"][a]["sealed"] = json!(key(10, 80));
+    assert_eq!(
+        post(&app, &endpoint, &owner, change.clone()).await.0,
+        StatusCode::CONFLICT
+    );
+    change["items"] = json!({id:key(11,60)});
+    change["devices"][b] = grant(2);
+    assert_eq!(
+        post(&app, &endpoint, &owner, change.clone()).await.0,
+        StatusCode::CONFLICT
+    );
+    change["devices"].as_object_mut().unwrap().remove(b);
+    assert_eq!(
+        post(&app, &endpoint, &owner, change).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        get(&app, &items, &owner).await.1[0]["encryption"]["wrapped_key"],
+        key(11, 60)
+    );
+    assert_eq!(
+        post(&app, &items, &owner, file.clone()).await.0,
+        StatusCode::CONFLICT
+    );
+    file["encryption"]["key_epoch"] = json!(2);
+    assert_eq!(post(&app, &items, &owner, file).await.0, StatusCode::OK);
+}

@@ -19,18 +19,24 @@ class TeamInfo {
   final String name;
   final TeamRole role;
   final int memberCount;
+  final int keyEpoch;
+  final bool rotationPending;
 
   const TeamInfo({
     required this.id,
     required this.name,
     required this.role,
     required this.memberCount,
+    this.keyEpoch = 0,
+    this.rotationPending = false,
   });
 
   factory TeamInfo.fromJson(Map<String, dynamic> json) => TeamInfo(
     id: json['id'] as String,
     name: json['name'] as String,
     role: TeamRole.parse(json['role'] as String?),
+    keyEpoch: json['key_epoch'] as int? ?? 0,
+    rotationPending: json['rotation_pending'] == true,
     memberCount: (json['member_count'] as num?)?.toInt() ?? 1,
   );
 
@@ -161,3 +167,32 @@ class TeamBranding {
 /// `#rrggbb`, or null for an empty field; anything else is not a color.
 bool isBrandColor(String value) =>
     value.trim().isEmpty || RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(value.trim());
+
+class TeamKeyDevice {
+  final String id, username, name, publicKey;
+  final String? sealed;
+  final bool approved;
+  TeamKeyDevice(Map<String, dynamic> json)
+      : id = json['device_id'] as String,
+        username = json['username'] as String,
+        name = json['name'] as String,
+        publicKey = json['public_key'] as String,
+        approved = json['approved'] == true,
+        sealed = json['sealed'] as String?;
+}
+
+class TeamKeyState {
+  final int epoch;
+  final bool pending;
+  final String? proof, backupId, backup;
+  final List<TeamKeyDevice> devices;
+  final List<Map<String, dynamic>> items;
+  TeamKeyState(Map<String, dynamic> json)
+      : epoch = json['epoch'] as int,
+        pending = json['pending'] == true,
+        proof = json['proof'] as String?,
+        backupId = json['backup_id'] as String?,
+        backup = json['backup'] as String?,
+        devices = (json['devices'] as List).map((d) => TeamKeyDevice(d)).toList(),
+        items = (json['items'] as List).cast<Map<String, dynamic>>();
+}

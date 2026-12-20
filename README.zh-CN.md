@@ -86,7 +86,7 @@ DropDrawer 是一款可自托管的跨平台文件传输与暂存工具。桌面
 - **移动端收发**：Android 和 iOS 支持选取文件或照片、粘贴内容、使用系统分享发送内容，以及将图片保存到相册。Android 支持从系统分享菜单导入，iOS 支持通过「用 DropDrawer 打开」导入文件。
 - **P2P 优先**：基于 iroh QUIC，优先尝试局域网或公网直连，必要时可走加密中继。支持断点续传、BLAKE3 完整性校验、送达回执和双向取消。
 - **自托管和离线取用**：Rust 服务端负责账号、设备在线状态和抽屉同步，可配置 Google Drive、夸克网盘、百度网盘、S3 兼容存储（含 Cloudflare R2）、WebDAV 或服务器本地磁盘。
-- **外链分享**：支持分享单个文件或把多个文件打包。收件人可在浏览器下载，可以设置提取码、有效期、下载次数上限，也可随时撤销链接。管理员可在管理端「文件预览」里选择哪些格式可以预览以及大小上限。默认支持：PDF 连续滚动、缩放和文字搜索（最大 50 MiB）；图片可缩放，含 SVG、TIFF、HEIC（最大 20 MiB）；Office 文档（最大 20 MiB），Word 按页面版式显示，多工作表的表格可切换；文本（最大 2 MiB，UTF-8 或 GB18030），Markdown 渲染、CSV 表格、JSON 树和代码高亮；HTML（最大 2 MiB）；浏览器自带播放器播放视频和音频；ZIP 压缩包浏览；EPUB 电子书；3D 模型（glTF、GLB、STL、OBJ）；字体样张。内置预览在访客浏览器中处理。部分 Office 文件使用阅读视图，排版可能不同。分段读取取决于存储支持，百度和夸克需要整份读取。限次分享可在当前页面重复查看和保存已缓存文件。同页全部文件的预览、重试和下载共用两小时授权。首次读到云端数据、批准局域网发送或展示限次分享中的文字时计一次。刷新后授权丢失。请在到期或刷新前保存。未启用交互时，HTML 仅显示静态内容。[配置独立预览站点](docs/CONFIGURATION.md#交互网页预览)和分享页公网地址后，点击「预览」即可运行可信网页。普通浏览器优先新开标签页，微信和 QQ 在当前页预览。请勿输入敏感信息。
+- **外链分享**：支持分享单个文件或把多个文件打包。收件人可在浏览器下载，可以设置提取码、有效期、下载次数上限，也可随时撤销链接。管理员可在管理端「文件预览」里选择哪些格式可以预览以及大小上限。默认支持：PDF 连续滚动、缩放和文字搜索（最大 50 MiB）；图片可缩放，含 SVG、TIFF、HEIC（最大 20 MiB）；Office 文档（最大 20 MiB），Word 按页面版式显示，多工作表的表格可切换；文本（最大 2 MiB，UTF-8 或 GB18030），Markdown 渲染、CSV 表格、JSON 树和代码高亮；浏览器自带播放器播放视频和音频；ZIP 压缩包浏览。新安装默认关闭 HTML、EPUB、3D 模型和字体预览，管理员可逐项开启。内置预览在访客浏览器中处理。部分 Office 文件使用阅读视图，排版可能不同。分段读取取决于存储支持，百度和夸克需要整份读取。限次分享可在当前页面重复查看和保存已缓存文件。同页全部文件的预览、重试和下载共用两小时授权。首次读到云端数据、批准局域网发送或展示限次分享中的文字时计一次。刷新后授权丢失。请在到期或刷新前保存。未启用交互时，HTML 仅显示静态内容。[配置独立预览站点](docs/CONFIGURATION.md#交互网页预览)和分享页公网地址后，点击「预览」即可运行可信网页。普通浏览器优先新开标签页，微信和 QQ 在当前页预览。请勿输入敏感信息。
 
 ## 安装客户端
 
@@ -97,7 +97,9 @@ DropDrawer 是一款可自托管的跨平台文件传输与暂存工具。桌面
 | Windows（x64） | [Setup.exe](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Windows-x64-Setup.exe) |
 | Linux（x64，预览） | [AppImage](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Linux-x64.AppImage) · [tar.gz](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Linux-x64.tar.gz) (`./install.sh`) |
 | Android | [ARM64 APK](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Android-arm64.apk) · [Universal APK](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-Android-universal.apk) |
-| iOS 16.2+ | [IPA](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-iOS-native-arm64-unsigned.ipa) (请自行签名后安装) |
+| iOS 16.2+ | [IPA](https://github.com/StackTao/DropDrawer/releases/latest/download/DropDrawer-iOS-native-arm64-unsigned.ipa) (请自行签名后安装) · [iOS 本地私测](docs/IOS_PRIVATE.md) |
+
+Wayland 用户可在偏好设置中开启全局快捷键并按系统提示授权。桌面环境不支持门户或未授权时，快捷键仅在窗口内生效。贴边抽屉仍需 X11 或 XWayland。
 
 在「关于本机」查看芯片。M 系列选 Apple Silicon，Intel 处理器选 x64。使用 AI 文件投递等完整功能建议运行 macOS 14 或更高版本。详见 [Mac 双架构打包说明](docs/APP_UPDATES.md#building-and-distributing-both-mac-installers)。
 
@@ -105,8 +107,10 @@ Windows 和 Linux 用户从 v0.1.26 或更早版本升级时，请先从[官网�
 
 ### 第一次传输
 
-1. 启动一个 [DropDrawer 服务端](#自托管服务端)，确保两台设备都能访问它。
-2. 在两台设备的客户端填写相同的服务端地址，创建账号后使用同一账号登录。
+同一局域网内临时传文件，双方无需登录。打开「附近设备」，由接收方开启可见并确认接收。
+
+1. 使用默认服务，或[自托管服务端](#自托管服务端)并确保两台设备都能访问。
+2. 两台设备登录同一账号。自托管时，分别选择「使用自己的服务器」，填写相同的地址。
 3. 在桌面端将文件拖入抽屉，或在移动端选择文件。在另一台设备打开抽屉并下载。
 
 如果接收设备需要在发送设备离线时取用文件，请先开启云端缓存，并确保文件已上传到所选存储。

@@ -28,6 +28,7 @@ mod backends;
 mod items;
 mod shares;
 mod teams;
+pub(crate) mod team_keys;
 mod billing;
 mod branding;
 mod e2ee;
@@ -39,7 +40,7 @@ pub use branding::{BrandingSaved, BrandingUpdate, TeamBranding};
 pub use e2ee::{DeviceKeySaved, E2eeAccount, E2eeDeviceKey, ShareItemKeys};
 pub use e2ee_rotate::{Rotated, Rotation, WrappedItemKey};
 pub use push::PushTokenRecord;
-pub use teams::{JoinOutcome, TeamAuditRow, TeamMemberRow, TeamRole, TeamRow, MAX_TEAMS_PER_USER, MAX_TEAM_MEMBERS};
+pub use teams::{JoinOutcome, RoleChange, TeamAuditRow, TeamMemberRow, TeamRole, TeamRow, MAX_TEAMS_PER_USER, MAX_TEAM_MEMBERS};
 pub use reports::{BlockedContentRow, ReportFiled, ShareReportRow};
 pub use transfer_stats::TransferSummaryRow;
 
@@ -506,6 +507,7 @@ impl Database {
         billing::migrate(&conn)?;
         branding::migrate(&conn)?;
         e2ee::migrate(&conn)?;
+        team_keys::migrate(&conn)?;
         // The backend kind gets its own column so statistics never need to read
         // the (encrypted) configuration. Backfill it while configs are still plaintext.
         let _ = conn.execute("ALTER TABLE storage_backends ADD COLUMN kind TEXT", []);

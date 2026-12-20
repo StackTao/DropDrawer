@@ -467,7 +467,7 @@ void main() {
 
           final pair = ['same-name-a', 'same-name-b'].map((id) => DrawerItem.fromJson({
             'id': id, 'user_id': 'u', 'owner_device_id': 'src', 'name': 'same.txt',
-            'cloud_ready': true, 'transfer_mode': 'cloud_cached',
+            'cloud_ready': true, 'transfer_mode': 'cloud_cached', 'size': utf8.encode(id).length,
           })).toList();
           await Future.wait(pair.map((item) => ctrl.downloadItem(item, cloudOnly: true)));
           for (final item in pair) {
