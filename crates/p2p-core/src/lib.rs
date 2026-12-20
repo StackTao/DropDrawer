@@ -258,7 +258,7 @@ pub struct P2pNode {
     source: Arc<SourceState>,
     transfers: Arc<Transfers>,
     accept_task: tokio::task::JoinHandle<()>,
-    relay_probe: Arc<relay_probe::RelayProbe>,
+    relay_probe: relay_probe::RelayProbe,
     browser_share_permits: Arc<Semaphore>,
     browser_share_shutdown: tokio_util::sync::CancellationToken,
     lan: Arc<lan::LanState>,
@@ -338,7 +338,7 @@ impl P2pNode {
         let lan_clone = lan.clone();
         let ep_clone = endpoint.clone();
         let source_clone = source.clone();
-        let relay_probe = Arc::new(relay_probe::RelayProbe::new(endpoint.clone()));
+        let relay_probe = relay_probe::RelayProbe::new(endpoint.clone());
         let accept_task = tokio::spawn(async move {
             // Anyone who knows the endpoint id can connect before a token is
             // checked, so concurrent incoming connections are capped.

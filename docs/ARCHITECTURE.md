@@ -32,7 +32,8 @@ DropDrawer 将**控制面**与**数据面**解耦：
 - **连接与路径迁移**：
   - `P2pNode` 在收到远端 `EndpointId`、`relay_url` 与 `direct_addrs` 后通过 `iroh::Endpoint` 建立 QUIC 连接。
   - 在 macOS / Windows 上，传输循环每 200ms 轮询 `detect_path_kind(&conn)` 实时上报 `p2p_connecting` / `p2p_direct` / `p2p_relay`。
-  - 若连接 6 秒后仍停留在中继路径，仅由下载发起方触发 `RelayProbe`（[relay_probe.rs](../crates/p2p-core/src/relay_probe.rs)），携带完整 `EndpointAddr` 发起一次辅助 QUIC 握手促使 `iroh` 重新打洞；完成后以 `PROBE_CODE (0x4450)` 关闭，接收端静默忽略该辅助连接。
+  - 下载端在传输期间持续使用中继约 6 秒后，通过 [RelayProbe](../crates/p2p-core/src/relay_probe.rs) 发起辅助 QUIC 握手，促使 `iroh` 重新打洞。若仍走中继，分别再等 12 秒和 24 秒重试，之后由 `iroh` 定期检查。恢复直连后重置计时，下次退回中继时重新计算。局域网副本下载不发起辅助握手。
+  - 每个节点同时只允许一次辅助探测，两次启动至少间隔 10 秒。名额被占用时顺延。探测沿用建连时更新过的 `EndpointAddr`，不重发文件请求。握手成功后用 `PROBE_CODE (0x4450)` 关闭辅助连接，原传输流可以直接切换路径。
 - **断点续传与防冲突**：
   - 下载在目标父目录内创建专用子目录，以条目 ID 和完整目标文件名区分；已有目录须有匹配的归属标记才能复用。成功落盘后清理此次使用的分片目录。
   - 本地通过 `PartialLease` (`DashSet<PathBuf>`) 防止并发写入同一目标路径。接收数据超过对端声明大小时立即中止。

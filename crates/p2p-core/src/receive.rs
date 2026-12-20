@@ -6,7 +6,7 @@ use super::*;
 impl P2pNode {
     pub(crate) async fn connect_source(
         &self,
-        addr: &EndpointAddr,
+        addr: &mut EndpointAddr,
         replica: bool,
     ) -> anyhow::Result<Connection> {
         if replica {
@@ -64,13 +64,12 @@ impl P2pNode {
             }
             None
         };
-        let fresh = tokio::time::timeout(Duration::from_secs(3), lookup)
-            .await
-            .ok()
-            .flatten()
-            .unwrap_or_else(|| addr.clone());
+        // Later hole-punch attempts must use the same refreshed address as the retry.
+        if let Ok(Some(fresh)) = tokio::time::timeout(Duration::from_secs(3), lookup).await {
+            *addr = fresh;
+        }
         self.endpoint
-            .connect(fresh, DROPDRAWER_ALPN)
+            .connect(addr.clone(), DROPDRAWER_ALPN)
             .await
             .map_err(|e| anyhow::anyhow!("P2P connection after rediscovery: {e}"))
     }
@@ -94,16 +93,16 @@ impl P2pNode {
             }
         }
 
-        let remote_addr = EndpointAddr::from_parts(endpoint_id, transport_addrs);
+        let mut remote_addr = EndpointAddr::from_parts(endpoint_id, transport_addrs);
         let conn = tokio::select! {
             biased;
             _ = &mut transfer.cancel => return Err(Cancelled.into()),
-            conn = self.connect_source(&remote_addr, req.replica_hash.is_some()) => conn?,
+            conn = self.connect_source(&mut remote_addr, req.replica_hash.is_some()) => conn?,
         };
 
         let progress = &mut transfer.progress;
         progress.path_kind = detect_path_kind(&conn);
-        self.relay_probe.schedule(&conn, Some(remote_addr));
+        let mut probes = relay_probe::ProbeSchedule::default();
         let locked_path = dest_path.clone();
         let _destination = PartialLease::acquire(&self.partial_paths, &locked_path)
             .ok_or_else(|| anyhow::anyhow!("download destination is already in use"))?;
@@ -226,6 +225,11 @@ impl P2pNode {
                     // A route can change while the receive stream is waiting for data.
                     _ = path_poll.tick() => {
                         let path = detect_path_kind(&conn);
+                        if req.replica_hash.is_none() {
+                            probes.poll(path, Instant::now(), || {
+                                self.relay_probe.try_start(&conn, &remote_addr)
+                            });
+                        }
                         if path != progress.path_kind {
                             progress.path_kind = path;
                             progress.bytes_transferred = offset;
