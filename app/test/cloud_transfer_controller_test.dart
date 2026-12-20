@@ -120,9 +120,11 @@ class _Api extends ApiClient {
   Future<String> downloadFromCloud({
     required CloudDownloadInfo cloud,
     required String destPath,
+    int? expectedSize,
     void Function(int received, int total)? onProgress,
     TransferCancelToken? cancelToken,
   }) async {
+    expect(expectedSize, 4);
     downloads.add(cloud.url);
     onProgress?.call(4, 0);
     await finish(cloud.url, cancelToken!);

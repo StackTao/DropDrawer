@@ -225,6 +225,7 @@ public final class BackgroundUploadCoordinator: NSObject, URLSessionDataDelegate
 private final class DownloadStreamDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private let lock = NSLock()
     private let partialURL: URL
+    private let expectedSize: Int64?
     private let onProgress: (@Sendable (Int64, Int64) -> Void)?
     private let cancelToken: TransferCancelToken?
 
@@ -237,10 +238,12 @@ private final class DownloadStreamDelegate: NSObject, URLSessionDataDelegate, @u
 
     init(
         partialURL: URL,
+        expectedSize: Int64?,
         onProgress: (@Sendable (Int64, Int64) -> Void)?,
         cancelToken: TransferCancelToken?
     ) {
         self.partialURL = partialURL
+        self.expectedSize = expectedSize
         self.onProgress = onProgress
         self.cancelToken = cancelToken
     }
@@ -289,7 +292,8 @@ private final class DownloadStreamDelegate: NSObject, URLSessionDataDelegate, @u
             completionHandler(.cancel)
             return
         }
-        guard (200..<300).contains(http.statusCode) else {
+        // This request never asks for a range. Reject partial responses.
+        guard http.statusCode == 200 else {
             lock.withLock { failure = APIError.httpStatus(http.statusCode, "") }
             completionHandler(.cancel)
             return
@@ -351,6 +355,10 @@ private final class DownloadStreamDelegate: NSObject, URLSessionDataDelegate, @u
         }
         if let error {
             finish(with: .failure(error))
+            return
+        }
+        if let expectedSize, finalBytes != expectedSize {
+            finish(with: .failure(APIError.message(String(localized: "下载文件校验失败", bundle: Bundle.module))))
             return
         }
         if finalBytes > 0 {
@@ -1021,6 +1029,7 @@ public final class APIClient: @unchecked Sendable {
     public func downloadFromCloud(
         cloud: CloudDownloadInfo,
         destURL: URL,
+        expectedSize: Int64? = nil,
         onProgress: (@Sendable (Int64, Int64) -> Void)? = nil,
         cancelToken: TransferCancelToken? = nil
     ) async throws -> URL {
@@ -1037,12 +1046,14 @@ public final class APIClient: @unchecked Sendable {
         let partialURL = stagingDir.appendingPathComponent("download.part")
         let delegate = DownloadStreamDelegate(
             partialURL: partialURL,
+            expectedSize: expectedSize,
             onProgress: onProgress,
             cancelToken: cancelToken
         )
         let cfg = URLSessionConfiguration.default
         cfg.timeoutIntervalForRequest = 30
         cfg.timeoutIntervalForResource = 3600
+        cfg.protocolClasses = session.configuration.protocolClasses
         let downloadSession = URLSession(configuration: cfg, delegate: delegate, delegateQueue: nil)
         defer { downloadSession.finishTasksAndInvalidate() }
 

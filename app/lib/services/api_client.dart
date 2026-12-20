@@ -986,13 +986,15 @@ class ApiClient {
   Future<String> downloadFromCloud({
     required CloudDownloadInfo cloud,
     required String destPath,
+    int? expectedSize,
     void Function(int received, int total)? onProgress,
     TransferCancelToken? cancelToken,
   }) async {
     final uri = cloud.isDirectUrl
         ? Uri.parse(cloud.url)
         : _serverPath(cloud.url);
-    final client = _createHttpClient();
+    const idleTimeout = Duration(seconds: 30);
+    final client = _createHttpClient()..connectionTimeout = idleTimeout;
     cancelToken?.attach(() => client.close(force: true));
     IOSink? sink;
     Directory? staging;
@@ -1005,8 +1007,9 @@ class ApiClient {
         req.headers.set('Authorization', 'Bearer $token');
         req.headers.set('Accept-Language', AppLocale.tag);
       }
-      final resp = await req.close();
-      if (resp.statusCode < 200 || resp.statusCode >= 300) {
+      final resp = await req.close().timeout(idleTimeout);
+      // No Range was requested. A 206 response is not a complete copy.
+      if (resp.statusCode != HttpStatus.ok) {
         throw HttpException('Cloud download failed (${resp.statusCode})');
       }
       final total = resp.contentLength > 0 ? resp.contentLength : 0;
@@ -1016,7 +1019,7 @@ class ApiClient {
       final partial = File('${staging.path}/download.part');
       sink = partial.openWrite();
       var received = 0;
-      await for (final chunk in resp) {
+      await for (final chunk in resp.timeout(idleTimeout)) {
         if (cancelToken?.isCancelled ?? false) {
           throw TransferCancelledException();
         }
@@ -1028,6 +1031,9 @@ class ApiClient {
       await sink.close();
       sink = null;
       if (cancelToken?.isCancelled ?? false) throw TransferCancelledException();
+      if (expectedSize != null && received != expectedSize) {
+        throw FormatException(l10n.cloudChecksumMismatch);
+      }
       if (cloud.contentSha256 case final expected?) {
         final actual = await _computeFileSha256Cancellable(partial.path, cancelToken);
         if (actual != expected) throw FormatException(l10n.cloudChecksumMismatch);
@@ -1045,7 +1051,7 @@ class ApiClient {
       }
       rethrow;
     } finally {
-      client.close();
+      client.close(force: true);
       try {
         if (staging != null && await staging.exists()) {
           await staging.delete(recursive: true);

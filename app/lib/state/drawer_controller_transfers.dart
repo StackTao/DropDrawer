@@ -506,6 +506,7 @@ extension DrawerTransfers on DropDrawerController {
       var saved = await _api!.downloadFromCloud(
         cloud: cloud,
         destPath: fetchPath,
+        expectedSize: expectedSize,
         cancelToken: cancelToken,
         onProgress: (rec, tot) {
           if (cancelToken.isCancelled ||

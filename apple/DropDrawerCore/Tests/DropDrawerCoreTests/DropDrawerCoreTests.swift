@@ -304,6 +304,41 @@ struct DropDrawerCoreTests {
         UserDefaults.standard.removePersistentDomain(forName: suite)
     }
 
+    @Test("A partial cloud response never replaces the destination", arguments: [200, 206])
+    func partialCloudDownload(status: Int) async throws {
+        let host = "download-\(status).example.test"
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.protocolClasses = [StubURLProtocol.self]
+        let session = URLSession(configuration: cfg)
+        defer { session.invalidateAndCancel(); StubURLProtocol.setHandler(for: host, nil) }
+        StubURLProtocol.setHandler(for: host) { req in
+            let headers = status == 206 ? ["Content-Range": "bytes 0-2/8"] : [:]
+            let response = try #require(HTTPURLResponse(url: req.url!, statusCode: status, httpVersion: nil,
+                                                       headerFields: headers))
+            return (response, Data("abc".utf8))
+        }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let dest = dir.appendingPathComponent("original")
+        try Data("original".utf8).write(to: dest)
+        let api = APIClient(baseUrl: "https://\(host)", session: session)
+        let cloud = CloudDownloadInfo(url: "/file", isDirectUrl: false, backendName: "test")
+        await #expect(throws: (any Error).self) {
+            _ = try await api.downloadFromCloud(cloud: cloud, destURL: dest, expectedSize: 8)
+        }
+        #expect(try Data(contentsOf: dest) == Data("original".utf8))
+        for body in [Data(), Data("complete".utf8)] {
+            StubURLProtocol.setHandler(for: host) { req in
+                let response = try #require(HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil))
+                return (response, body)
+            }
+            _ = try await api.downloadFromCloud(cloud: cloud, destURL: dest, expectedSize: Int64(body.count))
+            #expect(try Data(contentsOf: dest) == body)
+        }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path) == ["original"])
+    }
+
     @Test("Cancelled cloud download preserves existing destination file")
     func cancelledDownloadPreservesDestination() async throws {
         let tempDir = FileManager.default.temporaryDirectory

@@ -101,6 +101,7 @@ extension DropDrawerStore {
             let downloaded = try await api.downloadFromCloud(
                 cloud: cloud,
                 destURL: fetchURL,
+                expectedSize: item.storedSize,
                 onProgress: { [weak self] received, total in
                     Task { @MainActor in
                         guard let self, self.activeCancelTokens[item.id] === cancelToken,
