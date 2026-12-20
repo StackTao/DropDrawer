@@ -184,23 +184,25 @@ struct LoginView: View {
                         }
                     }
                 } footer: {
-                    Text(String(localized: "跨设备同步需要在各台设备登录同一服务器上的同一账号。仅在同一局域网传文件，可直接使用「附近设备」，由对方开启可见并确认接收。"))
-                    if showServer {
-                        if checkingServer {
-                            Text(String(localized: "正在连接服务器…"))
-                        } else if serverConfig == nil {
-                            Text(String(localized: "无法获取服务器配置，请检查地址和网络。"))
-                            Button(String(localized: "重新连接")) { scheduleFetchConfig(immediate: true) }
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(String(localized: "跨设备同步需要在各台设备登录同一服务器上的同一账号。仅在同一局域网传文件，可直接使用「附近设备」，由对方开启可见并确认接收。"))
+                        if showServer {
+                            if checkingServer {
+                                Text(String(localized: "正在连接服务器…"))
+                            } else if serverConfig == nil {
+                                Text(String(localized: "无法获取服务器配置，请检查地址和网络。"))
+                                Button(String(localized: "重新连接")) { scheduleFetchConfig(immediate: true) }
+                            } else {
+                                Text(String(localized: "已连接到服务器"))
+                            }
+                            Button(String(localized: "恢复默认服务器")) {
+                                serverUrl = SessionStorage.defaultServerUrl
+                                showServer = false
+                            }
                         } else {
-                            Text(String(localized: "已连接到服务器"))
+                            Button(String(localized: "使用自己的服务器")) { showServer = true }
+                                .font(.footnote)
                         }
-                        Button(String(localized: "恢复默认服务器")) {
-                            serverUrl = SessionStorage.defaultServerUrl
-                            showServer = false
-                        }
-                    } else {
-                        Button(String(localized: "使用自己的服务器")) { showServer = true }
-                            .font(.footnote)
                     }
                 }
 
