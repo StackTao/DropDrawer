@@ -98,7 +98,7 @@ extension DropDrawerStore {
             // Encrypted content lands beside the destination first, then is
             // decrypted into place.
             let fetchURL = item.encryption == nil ? destURL : sealedDownloadURL(for: destURL, itemId: item.id)
-            var saved = try await api.downloadFromCloud(
+            let downloaded = try await api.downloadFromCloud(
                 cloud: cloud,
                 destURL: fetchURL,
                 onProgress: { [weak self] received, total in
@@ -119,15 +119,13 @@ extension DropDrawerStore {
                 cancelToken: cancelToken
             )
             if let record = item.encryption {
-                defer { try? FileManager.default.removeItem(at: saved) }
-                try await openDownload(record, teamId: item.teamId, sealed: saved, dest: destURL)
-                saved = destURL
+                try await openDownload(record, teamId: item.teamId, sealed: downloaded, dest: destURL)
             }
             guard self.api === api else { return }
-            localFilePaths[item.id] = saved.path
+            localFilePaths[item.id] = destURL.path
             storage.localFilePaths = localFilePaths
             if p2pReady {
-                _ = try? p2p.registerFile(itemId: item.id, path: saved.path)
+                _ = try? p2p.registerFile(itemId: item.id, path: destURL.path)
             }
             activeTransfers.removeValue(forKey: item.id)
             activeCancelTokens.removeValue(forKey: item.id)

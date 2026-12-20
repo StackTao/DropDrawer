@@ -637,9 +637,9 @@ struct DropDrawerCoreTests {
         #expect(info.emailBindingAvailable == true)
     }
 
-    @Test("Offline share imports remain queued and are removed only after a successful retry")
+    @Test("Offline share imports remain queued and are removed only after a successful retry", arguments: [false, true])
     @MainActor
-    func shareQueueRetries() async throws {
+    func shareQueueRetries(teamOpen: Bool) async throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? fm.removeItem(at: root) }
@@ -656,7 +656,7 @@ struct DropDrawerCoreTests {
         let suite = UUID().uuidString
         let storage = SessionStorage(suiteName: suite, keychainService: suite)
         defer { storage.clearSession(); UserDefaults.standard.removePersistentDomain(forName: suite) }
-        let host = "queue.example.test"
+        let host = "queue-\(UUID().uuidString.lowercased()).example.test"
         storage.serverUrl = "https://\(host)"
         storage.token = "fixture"
         storage.user = UserProfile(id: "u1", username: "test")
@@ -699,10 +699,14 @@ struct DropDrawerCoreTests {
             return (response, data)
         }
         store.e2ee.state = E2eeState(enabled: false)
+        // A share-extension retry targets the personal drawer, even when a team is open.
+        if teamOpen { store.teamId = "team" }
         await store.consumeSharedAppGroupQueue()
         #expect(try fm.contentsOfDirectory(atPath: queue.path).isEmpty)
         #expect(try fm.contentsOfDirectory(atPath: store.downloadsDirectory().path) == ["report.txt"])
-        #expect(store.items.count == 2)
+        #expect(store.items.count == (teamOpen ? 0 : 2))
+        #expect(store.localFilePaths.count == 1)
+        store.teamId = nil
 
         // Never reinterpret unreadable routing metadata as "all devices".
         try fm.createDirectory(at: batch, withIntermediateDirectories: true)

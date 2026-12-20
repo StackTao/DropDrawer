@@ -187,7 +187,8 @@ extension DropDrawerStore {
                 guard let text = try? String(contentsOf: url, encoding: .utf8) else { return }
                 imported = await importText(text, retryKey: retryKey, queuedTargets: targets)
             } else {
-                imported = await addFile(url, preferredName: originalName, retryKey: retryKey, queuedTargets: targets)
+                imported = await addFile(url, preferredName: originalName, retryKey: retryKey,
+                                         space: nil, targets: targets ?? activeSendTargets)
             }
             if imported && self.api === api { try? fm.removeItem(at: url) }
         }

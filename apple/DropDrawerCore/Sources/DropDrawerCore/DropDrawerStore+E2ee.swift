@@ -251,14 +251,13 @@ extension DropDrawerStore {
 
     /// For an encrypted item, an encrypted copy of `file` to upload (the
     /// caller deletes it); plain items upload `file` itself.
-    func uploadCopy(itemId: String, file: URL) async throws -> URL {
-        guard let item = items.first(where: { $0.id == itemId }) else { throw E2eeError.needsKey }
+    func uploadCopy(item: DrawerItem, file: URL) async throws -> URL {
         guard let record = item.encryption else { return file }
         let teamId = item.teamId
         let accountKey = try e2ee.spaceKey(teamId, record.keyEpoch)
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("e2ee_uploads", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let out = dir.appendingPathComponent("\(itemId).dde1")
+        let out = dir.appendingPathComponent("\(item.id).dde1")
         try? FileManager.default.removeItem(at: out)
         let ck = try E2eeCrypto.contentKey(accountKey: accountKey, record: record)
         try await Task.detached(priority: .userInitiated) {
@@ -273,10 +272,11 @@ extension DropDrawerStore {
         dest.deletingLastPathComponent().appendingPathComponent(".\(dest.lastPathComponent).\(itemId).dde1")
     }
 
-    /// Decrypts a downloaded copy into `dest`: through a temporary file in the
+    /// Consumes the sealed download and decrypts it through a temporary file in the
     /// same folder, moved into place, so a failure never leaves a half file
     /// or touches what was there.
     func openDownload(_ record: ItemEncryption, teamId: String?, sealed: URL, dest: URL) async throws {
+        defer { try? FileManager.default.removeItem(at: sealed) }
         let accountKey = try e2ee.spaceKey(teamId, record.keyEpoch)
         let ck = try E2eeCrypto.contentKey(accountKey: accountKey, record: record)
         let tmp = dest.deletingLastPathComponent().appendingPathComponent(".\(dest.lastPathComponent).dropdrawer-open")
