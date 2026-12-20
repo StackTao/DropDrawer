@@ -107,6 +107,7 @@ class _Api extends ApiClient {
     String itemId, {
     required String requesterDeviceId,
     bool preferReplica = true,
+    TransferCancelToken? cancelToken,
   }) async {
     plans.add(itemId);
     await planning?.future;

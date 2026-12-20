@@ -678,7 +678,7 @@ class ApiClient {
       }
     }
     if (cancel.isCancelled) throw TransferCancelledException();
-    final plan = await getDownloadPlan(id, requesterDeviceId: device);
+    final plan = await getDownloadPlan(id, requesterDeviceId: device, cancelToken: cancel);
     if (item.id != id || !item.cloudReady || item.size != size || plan.itemId != id ||
         plan.cloud?.contentSha256 != hash || (plan.cloud?.url.isEmpty ?? true)) {
       throw const FormatException('Unverified cloud copy');
@@ -974,13 +974,25 @@ class ApiClient {
     String itemId, {
     required String requesterDeviceId,
     bool preferReplica = true,
+    TransferCancelToken? cancelToken,
   }) async {
     final uri = Uri.parse(
       '$_cleanBase/api/drawer/items/$itemId/download-plan?prefer_replica=$preferReplica&requester_device_id=${Uri.encodeQueryComponent(requesterDeviceId)}',
     );
-    final resp = await http.get(uri, headers: _headers());
-    _check(resp);
-    return DownloadPlan.fromJson(jsonDecode(resp.body) as Map<String, dynamic>);
+    if (cancelToken?.isCancelled ?? false) throw TransferCancelledException();
+    final client = http.Client();
+    cancelToken?.attach(client.close);
+    try {
+      final resp = await client.get(uri, headers: _headers()).timeout(const Duration(seconds: 30));
+      if (cancelToken?.isCancelled ?? false) throw TransferCancelledException();
+      _check(resp);
+      return DownloadPlan.fromJson(jsonDecode(resp.body) as Map<String, dynamic>);
+    } catch (_) {
+      if (cancelToken?.isCancelled ?? false) throw TransferCancelledException();
+      rethrow;
+    } finally {
+      client.close();
+    }
   }
 
   Future<String> downloadFromCloud({

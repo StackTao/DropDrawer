@@ -384,6 +384,7 @@ extension DrawerTransfers on DropDrawerController {
         item.id,
         requesterDeviceId: deviceId!,
         preferReplica: preferReplica && !cloudOnly,
+        cancelToken: cancel,
       );
       var plan = await fetchPlan();
       // Presence can briefly disappear while the source WebSocket reconnects.

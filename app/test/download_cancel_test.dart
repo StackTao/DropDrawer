@@ -9,6 +9,23 @@ import 'package:dropdrawer_app/services/api_client.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('cancelling while waiting for a download plan closes the pending request', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final started = Completer<void>();
+    server.listen((req) => started.complete());
+    final cancel = TransferCancelToken();
+    final api = ApiClient(baseUrl: 'http://127.0.0.1:${server.port}');
+    final plan = api.getDownloadPlan('item', requesterDeviceId: 'test', cancelToken: cancel);
+    final result = expectLater(
+      plan.timeout(const Duration(seconds: 3)),
+      throwsA(isA<TransferCancelledException>()),
+    );
+    await started.future.timeout(const Duration(seconds: 2));
+    cancel.cancel();
+    await result;
+  });
+
   for (final status in [HttpStatus.ok, HttpStatus.partialContent]) {
     test('cloud HTTP $status with a partial body preserves the destination', () async {
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
