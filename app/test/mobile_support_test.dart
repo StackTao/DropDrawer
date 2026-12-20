@@ -10,6 +10,7 @@ import 'package:dropdrawer_app/ui/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class _FakeMobileWindowService extends DrawerWindowService {
   // Linux CI runs these tests; keep the fake on the platform it models.
@@ -55,6 +56,26 @@ class _MobileTestController extends DropDrawerController {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('cold Android server link reaches login before onboarding ends', () async {
+    SharedPreferences.setMockInitialValues({});
+    const channel = MethodChannel('com.dropdrawer/mobile');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'consumePairLink') {
+        return 'dropdrawer://server?url=https%3A%2F%2Ftest.example.com';
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final ctrl = _MobileTestController(ios: false);
+    addTearDown(ctrl.dispose);
+    await ctrl.bootstrap();
+    expect(ctrl.showOnboarding, isTrue);
+    expect(ctrl.serverUrl, 'https://test.example.com');
+    expect(ctrl.serverLinkRevision, 1);
+    expect(ctrl.isLoggedIn, isFalse);
+  });
 
   test('Mobile thumbnail generation returns valid PNG without double-dispose', () async {
     final dir = await Directory.systemTemp.createTemp('dropdrawer-mobile-thumb-');

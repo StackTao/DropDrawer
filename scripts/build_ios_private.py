@@ -3,6 +3,7 @@
 import argparse
 import datetime
 import hashlib
+from itertools import product
 from pathlib import Path
 import plistlib
 import re
@@ -17,10 +18,11 @@ GROUP = "group.com.dropdrawer.shared"
 EXTENSIONS = {"DropDrawerShareExtension": ".ShareExtension", "DropDrawerWidgets": ".Widgets"}
 
 
-def profiles(app_only):
+def profiles(app_only, required=()):
     identities = subprocess.check_output(["security", "find-identity", "-v", "-p", "codesigning"], text=True)
     now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
     candidates = {}
+    required = set(required)
     for directory in ("Developer/Xcode/UserData", "MobileDevice"):
         folder = Path.home() / "Library" / directory / "Provisioning Profiles"
         for path in folder.glob("*.mobileprovision"):
@@ -30,7 +32,10 @@ def profiles(app_only):
             profile = plistlib.loads(cms.stdout)
             ent = profile["Entitlements"]
             bundle = ent.get("application-identifier", "").partition(".")[2]
-            if profile["ExpirationDate"] <= now or not ent.get("get-task-allow") or not profile.get("ProvisionedDevices"):
+            devices = set(profile.get("ProvisionedDevices", ()))
+            if profile["ExpirationDate"] <= now or not ent.get("get-task-allow") or not devices:
+                continue
+            if not required.issubset(devices):
                 continue
             if app_only:
                 if not re.fullmatch(re.escape(BUNDLE) + r"\.[A-Z0-9]{10}", bundle):
@@ -46,17 +51,27 @@ def profiles(app_only):
                 fingerprint = hashlib.sha1(cert).hexdigest().upper()  # Keychain identity selector
                 if fingerprint not in identities:
                     continue
-                key = (profile["TeamIdentifier"][0], fingerprint)
+                key = (profile["TeamIdentifier"][0], fingerprint, bundle if app_only else BUNDLE)
                 available = candidates.setdefault(key, {})
-                if bundle not in available or available[bundle][1]["ExpirationDate"] < profile["ExpirationDate"]:
-                    available[bundle] = (path, profile)
+                available.setdefault(bundle, []).append((path, profile))
     matches = []
-    for (_, signer), available in candidates.items():
+    for (_, signer, _), available in candidates.items():
         if len(available) != (1 if app_only else 3):
             continue
-        devices = set.intersection(*(set(p["ProvisionedDevices"]) for _, p in available.values()))
-        if devices:
-            matches.append((signer, available, devices))
+        # One IPA embeds one profile per target. The newest profiles may
+        # disagree on devices even when an older combination covers them all.
+        best = None
+        for combination in product(*available.values()):
+            devices = set.intersection(*(set(p["ProvisionedDevices"]) for _, p in combination))
+            if not devices:
+                continue
+            score = (len(devices), min(p["ExpirationDate"] for _, p in combination))
+            if best is None or score > best[0]:
+                best = (score, dict(zip(available, combination)), devices)
+        if best:
+            matches.append((signer, best[1], best[2]))
+    if not matches and required:
+        raise SystemExit("No valid signing set covers all requested devices. Check every target in docs/IOS_PRIVATE.md.")
     if len(matches) != 1:
         raise SystemExit("Need one unambiguous set of matching development profiles and a local signing identity. See docs/IOS_PRIVATE.md.")
     return matches[0]
@@ -70,12 +85,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app-only", action="store_true", help="Separate personal bundle, no extensions or push")
     parser.add_argument("--check", action="store_true", help="Only check local signing prerequisites")
+    parser.add_argument("--device", action="append", default=[], metavar="UDID",
+                        help="Require this device in all profiles, repeat for more devices. Does not install.")
     parser.add_argument("--install", metavar="UDID", help="Also install on a connected provisioned device")
     args = parser.parse_args()
-    signer, available, devices = profiles(args.app_only)
+    required = args.device + ([args.install] if args.install else [])
+    signer, available, devices = profiles(args.app_only, required)
     print(f"Matching development profiles: {len(available)}. Common test devices: {len(devices)}.", flush=True)
-    if args.install and args.install not in devices:
-        raise SystemExit("This device is not included in all selected profiles.")
+    expires = min(p["ExpirationDate"] for _, p in available.values())
+    print(f"Earliest profile expiry: {expires:%Y-%m-%d %H:%M:%S} UTC.", flush=True)
     if args.check:
         return
     run("xcodegen", "generate")
@@ -122,6 +140,7 @@ def main():
         run("codesign", "--verify", "--deep", "--strict", app)
         archive = staging / (name + ".ipa")
         run("ditto", "-c", "-k", "--keepParent", app.parent, archive)
+        archive.chmod(0o600)
         archive.replace(out / archive.name)
         print("Verified local build:", out / archive.name)
         if args.install:

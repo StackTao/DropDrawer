@@ -86,6 +86,11 @@ extension DrawerSession on DropDrawerController {
       }
     } else {
       await windowService.refreshSystemSettings();
+      // A cold Android intent is queued before the mobile channel is ready.
+      // Signed-out users need the server address before opening the drawer.
+      if (await windowService.consumePairLink() case final link?) {
+        receivePairLink(link);
+      }
       _bootstrapping = false;
       if (windowService.supportsEdgeDrawer) {
         await windowService.setEdgeDrawerMode(false);

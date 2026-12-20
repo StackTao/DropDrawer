@@ -45,6 +45,8 @@ jobs:
           python3 scripts/test_update_mirror.py
           python3 scripts/test_sign_updates.py
           python3 scripts/test_release_packages.py
+          python3 scripts/test_ios_private.py
+          python3 scripts/test_android_device.py
           bash scripts/test_macos_signing.sh
 
   docker:
