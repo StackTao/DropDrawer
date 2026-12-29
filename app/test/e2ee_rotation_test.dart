@@ -68,6 +68,38 @@ void main() {
     await expectLater(controller.addTextToDrawer('private'), throwsStateError);
   }, skip: skip);
 
+  test('a desktop snapshot restores sending after the first state request failed', () async {
+    final controller = DropDrawerController()
+      ..user = UserProfile(id: 'u1', username: 'a')
+      ..deviceId = 'local'
+      ..debugApi = ApiClient(baseUrl: 'https://drop.example.com', token: 't');
+    addTearDown(controller.dispose);
+    var checks = 0;
+    final sent = <String>[];
+    final client = MockClient((request) async {
+      if (request.url.path == '/api/e2ee/state') {
+        if (++checks == 1) throw const SocketException('offline');
+        return http.Response('{"enabled":false}', 200);
+      }
+      expect(request.url.path, '/api/drawer/items');
+      sent.add(jsonDecode(request.body)['text_content'] as String);
+      return http.Response(jsonEncode({..._item('t1'), 'kind': 'text'}), 200);
+    });
+    const snapshot = '{"type":"snapshot","payload":{"devices":[],"items":[]}}';
+    await http.runWithClient(() async {
+      await controller.refreshE2ee();
+      await expectLater(controller.addTextToDrawer('offline'), throwsStateError);
+      controller.debugHandleWsMessage(snapshot);
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.e2ee.stateKnown, isTrue);
+      await controller.addTextToDrawer('online');
+      controller.debugHandleWsMessage(snapshot);
+      await Future<void>.delayed(Duration.zero);
+    }, () => client);
+    expect(checks, 2);
+    expect(sent, ['online']);
+  });
+
   test('a pending personal drop keeps its space and encryption', () async {
     final controller = await _signedIn();
     addTearDown(controller.dispose);
