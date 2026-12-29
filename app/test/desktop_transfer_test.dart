@@ -26,6 +26,7 @@ class LocalHttp extends HttpOverrides {}
 class Bridge extends P2pFfiBridge {
   final events = <Map<String, dynamic>>[];
   int sequence = 0;
+  final startedRelays = <String?>[];
   bool skippedLegacyResume = false;
   bool available = true;
   @override
@@ -36,7 +37,10 @@ class Bridge extends P2pFfiBridge {
     String? customRelayUrl,
     bool disableRelay = false,
     String? logDir,
-  }) => nodeInfo();
+  }) {
+    startedRelays.add(customRelayUrl);
+    return nodeInfo();
+  }
   @override
   LocalNodeInfo nodeInfo() => address;
   LocalNodeInfo address = LocalNodeInfo(nodeId: 'local', directAddrs: []);
@@ -282,6 +286,7 @@ void main() {
         );
         final root = 'http://127.0.0.1:${server.port}';
         var plans = 0;
+        var firstConfig = true;
         final bothCloudDownloads = Completer<void>();
         var cloudDownloads = 0;
         var offerReplica = false;
@@ -311,6 +316,12 @@ void main() {
               'platform': 'macos',
             };
           } else if (path == '/api/client/relay' || path == '/api/client/config') {
+            if (path == '/api/client/config' && firstConfig) {
+              firstConfig = false;
+              r.response.statusCode = HttpStatus.serviceUnavailable;
+              await r.response.close();
+              return;
+            }
             if (r.method == 'PUT') {
               accountRelay = jsonDecode(requestBody)['relay_url'] as String;
             }
@@ -366,6 +377,7 @@ void main() {
           });
           await ctrl.bootstrap();
           expect(ctrl.p2pReady, true);
+          expect(ctrl.p2p.startedRelays, ['https://default.example']);
           await ctrl.setCustomP2pRelayUrl('https://account.example');
           expect(accountRelay, 'https://account.example');
           expect(ctrl.preferredP2pRelayUrl, accountRelay);

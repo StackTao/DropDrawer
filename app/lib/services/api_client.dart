@@ -5,6 +5,7 @@ import 'dart:isolate';
 
 import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/retry.dart';
 import 'package:mime/mime.dart';
 import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
@@ -507,12 +508,24 @@ class ApiClient {
   /// server predates the endpoint (everything is then allowed).
   Future<ClientConfig?> fetchClientConfig({String? deviceId}) async {
     final query = deviceId == null ? '' : '?device_id=${Uri.encodeQueryComponent(deviceId)}';
-    final resp = await http
-        .get(Uri.parse('$_cleanBase/api/client/config$query'), headers: _headers())
-        .timeout(const Duration(seconds: 10));
-    if (resp.statusCode == 404) return null;
-    _check(resp);
-    return ClientConfig.fromJson(jsonDecode(resp.body) as Map<String, dynamic>);
+    // The node chooses its relay at startup. Retry a transient failure once
+    // within the original deadline before falling back to public relays.
+    final client = RetryClient(
+      http.Client(),
+      retries: 1,
+      when: (response) => const {502, 503, 504}.contains(response.statusCode),
+      whenError: (error, _) => error is SocketException || error is http.ClientException,
+    );
+    try {
+      final resp = await client
+          .get(Uri.parse('$_cleanBase/api/client/config$query'), headers: _headers())
+          .timeout(const Duration(seconds: 10));
+      if (resp.statusCode == 404) return null;
+      _check(resp);
+      return ClientConfig.fromJson(jsonDecode(resp.body) as Map<String, dynamic>);
+    } finally {
+      client.close();
+    }
   }
 
   /// Records that this account accepts the server's current terms.
