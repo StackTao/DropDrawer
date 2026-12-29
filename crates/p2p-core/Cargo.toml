@@ -8,6 +8,10 @@ license.workspace = true
 name = "dropdrawer_p2p"
 crate-type = ["rlib", "cdylib", "staticlib"]
 
+[[example]]
+name = "relay_check"
+test = true
+
 [dependencies]
 protocol.workspace = true
 anyhow.workspace = true
