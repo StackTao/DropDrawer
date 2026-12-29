@@ -28,7 +28,8 @@ extension MainFlutterWindow {
   }
 
   func edgeCollectionBehavior() -> NSWindow.CollectionBehavior {
-    if hideInFullscreen && mode != .expanded {
+    // Fullscreen hiding applies to the idle handle, not an active drop target.
+    if hideInFullscreen && mode == .collapsed {
       return [.canJoinAllSpaces]
     }
     return [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -129,14 +130,11 @@ extension MainFlutterWindow {
       self.collectionBehavior = desiredBehavior
     }
     let shouldHide = hideInFullscreen &&
-      mode != .expanded &&
+      mode == .collapsed &&
       !isAnimating &&
       !handleTrackingDown &&
       isFullscreenAppOnDrawerScreen()
     if shouldHide {
-      if mode == .dragPill {
-        transitionTo(.collapsed, animated: false)
-      }
       if !hiddenForFullscreen {
         hiddenForFullscreen = true
         self.orderOut(nil)
@@ -153,71 +151,74 @@ extension MainFlutterWindow {
     guard isEdgeMode, !isAnimating, !handleTrackingDown, expandedDragOffset == nil else { return }
     if isModalOpen || hasBlockingModalPanel() { return }
 
-    fullscreenCheckTicks += 1
-    if fullscreenCheckTicks >= 5 {
-      fullscreenCheckTicks = 0
-      syncFullscreenVisibility()
-    }
-    if hiddenForFullscreen { return }
-
-    let screen = activeScreen().visibleFrame
     let mouse = NSEvent.mouseLocation
     let leftPressed = (NSEvent.pressedMouseButtons & 1) != 0
 
     let dragPb = NSPasteboard(name: .drag)
     let currentChange = dragPb.changeCount
-    let dragPbHasFiles = dragPb.canReadObject(
-      forClasses: [NSURL.self],
-      options: [.urlReadingFileURLsOnly: true]
-    )
-    let dragPbHasText =
-      !(dragPb.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
-
     if currentChange != lastDragChangeCount {
       lastDragChangeCount = currentChange
-      if leftPressed && (dragPbHasFiles || dragPbHasText) {
-        dragSessionActive = true
+      if leftPressed {
+        let hasFiles = dragPb.canReadObject(
+          forClasses: [NSURL.self],
+          options: [.urlReadingFileURLsOnly: true]
+        )
+        if hasFiles || dragPb.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false {
+          dragSessionActive = true
+        }
       }
     }
     if !leftPressed {
       dragSessionActive = false
     }
 
-    let isGenuineDrag = leftPressed && dragSessionActive
+    let screen = activeScreen(at: mouse).visibleFrame
+    updateDragPresentation(at: mouse, on: screen, dragging: dragSessionActive)
+  }
 
+  func updateDragPresentation(at mouse: NSPoint, on screen: NSRect, dragging: Bool) {
+    // Test both axes. Vertically stacked screens can share the same dock edge.
+    let crossedScreen = !screen.contains(NSPoint(x: frame.midX, y: frame.midY))
     switch mode {
     case .collapsed:
-      let expected = frameFor(.collapsed, on: screen)
-      if abs(self.frame.origin.x - expected.origin.x) > 40 {
-        self.setFrame(expected, display: true, animate: false)
+      if dragging {
+        transitionTo(.dragPill, on: screen, animated: true)
+        return
       }
-      if isGenuineDrag {
-        // Show our right-center compact horizontal guide pill at the drawer's own position.
-        transitionTo(.dragPill, animated: true)
+      let expected = frameFor(.collapsed, on: screen)
+      if crossedScreen || abs(frame.minX - expected.minX) > 40 {
+        setFrame(expected, display: true, animate: false)
+      }
+      fullscreenCheckTicks += 1
+      if crossedScreen || fullscreenCheckTicks >= 5 {
+        fullscreenCheckTicks = 0
+        syncFullscreenVisibility()
       }
 
     case .dragPill:
-      if !isGenuineDrag {
-        transitionTo(.collapsed, animated: true)
+      if !dragging {
+        transitionTo(.collapsed, on: screen, animated: true)
         return
       }
-      // Once the drag gets close to our right-center guide pill, bloom directly into our full drawer!
+      if crossedScreen {
+        setFrame(frameFor(.dragPill, on: screen), display: true, animate: false)
+      }
       let triggerRect = self.frame.insetBy(dx: -48, dy: -60)
       if triggerRect.contains(mouse) {
         openedByDrag = true
-        transitionTo(.expanded, animated: true, activateFocus: false)
+        transitionTo(.expanded, on: screen, animated: true, activateFocus: false)
       }
 
     case .expanded:
-      // If opened by drag and user drags far away and releases outside the drawer, fold back cleanly.
-      if openedByDrag && !isGenuineDrag && !isPinned {
-        if !self.frame.insetBy(dx: -20, dy: -20).contains(mouse) {
-          openedByDrag = false
-          transitionTo(.collapsed, animated: true, restoreFocus: false)
-        } else {
-          // Dropped inside our drawer: stay open so user sees their item added (click outside to dismiss).
-          openedByDrag = false
+      guard openedByDrag else { return }
+      if !dragging {
+        openedByDrag = false
+        if !isPinned && !frame.insetBy(dx: -20, dy: -20).contains(mouse) {
+          transitionTo(.collapsed, on: screen, animated: true, restoreFocus: false)
         }
+      } else if crossedScreen && !isPinned {
+        openedByDrag = false
+        transitionTo(.dragPill, on: screen, animated: true)
       }
     }
   }

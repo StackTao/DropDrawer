@@ -74,6 +74,7 @@ extension MainFlutterWindow {
 
   func transitionTo(
     _ target: DrawerMode,
+    on targetScreen: NSRect? = nil,
     animated: Bool,
     activateFocus: Bool = false,
     restoreFocus: Bool = false
@@ -83,7 +84,7 @@ extension MainFlutterWindow {
 
     expandedDragOffset = nil
     let previous = mode
-    let screen = activeScreen().visibleFrame
+    let screen = targetScreen ?? activeScreen().visibleFrame
     let targetFrame = frameFor(target, on: screen)
 
     if target == .expanded && activateFocus {
@@ -101,6 +102,7 @@ extension MainFlutterWindow {
     if target == .dragPill {
       self.contentView?.layer?.removeAllAnimations()
       self.mode = .dragPill
+      syncFullscreenVisibility()
       self.effectView?.layer?.cornerRadius = cornerRadiusFor(.dragPill)
       self.hasShadow = true
 
