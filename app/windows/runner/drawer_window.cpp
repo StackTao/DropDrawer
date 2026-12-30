@@ -732,7 +732,8 @@ void DrawerWindow::OnTimer() {
     return;
   }
   if (mode_ == Mode::kDragGuide) {
-    if (MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST) != pointer_monitor) {
+    if (guide_from_ole_drag_ &&
+        MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST) != pointer_monitor) {
       // Keep the receiving target under the pointer while an OLE drag crosses
       // displays. Re-layout also applies the destination monitor's DPI.
       PlaceDrawer(pointer_monitor);
