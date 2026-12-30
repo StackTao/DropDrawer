@@ -2,7 +2,7 @@
 
 #include <dwmapi.h>
 #include <shellapi.h>
-#include <shellscalingapi.h>
+#include <flutter_windows.h>
 #include <flutter/standard_method_codec.h>
 
 #include <algorithm>
@@ -461,12 +461,7 @@ void DrawerWindow::SetDockLeft(bool left) {
 void DrawerWindow::PlaceDrawer(HMONITOR monitor) {
   const HMONITOR target = monitor ? monitor : MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST);
   const RECT area = WorkArea(target);
-  UINT dpi_x = 0;
-  UINT dpi_y = 0;
-  const auto dpi = SUCCEEDED(GetDpiForMonitor(target, MDT_EFFECTIVE_DPI, &dpi_x,
-                                              &dpi_y))
-                       ? static_cast<int>(dpi_x)
-                       : static_cast<int>(GetDpiForWindow(window_));
+  const auto dpi = static_cast<int>(FlutterDesktopGetDpiForMonitor(target));
   const int logical_width = mode_ == Mode::kExpanded ? 410 : mode_ == Mode::kDragGuide ? 252 : 14;
   const int logical_height = mode_ == Mode::kExpanded ? 645 : mode_ == Mode::kDragGuide ? 48 : 64;
   const RECT frame = drawer_geometry::FrameForWorkArea(
