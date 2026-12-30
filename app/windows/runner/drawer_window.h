@@ -35,9 +35,9 @@ class DrawerWindow {
   flutter::EncodableMap State() const;
   void NotifyState();
   void SetEdgeMode(bool enabled);
-  void SetMode(Mode mode, bool activate = false);
+  void SetMode(Mode mode, bool activate = false, HMONITOR placement_monitor = nullptr);
   void SetDockLeft(bool left);
-  void PlaceDrawer();
+  void PlaceDrawer(HMONITOR monitor = nullptr);
   void UpdateDrawerRegion(LONG width, LONG height, int dpi);
   void Reveal();
   void ApplyBackdrop();

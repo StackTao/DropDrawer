@@ -60,6 +60,13 @@ jobs:
             -o "$RUNNER_TEMP/shortcut-portal-test"
           timeout 15 dbus-run-session -- "$RUNNER_TEMP/shortcut-portal-test"
 
+      - name: Check cross-monitor drag guide placement
+        run: |
+          c++ -std=c++17 -Wall -Werror -Iapp/linux/runner \
+            app/linux/tests/multimon_drag_test.cc \
+            -o "$RUNNER_TEMP/multimon-drag-test"
+          "$RUNNER_TEMP/multimon-drag-test"
+
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:

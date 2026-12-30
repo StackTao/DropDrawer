@@ -1,4 +1,5 @@
 #include "drawer_window.h"
+#include "drag_geometry.h"
 
 #include <dlfcn.h>
 
@@ -930,8 +931,8 @@ void DrawerWindow::SyncFullscreenVisibility() {
     }
     return;
   }
-  const bool should_hide =
-      hide_in_fullscreen_ && mode_ != Mode::kExpanded && IsFullscreenAppActive();
+  const bool should_hide = hide_in_fullscreen_ && mode_ != Mode::kExpanded &&
+                           !external_drag_ && IsFullscreenAppActive();
   if (should_hide) {
     if (mode_ == Mode::kDragGuide) SetMode(Mode::kCollapsed);
     if (!fullscreen_hidden_) {
@@ -951,6 +952,9 @@ void DrawerWindow::OnTimer() {
     fullscreen_check_ticks_ = 0;
     SyncFullscreenVisibility();
   }
+  // An external drag is itself a request to show the receiving target. Allow
+  // it to clear a previously hidden handle before processing the pointer.
+  if (fullscreen_hidden_ && external_drag_) SyncFullscreenVisibility();
   if (fullscreen_hidden_) return;
   int x = 0, y = 0;
   GdkRectangle bounds{};
@@ -963,6 +967,25 @@ void DrawerWindow::OnTimer() {
   auto contains = [&](const GdkRectangle& r) {
     return x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
   };
+  GdkDisplay* display = gdk_display_get_default();
+  GdkMonitor* pointer_monitor =
+      gdk_display_get_monitor_at_point(display, x, y);
+
+  // The XDND owner can start on a different monitor from the edge handle.
+  // SetMode() initially lays the guide out on the old window monitor, so
+  // immediately correct that pending layout with the pointer's monitor.
+  auto move_drag_guide_to_pointer = [&]() {
+    if (pointer_monitor == nullptr) return;
+    GdkWindow* gdk_window = gtk_widget_get_window(GTK_WIDGET(window_));
+    if (gdk_window == nullptr) return;
+    if (dropdrawer::linux_ui::ShouldMoveDragGuide(
+            guide_from_drag_,
+            gdk_display_get_monitor_at_window(display, gdk_window) ==
+                pointer_monitor)) {
+      PlaceDrawer(pointer_monitor);
+      WindowBounds(&bounds);
+    }
+  };
 
   if (mode_ == Mode::kCollapsed) {
     // Any drag another app starts (files, or text and links) shows the
@@ -970,10 +993,19 @@ void DrawerWindow::OnTimer() {
     if (mouse_down && external_drag_) {
       guide_from_drag_ = true;
       SetMode(Mode::kDragGuide);
+      // SetMode() used the old monitor. Move the hidden pending guide before
+      // it is revealed after Flutter draws the new mode.
+      if (pointer_monitor != nullptr) {
+        PlaceDrawer(pointer_monitor);
+        WindowBounds(&bounds);
+      }
     }
     return;
   }
   if (mode_ == Mode::kDragGuide) {
+    // Continue following the pointer while an external drag crosses displays.
+    // This also handles vertically stacked monitors whose X ranges overlap.
+    if (guide_from_drag_) move_drag_guide_to_pointer();
     GdkRectangle near_area = {bounds.x - 32, bounds.y - 32, bounds.width + 64,
                               bounds.height + 64};
     const bool near_guide = contains(near_area);

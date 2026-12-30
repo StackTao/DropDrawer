@@ -81,6 +81,19 @@ jobs:
           $key = $keys -join ','
           flutter build windows --release --no-pub "--dart-define=DROPDRAWER_RELEASE_TAG=$env:DROPDRAWER_RELEASE_TAG" "--dart-define=DROPDRAWER_UPDATE_PUBLIC_KEY=$key"
 
+      - name: Test Windows multi-monitor drag geometry
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vs) { throw 'Visual C++ build tools were not found.' }
+          $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
+          $test = Join-Path $env:RUNNER_TEMP 'drawer-geometry-test.exe'
+          $root = (Get-Location).Path
+          cmd /c "`"$vcvars`" >nul && cl.exe /nologo /std:c++17 /EHsc /W4 /WX /I`"$root\app\windows\runner`" `"$root\app\windows\tests\drawer_geometry_test.cpp`" /Fe:`"$test`""
+          & $test
+
       - name: Build native P2P library
         run: |
           $PSNativeCommandUseErrorActionPreference = $true

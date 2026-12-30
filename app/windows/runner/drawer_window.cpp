@@ -2,6 +2,7 @@
 
 #include <dwmapi.h>
 #include <shellapi.h>
+#include <shellscalingapi.h>
 #include <flutter/standard_method_codec.h>
 
 #include <algorithm>
@@ -9,6 +10,7 @@
 #include <cwchar>
 
 #include "drawer_files.h"
+#include "drawer_geometry.h"
 #include "resource.h"
 #include "toast.h"
 #include "utils.h"
@@ -411,7 +413,7 @@ void DrawerWindow::SetEdgeMode(bool enabled) {
   NotifyState();
 }
 
-void DrawerWindow::SetMode(Mode mode, bool activate) {
+void DrawerWindow::SetMode(Mode mode, bool activate, HMONITOR placement_monitor) {
   if (!edge_) {
     if (activate) Activate();
     return;
@@ -433,7 +435,7 @@ void DrawerWindow::SetMode(Mode mode, bool activate) {
     // Resize while invisible, then tell Flutter. The window reappears once
     // Flutter reports a frame laid out for the new mode (drawerFrameReady).
     reveal_pending_ = true;
-    PlaceDrawer();
+    PlaceDrawer(placement_monitor);
     NotifyState();
     SetTimer(window_, kRevealTimer, kRevealFallbackMs, nullptr);
   }
@@ -456,24 +458,28 @@ void DrawerWindow::SetDockLeft(bool left) {
   NotifyState();
 }
 
-void DrawerWindow::PlaceDrawer() {
-  const RECT area = WorkArea(MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST));
-  const auto dpi = static_cast<int>(GetDpiForWindow(window_));
+void DrawerWindow::PlaceDrawer(HMONITOR monitor) {
+  const HMONITOR target = monitor ? monitor : MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST);
+  const RECT area = WorkArea(target);
+  UINT dpi_x = 0;
+  UINT dpi_y = 0;
+  const auto dpi = SUCCEEDED(GetDpiForMonitor(target, MDT_EFFECTIVE_DPI, &dpi_x,
+                                              &dpi_y))
+                       ? static_cast<int>(dpi_x)
+                       : static_cast<int>(GetDpiForWindow(window_));
   const int logical_width = mode_ == Mode::kExpanded ? 410 : mode_ == Mode::kDragGuide ? 252 : 14;
   const int logical_height = mode_ == Mode::kExpanded ? 645 : mode_ == Mode::kDragGuide ? 48 : 64;
-  const LONG width = std::min<LONG>(MulDiv(logical_width, dpi, 96), area.right - area.left);
-  const LONG height = std::min<LONG>(MulDiv(logical_height, dpi, 96), area.bottom - area.top);
-  const LONG center = area.top + MulDiv(area.bottom - area.top, static_cast<int>(anchor_), 1000);
-  const LONG top = std::clamp(center - height / 2, area.top, area.bottom - height);
-  const LONG left = dock_left_ ? area.left : area.right - width;
+  const RECT frame = drawer_geometry::FrameForWorkArea(
+      area, dpi, dock_left_, anchor_, logical_width, logical_height);
 
   LONG_PTR style = regular_ex_style_ & ~(WS_EX_APPWINDOW | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
   style |= show_taskbar_ || !tray_added_ ? WS_EX_APPWINDOW : WS_EX_TOOLWINDOW;
   if (mode_ != Mode::kExpanded) style |= WS_EX_NOACTIVATE;
   SetWindowLongPtrW(window_, GWL_EXSTYLE, style);
-  SetWindowPos(window_, HWND_TOPMOST, left, top, width, height,
+  SetWindowPos(window_, HWND_TOPMOST, frame.left, frame.top,
+               frame.right - frame.left, frame.bottom - frame.top,
                SWP_NOACTIVATE | SWP_FRAMECHANGED);
-  UpdateDrawerRegion(width, height, dpi);
+  UpdateDrawerRegion(frame.right - frame.left, frame.bottom - frame.top, dpi);
 }
 
 void DrawerWindow::UpdateDrawerRegion(LONG width, LONG height, int dpi) {
@@ -679,7 +685,8 @@ void DrawerWindow::SyncFullscreenVisibility() {
     return;
   }
   const bool should_hide =
-      hide_in_fullscreen_ && mode_ != Mode::kExpanded && IsFullscreenAppActive();
+      hide_in_fullscreen_ && mode_ != Mode::kExpanded &&
+      !IsExternalOleDragActive() && IsFullscreenAppActive();
   if (should_hide) {
     if (mode_ == Mode::kDragGuide) SetMode(Mode::kCollapsed);
     if (!fullscreen_hidden_) {
@@ -698,6 +705,12 @@ void DrawerWindow::OnTimer() {
     fullscreen_check_ticks_ = 0;
     SyncFullscreenVisibility();
   }
+  // An external drag is a request to show the receiving target. Clear an
+  // earlier fullscreen hide before looking for the OLE capture window.
+  if (fullscreen_hidden_ && IsExternalOleDragActive()) {
+    fullscreen_hidden_ = false;
+    ShowWindow(window_, SW_SHOWNOACTIVATE);
+  }
   if (fullscreen_hidden_) return;
   POINT cursor{};
   RECT bounds{};
@@ -705,15 +718,26 @@ void DrawerWindow::OnTimer() {
 
   const bool mouse_down =
       GetAsyncKeyState(VK_LBUTTON) < 0 || GetAsyncKeyState(VK_RBUTTON) < 0;
+  const HMONITOR pointer_monitor =
+      MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST);
   if (mode_ == Mode::kCollapsed) {
     if (!mouse_down || !IsExternalOleDragActive()) return;
     // Any external OLE DoDragDrop session (files or dragged text) shows the
     // edge guide pill immediately, matching macOS.
     guide_from_ole_drag_ = true;
-    SetMode(Mode::kDragGuide);
+    SetMode(Mode::kDragGuide, false,
+            drawer_geometry::MonitorForPointerDrag(
+                MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST),
+                pointer_monitor, true));
     return;
   }
   if (mode_ == Mode::kDragGuide) {
+    if (MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST) != pointer_monitor) {
+      // Keep the receiving target under the pointer while an OLE drag crosses
+      // displays. Re-layout also applies the destination monitor's DPI.
+      PlaceDrawer(pointer_monitor);
+      if (!GetWindowRect(window_, &bounds)) return;
+    }
     const int margin =
         MulDiv(32, static_cast<int>(GetDpiForWindow(window_)), 96);
     InflateRect(&bounds, margin, margin);
@@ -726,7 +750,7 @@ void DrawerWindow::OnTimer() {
       drag_guide_timeout_ = 0;
       if (near_guide && now >= drag_guide_open_at_) {
         opened_by_drag_ = true;
-        SetMode(Mode::kExpanded);
+        SetMode(Mode::kExpanded, false, pointer_monitor);
       }
     } else if (guide_from_ole_drag_ && !mouse_down && !ole_active) {
       SetMode(Mode::kCollapsed);
