@@ -700,23 +700,20 @@ void DrawerWindow::PlaceDrawer(GdkMonitor* monitor) {
       mode_ == Mode::kExpanded ? 410 : mode_ == Mode::kDragGuide ? 252 : 14;
   const int logical_height =
       mode_ == Mode::kExpanded ? 645 : mode_ == Mode::kDragGuide ? 48 : 64;
-  const int width = std::min(logical_width, area.width);
-  const int height = std::min(logical_height, area.height);
-  const int center = area.y + area.height * anchor_ / 1000;
-  const int top = std::clamp(center - height / 2, area.y,
-                             std::max(area.y, area.y + area.height - height));
-  const int left = dock_left_ ? area.x : area.x + area.width - width;
+  const auto frame = dropdrawer::linux_ui::FrameForWorkArea(
+      {area.x, area.y, area.width, area.height}, dock_left_, anchor_,
+      logical_width, logical_height);
 
-  target_width_ = width;
-  target_height_ = height;
-  target_x_ = left;
-  target_y_ = top;
+  target_width_ = frame.width;
+  target_height_ = frame.height;
+  target_x_ = frame.x;
+  target_y_ = frame.y;
   recheck_position_ = true;
   // Only the open drawer takes keyboard focus, like WS_EX_NOACTIVATE on
   // Windows: the handle and guide pill never pull focus from other apps.
   gtk_window_set_accept_focus(window_, mode_ == Mode::kExpanded);
-  gtk_window_resize(window_, width, height);
-  gtk_window_move(window_, left, top);
+  gtk_window_resize(window_, frame.width, frame.height);
+  gtk_window_move(window_, frame.x, frame.y);
 }
 
 void DrawerWindow::ApplyShape() {
