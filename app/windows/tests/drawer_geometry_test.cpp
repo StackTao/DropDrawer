@@ -1,10 +1,11 @@
 #include <cassert>
+#include <cstdint>
 
 #include "../runner/drawer_geometry.h"
 
 int main() {
-  const HMONITOR primary = reinterpret_cast<HMONITOR>(1);
-  const HMONITOR secondary = reinterpret_cast<HMONITOR>(2);
+  const HMONITOR primary = reinterpret_cast<HMONITOR>(static_cast<uintptr_t>(1));
+  const HMONITOR secondary = reinterpret_cast<HMONITOR>(static_cast<uintptr_t>(2));
 
   // An external drag follows the monitor under the pointer, including a
   // monitor whose coordinates are negative in the virtual desktop.
