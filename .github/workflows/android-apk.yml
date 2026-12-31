@@ -166,8 +166,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release download --pattern 'DropDrawer-Android-*.apk' --dir "$RUNNER_TEMP/previous"
-          tools="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)"
-          python3 scripts/check_android_upgrade.py "$(dirname "$tools")" "$RUNNER_TEMP/previous" dist
+          # check_android_upgrade parses apksigner's certificate report. Keep its
+          # format stable when the hosted runner adds another SDK preview.
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          if [[ ! -x "$tools/apksigner" || ! -x "$tools/aapt" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"
+          fi
+          python3 scripts/check_android_upgrade.py "$tools" "$RUNNER_TEMP/previous" dist
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
