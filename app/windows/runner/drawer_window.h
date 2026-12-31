@@ -10,6 +10,8 @@
 #include <optional>
 #include <string>
 
+#include "../../desktop/drag_placement.h"
+
 inline constexpr UINT kActivateDrawerMessage = WM_APP + 4;
 // WM_COPYDATA tag for files a second launch (`--add`, from Send To or the
 // right-click entry) hands to the running instance: NUL-separated UTF-16.
@@ -27,7 +29,7 @@ class DrawerWindow {
 
  private:
   using Result = flutter::MethodResult<flutter::EncodableValue>;
-  enum class Mode { kCollapsed, kDragGuide, kExpanded };
+  using Mode = dropdrawer::DrawerMode;
   static const char* ModeName(Mode mode);
 
   void HandleCall(const flutter::MethodCall<flutter::EncodableValue>& call,
@@ -78,6 +80,7 @@ class DrawerWindow {
   bool login_visible_ = false;
   bool pinned_ = false;
   bool guide_from_ole_drag_ = false;
+  bool placing_drawer_ = false;
   // Set while the window has changed mode but Flutter has not drawn it yet;
   // the window stays invisible so the old layout is never shown stretched.
   bool reveal_pending_ = false;

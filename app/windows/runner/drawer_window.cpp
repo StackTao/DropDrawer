@@ -459,7 +459,8 @@ void DrawerWindow::SetDockLeft(bool left) {
 }
 
 void DrawerWindow::PlaceDrawer(HMONITOR monitor) {
-  const HMONITOR target = monitor ? monitor : MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST);
+  const HMONITOR target =
+      monitor ? monitor : MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST);
   const RECT area = WorkArea(target);
   const auto dpi = static_cast<int>(FlutterDesktopGetDpiForMonitor(target));
   const int logical_width = mode_ == Mode::kExpanded ? 410 : mode_ == Mode::kDragGuide ? 252 : 14;
@@ -471,9 +472,13 @@ void DrawerWindow::PlaceDrawer(HMONITOR monitor) {
   style |= show_taskbar_ || !tray_added_ ? WS_EX_APPWINDOW : WS_EX_TOOLWINDOW;
   if (mode_ != Mode::kExpanded) style |= WS_EX_NOACTIVATE;
   SetWindowLongPtrW(window_, GWL_EXSTYLE, style);
+  // A move can synchronously send WM_DPICHANGED while the HWND still
+  // reports its old monitor. This frame already uses the destination DPI.
+  placing_drawer_ = true;
   SetWindowPos(window_, HWND_TOPMOST, frame.left, frame.top,
                frame.right - frame.left, frame.bottom - frame.top,
                SWP_NOACTIVATE | SWP_FRAMECHANGED);
+  placing_drawer_ = false;
   UpdateDrawerRegion(frame.right - frame.left, frame.bottom - frame.top, dpi);
 }
 
@@ -583,13 +588,7 @@ void DrawerWindow::MoveHandle(bool save) {
     dock_changed = true;
   }
 
-  // Move to the cursor's monitor if dragged across displays.
-  if (MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST) != monitor) {
-    SetWindowPos(window_, HWND_TOPMOST,
-                 dock_left_ ? area.left : area.right - 14, area.top, 0, 0,
-                 SWP_NOSIZE | SWP_NOACTIVATE);
-  }
-  PlaceDrawer();
+  PlaceDrawer(monitor);
   if (dock_changed) {
     SavePreference(L"DockLeft", dock_left_);
     NotifyState();
@@ -696,43 +695,35 @@ void DrawerWindow::SyncFullscreenVisibility() {
 
 void DrawerWindow::OnTimer() {
   if (modal_open_ || expanded_drag_offset_) return;
-  if (++fullscreen_check_ticks_ >= 5) {
+  const bool mouse_down =
+      GetAsyncKeyState(VK_LBUTTON) < 0 || GetAsyncKeyState(VK_RBUTTON) < 0;
+  const bool external_drag = mouse_down && IsExternalOleDragActive();
+  if (++fullscreen_check_ticks_ >= 5 || (fullscreen_hidden_ && external_drag)) {
     fullscreen_check_ticks_ = 0;
     SyncFullscreenVisibility();
-  }
-  // An external drag is a request to show the receiving target. Clear an
-  // earlier fullscreen hide before looking for the OLE capture window.
-  if (fullscreen_hidden_ && IsExternalOleDragActive()) {
-    fullscreen_hidden_ = false;
-    ShowWindow(window_, SW_SHOWNOACTIVATE);
   }
   if (fullscreen_hidden_) return;
   POINT cursor{};
   RECT bounds{};
   if (!GetCursorPos(&cursor) || !GetWindowRect(window_, &bounds)) return;
 
-  const bool mouse_down =
-      GetAsyncKeyState(VK_LBUTTON) < 0 || GetAsyncKeyState(VK_RBUTTON) < 0;
   const HMONITOR pointer_monitor =
-      MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST);
-  if (mode_ == Mode::kCollapsed) {
-    if (!mouse_down || !IsExternalOleDragActive()) return;
-    // Any external OLE DoDragDrop session (files or dragged text) shows the
-    // edge guide pill immediately, matching macOS.
+      external_drag ? MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST) : nullptr;
+  const bool crossed = pointer_monitor &&
+      MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST) != pointer_monitor;
+  const auto placement = dropdrawer::PlacementForDrag(
+      mode_, external_drag, crossed, opened_by_drag_, pinned_);
+  if (placement == dropdrawer::DragPlacement::kShowGuide) {
     guide_from_ole_drag_ = true;
-    SetMode(Mode::kDragGuide, false,
-            drawer_geometry::MonitorForPointerDrag(
-                MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST),
-                pointer_monitor, true));
+    SetMode(Mode::kDragGuide, false, pointer_monitor);
     return;
   }
   if (mode_ == Mode::kDragGuide) {
-    if (guide_from_ole_drag_ &&
-        MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST) != pointer_monitor) {
-      // Keep the receiving target under the pointer while an OLE drag crosses
-      // displays. Re-layout also applies the destination monitor's DPI.
+    // Flutter's drop-over callback may have shown the guide before this tick.
+    if (external_drag) guide_from_ole_drag_ = true;
+    if (placement == dropdrawer::DragPlacement::kMoveGuide) {
       PlaceDrawer(pointer_monitor);
-      if (!GetWindowRect(window_, &bounds)) return;
+      return;
     }
     const int margin =
         MulDiv(32, static_cast<int>(GetDpiForWindow(window_)), 96);
@@ -1041,6 +1032,7 @@ std::optional<LRESULT> DrawerWindow::HandleMessage(UINT message, WPARAM wparam,
       }
       return 0;
     case WM_DPICHANGED:
+      if (placing_drawer_) return 0;
       if (expanded_drag_offset_) {
         const auto* suggested = reinterpret_cast<const RECT*>(lparam);
         const LONG width = suggested->right - suggested->left;

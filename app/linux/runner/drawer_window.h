@@ -4,6 +4,7 @@
 #include <flutter_linux/flutter_linux.h>
 #include <gtk/gtk.h>
 
+#include "../../desktop/drag_placement.h"
 #include "shortcut_portal.h"
 
 #include <map>
@@ -36,7 +37,7 @@ class DrawerWindow {
   void OpenFiles(const std::vector<std::string>& paths);
 
  private:
-  enum class Mode { kCollapsed, kDragGuide, kExpanded };
+  using Mode = dropdrawer::DrawerMode;
   static const char* ModeName(Mode mode);
 
   // Channel
@@ -48,9 +49,9 @@ class DrawerWindow {
 
   // Edge drawer
   void SetEdgeMode(bool enabled);
-  void SetMode(Mode mode, bool activate = false);
+  void SetMode(Mode mode, bool activate = false, GdkMonitor* monitor = nullptr);
   void SetDockLeft(bool left);
-  void BeginLayoutChange();
+  void BeginLayoutChange(GdkMonitor* monitor = nullptr);
   void PlaceDrawer(GdkMonitor* monitor = nullptr);
   void ApplyShape();
   void ApplyEdgeChrome(bool edge);

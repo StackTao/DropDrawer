@@ -604,7 +604,7 @@ void DrawerWindow::UpdateTaskbarHint() {
   gtk_window_set_skip_taskbar_hint(window_, !show_taskbar_ && tray_added_);
 }
 
-void DrawerWindow::SetMode(Mode mode, bool activate) {
+void DrawerWindow::SetMode(Mode mode, bool activate, GdkMonitor* monitor) {
   if (!edge_) {
     if (activate) Present();
     return;
@@ -620,7 +620,7 @@ void DrawerWindow::SetMode(Mode mode, bool activate) {
     }
     if (mode == Mode::kExpanded) fullscreen_hidden_ = false;
     if (mode == Mode::kDragGuide) drag_guide_open_at_ = NowMs() + 180;
-    BeginLayoutChange();
+    BeginLayoutChange(monitor);
   }
   if (activate) {
     if (fullscreen_hidden_) {
@@ -636,14 +636,14 @@ void DrawerWindow::SetMode(Mode mode, bool activate) {
 // Hide (empty shape), resize, then tell Flutter once the new size is in
 // place; the window reappears when Flutter reports a frame for the new mode
 // (drawerFrameReady), or after a short fallback.
-void DrawerWindow::BeginLayoutChange() {
+void DrawerWindow::BeginLayoutChange(GdkMonitor* monitor) {
   reveal_pending_ = true;
   if (reveal_timer_id_ != 0) {
     g_source_remove(reveal_timer_id_);
     reveal_timer_id_ = 0;
   }
   ApplyShape();
-  PlaceDrawer();
+  PlaceDrawer(monitor);
   notify_pending_ = true;
   if (notify_timer_id_ != 0) g_source_remove(notify_timer_id_);
   notify_timer_id_ = g_timeout_add(kResizeFallbackMs, [](gpointer data) -> gboolean {
@@ -945,14 +945,6 @@ void DrawerWindow::SyncFullscreenVisibility() {
 
 void DrawerWindow::OnTimer() {
   if (modal_open_ || has_drag_offset_) return;
-  if (++fullscreen_check_ticks_ >= 5) {
-    fullscreen_check_ticks_ = 0;
-    SyncFullscreenVisibility();
-  }
-  // An external drag is itself a request to show the receiving target. Allow
-  // it to clear a previously hidden handle before processing the pointer.
-  if (fullscreen_hidden_ && external_drag_) SyncFullscreenVisibility();
-  if (fullscreen_hidden_) return;
   int x = 0, y = 0;
   GdkRectangle bounds{};
   const bool mouse_down = PointerState(&x, &y);
@@ -960,49 +952,38 @@ void DrawerWindow::OnTimer() {
     external_drag_ = false;
     own_drag_ = false;
   }
-  if (!WindowBounds(&bounds)) return;
+  if (++fullscreen_check_ticks_ >= 5 || (fullscreen_hidden_ && external_drag_)) {
+    fullscreen_check_ticks_ = 0;
+    SyncFullscreenVisibility();
+  }
+  if (fullscreen_hidden_ || !WindowBounds(&bounds)) return;
   auto contains = [&](const GdkRectangle& r) {
     return x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
   };
-  GdkDisplay* display = gdk_display_get_default();
-  GdkMonitor* pointer_monitor =
-      gdk_display_get_monitor_at_point(display, x, y);
-
-  // The XDND owner can start on a different monitor from the edge handle.
-  // SetMode() initially lays the guide out on the old window monitor, so
-  // immediately correct that pending layout with the pointer's monitor.
-  auto move_drag_guide_to_pointer = [&]() {
-    if (pointer_monitor == nullptr) return;
-    GdkWindow* gdk_window = gtk_widget_get_window(GTK_WIDGET(window_));
-    if (gdk_window == nullptr) return;
-    if (dropdrawer::linux_ui::ShouldMoveDragGuide(
-            guide_from_drag_,
-            gdk_display_get_monitor_at_window(display, gdk_window) ==
-                pointer_monitor)) {
-      PlaceDrawer(pointer_monitor);
-      WindowBounds(&bounds);
-    }
-  };
-
-  if (mode_ == Mode::kCollapsed) {
-    // Any drag another app starts (files, or text and links) shows the
-    // guide pill at once, as on macOS and Windows.
-    if (mouse_down && external_drag_) {
-      guide_from_drag_ = true;
-      SetMode(Mode::kDragGuide);
-      // SetMode() used the old monitor. Move the hidden pending guide before
-      // it is revealed after Flutter draws the new mode.
-      if (pointer_monitor != nullptr) {
-        PlaceDrawer(pointer_monitor);
-        WindowBounds(&bounds);
-      }
-    }
+  GdkMonitor* pointer_monitor = nullptr;
+  bool crossed = false;
+  if (external_drag_) {
+    GdkDisplay* display = gdk_display_get_default();
+    pointer_monitor = gdk_display_get_monitor_at_point(display, x, y);
+    GdkWindow* window = gtk_widget_get_window(GTK_WIDGET(window_));
+    crossed = pointer_monitor != nullptr &&
+              gdk_display_get_monitor_at_window(display, window) != pointer_monitor;
+  }
+  const auto placement = dropdrawer::PlacementForDrag(
+      mode_, external_drag_, crossed, opened_by_drag_, pinned_);
+  if (placement == dropdrawer::DragPlacement::kShowGuide) {
+    guide_from_drag_ = true;
+    SetMode(Mode::kDragGuide, false, pointer_monitor);
     return;
   }
   if (mode_ == Mode::kDragGuide) {
-    // Continue following the pointer while an external drag crosses displays.
-    // This also handles vertically stacked monitors whose X ranges overlap.
-    if (guide_from_drag_) move_drag_guide_to_pointer();
+    // Flutter's drop-over callback may have shown the guide before this tick.
+    if (external_drag_) guide_from_drag_ = true;
+    if (placement == dropdrawer::DragPlacement::kMoveGuide) {
+      PlaceDrawer(pointer_monitor);
+      // GTK moves asynchronously. Never trigger expansion from the old bounds.
+      return;
+    }
     GdkRectangle near_area = {bounds.x - 32, bounds.y - 32, bounds.width + 64,
                               bounds.height + 64};
     const bool near_guide = contains(near_area);
@@ -1012,7 +993,7 @@ void DrawerWindow::OnTimer() {
       drag_guide_timeout_ = 0;
       if (near_guide && now >= drag_guide_open_at_) {
         opened_by_drag_ = true;
-        SetMode(Mode::kExpanded);
+        SetMode(Mode::kExpanded, false, pointer_monitor);
       }
     } else if (guide_from_drag_ && !mouse_down) {
       SetMode(Mode::kCollapsed);
@@ -1110,7 +1091,10 @@ GdkFilterReturn DrawerWindow::OnXEvent(void* raw) {
   if (xfixes_event_base_ >= 0 &&
       xevent->type == xfixes_event_base_ + XFixesSelectionNotify) {
     auto* notify = reinterpret_cast<XFixesSelectionNotifyEvent*>(xevent);
-    if (notify->selection == xdnd_selection_ && notify->owner != 0) {
+    if (notify->selection == xdnd_selection_) {
+      // Escape can end XDND while the mouse button is still held.
+      external_drag_ = false;
+      if (notify->owner == 0) return GDK_FILTER_CONTINUE;
       // A drag started. Ours (dragging a card out of the drawer) must not
       // open or close the drawer; another app's shows the guide pill.
       GdkDisplay* display = gdk_display_get_default();
@@ -1118,11 +1102,8 @@ GdkFilterReturn DrawerWindow::OnXEvent(void* raw) {
           gdk_x11_window_lookup_for_display(display, notify->owner) != nullptr;
       int x = 0, y = 0;
       if (PointerState(&x, &y)) {
-        if (ours) {
-          own_drag_ = true;
-        } else {
-          external_drag_ = true;
-        }
+        own_drag_ = ours;
+        external_drag_ = !ours;
       }
     }
     return GDK_FILTER_CONTINUE;
