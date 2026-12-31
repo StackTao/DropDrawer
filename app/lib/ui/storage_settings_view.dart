@@ -98,7 +98,14 @@ class _StorageSettingsViewState extends State<StorageSettingsView> {
   }
 
   void _selectKind(String k) {
+    if (_selectedKind == k) return;
     setState(() {
+      // Google/Baidu and S3/WebDAV share form fields, never credentials.
+      _clientIdCtrl.clear();
+      _clientSecretCtrl.clear();
+      _refreshTokenCtrl.clear();
+      _userCtrl.clear();
+      _passCtrl.clear();
       _selectedKind = k;
       _feedback = null;
       switch (k) {
@@ -169,15 +176,20 @@ class _StorageSettingsViewState extends State<StorageSettingsView> {
     }
   }
 
-  Future<void> _launchGoogleOAuth() async {
+  bool _validateGoogleClient() {
     if (_clientIdCtrl.text.trim().isEmpty ||
         _clientSecretCtrl.text.trim().isEmpty) {
       setState(() {
         _feedbackOk = false;
         _feedback = l10n.enterTheGoogleOauthClientId;
       });
-      return;
+      return false;
     }
+    return true;
+  }
+
+  Future<void> _launchGoogleOAuth() async {
+    if (!_validateGoogleClient()) return;
     setState(() {
       _saving = true;
       _feedback = null;
@@ -212,6 +224,7 @@ class _StorageSettingsViewState extends State<StorageSettingsView> {
   }
 
   Future<void> _addBackend() async {
+    if (_selectedKind == 'google_drive' && !_validateGoogleClient()) return;
     setState(() {
       _saving = true;
       _feedback = null;

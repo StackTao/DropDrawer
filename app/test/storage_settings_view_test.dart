@@ -96,6 +96,67 @@ class _StorageController extends DropDrawerController {
 }
 
 void main() {
+  Future<void> openDriveForm(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(410, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final controller = _StorageController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: UiDensity(
+          touch: false,
+          child: Scaffold(
+            body: StorageSettingsView(controller: controller, onBack: () {}),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('添加云盘'));
+    await tester.pumpAndSettle();
+  }
+
+  Finder field(String label) => find.descendant(
+    of: find.widgetWithText(MacFormField, label),
+    matching: find.byType(TextField),
+  );
+
+  testWidgets('Drive requires its OAuth client even with a refresh token', (tester) async {
+    await openDriveForm(tester);
+    await tester.enterText(field('Refresh'), 'fixture-token');
+    for (final (id, secret) in [(' ', 'fixture-secret'), ('fixture-client', ' ')]) {
+      await tester.enterText(field('Client ID'), id);
+      await tester.enterText(field('Secret'), secret);
+      for (final action in ['浏览器一键授权 Google Drive', '已有 Refresh Token？直接保存']) {
+        await tester.tap(find.text(action));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('请先填写 Google OAuth Client ID'), findsOneWidget);
+      }
+    }
+    await tester.enterText(field('Secret'), 'fixture-secret');
+    await tester.enterText(field('Refresh'), '');
+    await tester.tap(find.text('已有 Refresh Token？直接保存'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('请填写 Refresh Token'), findsOneWidget);
+  });
+
+  testWidgets('switching Drive and Baidu clears shared OAuth fields', (tester) async {
+    await openDriveForm(tester);
+    for (final (from, to, kind) in [
+      ('Client ID', 'App Key', '百度网盘（实验性）'),
+      ('App Key', 'Client ID', 'Google Drive'),
+    ]) {
+      for (final label in [from, 'Secret', 'Refresh']) {
+        await tester.enterText(field(label), 'fixture');
+      }
+      await tester.tap(find.text(kind).first);
+      await tester.pumpAndSettle();
+      for (final label in [to, 'Secret', 'Refresh']) {
+        expect(tester.widget<TextField>(field(label)).controller!.text, isEmpty);
+      }
+    }
+  });
+
   for (final platform in [
     TargetPlatform.macOS,
     TargetPlatform.android,

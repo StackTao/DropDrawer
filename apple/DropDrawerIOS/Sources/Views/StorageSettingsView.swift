@@ -316,6 +316,12 @@ struct StorageSettingsView: View {
 
     private func applyDefaults(for option: StorageKindOption) {
         feedback = nil
+        // Google/Baidu and S3/WebDAV share form fields, never credentials.
+        clientId = ""
+        clientSecret = ""
+        refreshToken = ""
+        username = ""
+        password = ""
         name = option.defaultName
         switch option {
         case .googleDrive: pathOrFolder = "root"
@@ -353,19 +359,24 @@ struct StorageSettingsView: View {
         }
     }
 
-    private func launchGoogleOAuth() async {
-        guard !clientId.trimmingCharacters(in: .whitespaces).isEmpty,
-              !clientSecret.trimmingCharacters(in: .whitespaces).isEmpty else {
+    private func validateGoogleClient() -> Bool {
+        guard !clientId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !clientSecret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             feedback = (false, String(localized: "请先填写 Google OAuth Client ID 和 Client Secret"))
-            return
+            return false
         }
+        return true
+    }
+
+    private func launchGoogleOAuth() async {
+        guard validateGoogleClient() else { return }
         saving = true
         defer { saving = false }
         do {
             let url = try await store.startGoogleDriveOAuth(
                 name: name.trimmingCharacters(in: .whitespaces).isEmpty ? "Google Drive" : name.trimmingCharacters(in: .whitespaces),
-                clientId: clientId.trimmingCharacters(in: .whitespaces),
-                clientSecret: clientSecret.trimmingCharacters(in: .whitespaces),
+                clientId: clientId.trimmingCharacters(in: .whitespacesAndNewlines),
+                clientSecret: clientSecret.trimmingCharacters(in: .whitespacesAndNewlines),
                 folderId: pathOrFolder.trimmingCharacters(in: .whitespaces).isEmpty ? "root" : pathOrFolder.trimmingCharacters(in: .whitespaces),
                 isDefault: isDefault
             )
@@ -389,15 +400,16 @@ struct StorageSettingsView: View {
             let cfg: [String: JSONValue]
             switch kind {
             case .googleDrive:
-                guard !refreshToken.trimmingCharacters(in: .whitespaces).isEmpty else {
+                guard validateGoogleClient() else { return }
+                guard !refreshToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                     feedback = (false, String(localized: "请填写 Refresh Token，或点击上方「浏览器一键授权 Google Drive」"))
                     return
                 }
                 cfg = [
                     "kind": .string("google_drive"),
-                    "client_id": .string(clientId.trimmingCharacters(in: .whitespaces)),
-                    "client_secret": .string(clientSecret.trimmingCharacters(in: .whitespaces)),
-                    "refresh_token": .string(refreshToken.trimmingCharacters(in: .whitespaces)),
+                    "client_id": .string(clientId.trimmingCharacters(in: .whitespacesAndNewlines)),
+                    "client_secret": .string(clientSecret.trimmingCharacters(in: .whitespacesAndNewlines)),
+                    "refresh_token": .string(refreshToken.trimmingCharacters(in: .whitespacesAndNewlines)),
                     "folder_id": .string(pathOrFolder.trimmingCharacters(in: .whitespaces).isEmpty ? "root" : pathOrFolder.trimmingCharacters(in: .whitespaces)),
                 ]
             case .quark:
