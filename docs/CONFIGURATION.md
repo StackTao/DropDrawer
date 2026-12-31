@@ -144,6 +144,17 @@ dropdrawer-server db-export-for-downgrade /private-data/dropdrawer-legacy.db
 
 兼容旧部署的 Google 环境变量仅作为首次配置的默认值。确认配置已保存到管理台后，可以移除这些环境变量。Google Drive 存储授权由用户在客户端单独配置。管理台保存的运行时设置存放在 SQLite。[管理端架构](ARCHITECTURE.md#管理控制台-admin)
 
+### Google Drive 存储授权
+
+在 Google Cloud 中启用 Drive API，创建「Web 应用」类型的 OAuth 客户端。把客户端设置页显示的回调地址（例如 `https://drop.example.com/api/oauth/google/callback`）加入已授权的重定向 URI。注意与 Google 登录的 `/api/auth/google/callback` 区分。
+
+在「存储」中填写同一 OAuth 客户端的 Client ID 和 Client Secret，优先选择浏览器授权。手动添加还需填写该客户端签发的 Refresh Token。新增或修改凭据时，服务端先尝试换取访问令牌，失败会保留原配置和默认存储。
+
+- `invalid_client` 表示 Google 未接受客户端凭据。请在 Google Cloud 核对客户端是否仍然存在，检查 Client ID 和密钥是否配套。密钥轮换后可在编辑页更新。若 Client ID 有误或客户端已删除，使用有效凭据新增存储，先保留旧绑定。新客户端可能无法访问旧文件。
+- `invalid_grant` 表示授权无效或已过期。请使用原 Google 账号重新授权。浏览器重新授权会核对原文件归属，手动填写令牌时请自行确认账号。
+
+请勿在 Issue、截图或日志中公开密钥、授权码或令牌。参见 [Google OAuth 授权说明](https://developers.google.com/identity/protocols/oauth2/web-server)。
+
 ## SMTP
 
 | 变量 | 默认值 | 用途 |

@@ -4,6 +4,7 @@ use std::time::{Duration, Instant, SystemTime};
 use async_trait::async_trait;
 use bytes::Bytes;
 use futures_util::{StreamExt, TryStreamExt};
+use reqwest::StatusCode;
 use serde::Deserialize;
 use serde_json::json;
 use tokio::sync::Mutex;
@@ -17,6 +18,7 @@ use super::{ByteRange, ByteStream, DownloadResolution, PutResult, StorageProvide
 const RESUMABLE_CHUNK_GRANULARITY: usize = 256 * 1024;
 const DEFAULT_UPLOAD_CHUNK_SIZE: usize = 16 * 1024 * 1024;
 const MAX_CHUNK_ATTEMPTS: usize = 4;
+const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
 
 #[derive(Debug, Clone)]
 pub struct GoogleDriveConfig {
@@ -68,7 +70,7 @@ pub struct GoogleDriveProvider {
 }
 
 #[derive(Debug, Deserialize)]
-struct OAuthTokenResp {
+pub(crate) struct OAuthTokenResp {
     access_token: String,
     #[serde(default = "default_expires")]
     expires_in: u64,
@@ -76,6 +78,73 @@ struct OAuthTokenResp {
 
 fn default_expires() -> u64 {
     3600
+}
+
+pub(crate) fn validate_client(id: &str, secret: &str) -> Result<(), (StatusCode, String)> {
+    if id.trim().is_empty() || secret.trim().is_empty() {
+        return Err((StatusCode::BAD_REQUEST, t!(
+            "请填写同一个 Google OAuth 客户端的 Client ID 和 Client Secret",
+            "Enter the Client ID and Client Secret from the same Google OAuth client"
+        ).into()));
+    }
+    Ok(())
+}
+
+// Token endpoints may echo submitted credentials. Only return known error
+// codes and local guidance, never the provider's response or request URL.
+pub(crate) async fn token_error(mut response: reqwest::Response) -> (StatusCode, &'static str) {
+    let mut bytes = Vec::new();
+    while let Ok(Some(chunk)) = response.chunk().await {
+        if bytes.len() + chunk.len() > 8192 {
+            break;
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    let body = serde_json::from_slice::<serde_json::Value>(&bytes).unwrap_or_default();
+    match body.get("error").and_then(|value| value.as_str()) {
+        Some("invalid_client" | "deleted_client") => (StatusCode::BAD_REQUEST, t!(
+            "Google Drive 拒绝了客户端凭据（invalid_client）。请核对 Google Cloud 中的 Client ID 和配套的 Client Secret。若原客户端已删除，请用有效客户端重新添加存储。",
+            "Google Drive rejected the OAuth client (invalid_client). Check the Client ID and matching Client Secret in Google Cloud. If the client was deleted, add storage again with a valid client."
+        )),
+        Some("invalid_grant") => (StatusCode::BAD_REQUEST, t!(
+            "Google Drive 授权无效或已过期（invalid_grant）。请用原 Google 账号重新授权，并确认刷新令牌来自同一个 OAuth 客户端。",
+            "Google Drive authorization is invalid or expired (invalid_grant). Authorize again with the original Google account and check that the refresh token belongs to the same OAuth client."
+        )),
+        _ => (StatusCode::BAD_GATEWAY, t!("Google Drive 授权失败，请稍后重试", "Google Drive authorization failed. Try again later.")),
+    }
+}
+
+pub(crate) async fn request_access_token(
+    http: &reqwest::Client,
+    token_url: Option<&str>,
+    client_id: &str,
+    client_secret: &str,
+    refresh_token: &str,
+) -> Result<OAuthTokenResp, (StatusCode, String)> {
+    validate_client(client_id, client_secret)?;
+    if refresh_token.trim().is_empty() {
+        return Err((StatusCode::BAD_REQUEST, t!("请填写 Google Drive 刷新令牌", "Enter a Google Drive refresh token").into()));
+    }
+    let response = http.post(token_url.unwrap_or(TOKEN_URL))
+        .timeout(Duration::from_secs(20))
+        .form(&[
+            ("client_id", client_id.trim()),
+            ("client_secret", client_secret.trim()),
+            ("refresh_token", refresh_token.trim()),
+            ("grant_type", "refresh_token"),
+        ])
+        .send().await.map_err(|_| (StatusCode::BAD_GATEWAY, t!(
+            "无法连接 Google OAuth 服务器", "Can't reach the Google OAuth server"
+        ).to_string()))?;
+    if !response.status().is_success() {
+        let (status, message) = token_error(response).await;
+        return Err((status, message.into()));
+    }
+    response.json::<OAuthTokenResp>().await.ok()
+        .filter(|tokens| !tokens.access_token.trim().is_empty())
+        .ok_or_else(|| (StatusCode::BAD_GATEWAY, t!(
+            "Google 授权响应格式无效", "Invalid Google authorization response"
+        ).into()))
 }
 
 #[derive(Debug, Deserialize)]
@@ -106,11 +175,7 @@ struct DriveQuota {
 
 impl GoogleDriveProvider {
     pub fn new(http: reqwest::Client, cfg: GoogleDriveConfig) -> Self {
-        let endpoint = cfg
-            .token_url
-            .clone()
-            .unwrap_or_else(|| "https://oauth2.googleapis.com/token".to_string());
-        let token_cache = token_slot(&endpoint, &cfg);
+        let token_cache = token_slot(cfg.token_url.as_deref().unwrap_or(TOKEN_URL), &cfg);
         Self {
             http,
             cfg,
@@ -144,14 +209,6 @@ impl GoogleDriveProvider {
             .to_string()
     }
 
-    fn token_endpoint(&self) -> String {
-        self.cfg
-            .token_url
-            .as_deref()
-            .unwrap_or("https://oauth2.googleapis.com/token")
-            .to_string()
-    }
-
     async fn access_token(&self) -> anyhow::Result<String> {
         let mut guard = self.token_cache.lock().await;
         if let Some(cached) = guard.as_ref()
@@ -160,25 +217,10 @@ impl GoogleDriveProvider {
             return Ok(cached.access_token.clone());
         }
 
-        let resp = self
-            .http
-            .post(self.token_endpoint())
-            .form(&[
-                ("client_id", self.cfg.client_id.as_str()),
-                ("client_secret", self.cfg.client_secret.as_str()),
-                ("refresh_token", self.cfg.refresh_token.as_str()),
-                ("grant_type", "refresh_token"),
-            ])
-            .send()
-            .await?;
-
-        if !resp.status().is_success() {
-            let status = resp.status();
-            let text = resp.text().await.unwrap_or_default();
-            anyhow::bail!("Google OAuth2 token refresh failed ({status}): {text}");
-        }
-
-        let parsed: OAuthTokenResp = resp.json().await?;
+        let parsed = request_access_token(
+            &self.http, self.cfg.token_url.as_deref(), &self.cfg.client_id,
+            &self.cfg.client_secret, &self.cfg.refresh_token,
+        ).await.map_err(|(_, message)| anyhow::anyhow!(message))?;
         let ttl = parsed.expires_in.saturating_sub(60).max(60);
         *guard = Some(CachedToken {
             access_token: parsed.access_token.clone(),

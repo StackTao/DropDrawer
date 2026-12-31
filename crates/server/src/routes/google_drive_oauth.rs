@@ -75,6 +75,7 @@ async fn begin(
         &state.runtime_settings().storage_policy,
         protocol::StorageBackendKind::GoogleDrive,
     )?;
+    crate::storage::google_drive::validate_client(&req.client_id, &req.client_secret)?;
     let nonce = Uuid::new_v4().to_string();
     let folder_id = if req.folder_id.trim().is_empty() {
         "root".to_string()
@@ -184,7 +185,8 @@ pub(super) async fn confirm(
         return callback_page(StatusCode::BAD_GATEWAY, t!("无法连接 Google OAuth 服务器", "Can't reach the Google OAuth server"));
     };
     if !response.status().is_success() {
-        return callback_page(StatusCode::BAD_GATEWAY, t!("换取 Google 授权令牌失败", "Couldn't exchange the Google authorization code"));
+        let (status, message) = crate::storage::google_drive::token_error(response).await;
+        return callback_page(status, message);
     }
 
     let Ok(tokens) = response.json::<GoogleTokenResponse>().await else {

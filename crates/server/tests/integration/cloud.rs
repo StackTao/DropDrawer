@@ -702,3 +702,81 @@ async fn drive_reconnect_is_owner_scoped_and_cancel_keeps_the_binding() {
     let stored = state.db.get_storage_backend("drive", &alice.user.id).unwrap().unwrap();
     assert_eq!(serde_json::to_value(stored.config).unwrap(), serde_json::to_value(config).unwrap());
 }
+
+#[tokio::test]
+async fn drive_rejects_missing_and_invalid_credentials_without_changing_default() {
+    let (app, state, _tmp) = test_server_with_local_file_limit(None);
+    let user = register_user(&app, "drive-validation").await;
+    let auth = Some(user.token.as_str());
+    let (_, original): (_, Vec<StorageBackendSummary>) =
+        send_json(&app, "GET", "/api/storage", auth, None).await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let token_url = format!("http://{}/token", listener.local_addr().unwrap());
+    let router = Router::new().route("/token", post(
+        |axum::Form(fields): axum::Form<HashMap<String, String>>| async move {
+            let error = match fields["client_id"].as_str() {
+                "unknown" => "invalid_client",
+                "revoked" => "invalid_grant",
+                "valid" if fields["client_secret"] == "secret"
+                    && fields["refresh_token"] == "refresh"
+                    && fields["grant_type"] == "refresh_token" => {
+                    return Json(json!({"access_token":"access"})).into_response();
+                }
+                _ => "unrecognized-provider-code",
+            };
+            (StatusCode::UNAUTHORIZED, Json(json!({
+                "error": error, "error_description": "private-upstream-payload"
+            }))).into_response()
+        },
+    ));
+    let mock = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let mut cfg = json!({
+        "kind":"google_drive", "client_id":"valid", "client_secret":"secret",
+        "refresh_token":"refresh", "token_url":token_url
+    });
+    for key in ["client_id", "client_secret", "refresh_token"] {
+        let mut missing = cfg.clone();
+        missing[key] = "  ".into();
+        let body = json!({"name":"Drive", "config":missing, "is_default":true});
+        assert_eq!(send_raw(&app, "POST", "/api/storage", auth, Some(body)).await.0, StatusCode::BAD_REQUEST);
+        if key != "refresh_token" {
+            missing["name"] = "Drive".into();
+            missing["redirect_uri"] = "https://example.invalid/callback".into();
+            assert_eq!(send_raw(&app, "POST", "/api/oauth/google/start", auth, Some(missing)).await.0, StatusCode::BAD_REQUEST);
+        }
+    }
+    assert!(state.pending_google_oauth.lock().await.is_empty());
+    for (id, code) in [("unknown","invalid_client"), ("revoked","invalid_grant"), ("bad","Google")] {
+        cfg["client_id"] = id.into();
+        let body = json!({"name":"Drive", "config":cfg, "is_default":true});
+        let (status, bytes) = send_raw(&app, "POST", "/api/storage", auth, Some(body)).await;
+        let message = String::from_utf8(bytes).unwrap();
+        assert!(!status.is_success() && message.contains(code));
+        assert!(!message.contains("private-upstream") && !message.contains("unrecognized-provider"));
+    }
+    let (_, current): (_, Vec<StorageBackendSummary>) =
+        send_json(&app, "GET", "/api/storage", auth, None).await;
+    assert_eq!(current.len(), original.len());
+    assert_eq!(current[0].id, original[0].id);
+    assert!(current[0].is_default);
+    // A previously stored client can be deleted in Google Cloud after setup.
+    cfg["client_id"] = "unknown".into();
+    let legacy: StorageBackendConfig = serde_json::from_value(cfg.clone()).unwrap();
+    state.db.create_storage_backend("old-drive", &user.user.id, "Old", &legacy, false).unwrap();
+    let (_, health): (_, StorageHealthResponse) =
+        send_json(&app, "POST", "/api/storage/old-drive/health", auth, None).await;
+    assert!(!health.ok && health.message.contains("invalid_client"));
+    assert!(!health.message.contains("private-upstream"));
+
+    cfg["client_id"] = " valid\n".into();
+    let body = json!({"name":"Drive", "config":cfg, "is_default":true});
+    let (_, saved): (_, StorageBackendSummary) =
+        send_json(&app, "POST", "/api/storage", auth, Some(body)).await;
+    let patch = json!({"name":"Drive", "config":{"client_secret":"wrong"}});
+    let path = format!("/api/storage/{}", saved.id);
+    assert!(!send_raw(&app, "PATCH", &path, auth, Some(patch)).await.0.is_success());
+    let rec = state.db.get_storage_backend(&saved.id, &user.user.id).unwrap().unwrap();
+    let StorageBackendConfig::GoogleDrive { client_id, client_secret, .. } = rec.config else { panic!() };
+    assert_eq!((client_id.as_str(),client_secret.as_str()), ("valid","secret"));
+    mock.abort();
+}

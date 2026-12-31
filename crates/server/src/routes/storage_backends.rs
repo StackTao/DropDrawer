@@ -61,7 +61,7 @@ pub(super) async fn create_storage_backend(
 ) -> Result<Json<StorageBackendSummary>, (StatusCode, String)> {
     let owner = backend_owner(&state, &auth, &space, true)?;
     let id = Uuid::new_v4().to_string();
-    let config = match req.config {
+    let mut config = match req.config {
         // Server-local storage always lives in the caller's own directory under
         // `DROPDRAWER_LOCAL_STORAGE`; a client-chosen path would expose the server's disk.
         StorageBackendConfig::Local { max_bytes, .. } => StorageBackendConfig::Local {
@@ -99,6 +99,17 @@ pub(super) async fn create_storage_backend(
     policy::ensure_endpoints_allowed(&settings, &config)
         .await
         .map_err(|e| (StatusCode::FORBIDDEN, e.to_string()))?;
+    // Check the actual OAuth client/token pair before replacing a working default.
+    if let StorageBackendConfig::GoogleDrive {
+        client_id, client_secret, refresh_token, token_url, ..
+    } = &mut config {
+        *client_id = client_id.trim().to_owned();
+        *client_secret = client_secret.trim().to_owned();
+        *refresh_token = refresh_token.trim().to_owned();
+        crate::storage::google_drive::request_access_token(
+            &state.http, token_url.as_deref(), client_id, client_secret, refresh_token,
+        ).await?;
+    }
     let rec = state
         .db
         .create_storage_backend(&id, &owner, &req.name, &config, req.is_default)
@@ -191,11 +202,28 @@ pub(super) async fn update_storage_backend(
         // The expiry belonged to the previously saved token pair.
         patch.insert("access_token_expires_at".into(), serde_json::Value::Null);
     }
-    if !state
-        .db
-        .update_storage_backend(&id, &owner, name, &patch)
-        .map_err(internal_err)?
-    {
+    if let StorageBackendConfig::GoogleDrive {
+        client_id, client_secret, refresh_token, token_url, ..
+    } = &backend.config && !patch.is_empty() {
+        let settings = state.runtime_settings();
+        policy::ensure_backend_kind_allowed(&settings.storage_policy, backend.config.kind())?;
+        policy::ensure_endpoints_allowed(&settings, &backend.config)
+            .await.map_err(|e| (StatusCode::FORBIDDEN, e.to_string()))?;
+        for value in patch.values_mut() {
+            *value = value.as_str().unwrap_or_default().trim().into();
+        }
+        crate::storage::google_drive::request_access_token(
+            &state.http, token_url.as_deref(), client_id,
+            patch.get("client_secret").and_then(|v| v.as_str()).unwrap_or(client_secret),
+            patch.get("refresh_token").and_then(|v| v.as_str()).unwrap_or(refresh_token),
+        ).await?;
+        // Another device may have reauthorized while the token request was in flight.
+        let expected = [("client_secret", client_secret.trim()), ("refresh_token", refresh_token.trim())];
+        if !state.db.patch_storage_backend(&id, &owner, Some(name), &patch, Some(&expected))
+            .map_err(internal_err)? {
+            return Err((StatusCode::CONFLICT, t!("网盘配置已变更，请重试", "Storage settings changed. Try again.").into()));
+        }
+    } else if !state.db.update_storage_backend(&id, &owner, name, &patch).map_err(internal_err)? {
         return Err(storage_backend_not_found());
     }
     list_for(&state, &owner)

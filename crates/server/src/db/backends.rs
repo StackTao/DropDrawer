@@ -204,7 +204,7 @@ impl Database {
         self.patch_storage_backend(backend_id, user_id, None, patch, Some(expected))
     }
 
-    pub(super) fn patch_storage_backend(
+    pub(crate) fn patch_storage_backend(
         &self,
         backend_id: &str,
         user_id: &str,
