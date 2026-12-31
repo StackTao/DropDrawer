@@ -85,6 +85,7 @@ class DropDrawerController extends ChangeNotifier {
 
   /// End-to-end encryption keys and state (`drawer_controller_e2ee.dart`).
   late final E2eeSession e2ee = E2eeSession(p2p, SecureE2eeKeyStore());
+  Future<E2eeState>? _e2eeStateRead;
 
   /// Sharing with nearby devices, signed in or not.
   late final LanController lan = LanController(

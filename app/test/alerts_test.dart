@@ -123,6 +123,10 @@ void main() {
       await c.setClipboardSync(true);
       c.debugHandleWsMessage(event);
       await Future<void>.delayed(Duration.zero);
+      expect(written, isEmpty, reason: 'encryption status is still unknown');
+      c.e2ee.state = const E2eeState();
+      c.debugHandleWsMessage(event);
+      await Future<void>.delayed(Duration.zero);
       expect(written, ['hello']);
       expect(c.statusBanner, l10n.clipboardFrom(l10n.anotherDevice));
       await c.setClipboardSync(false);

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -89,9 +90,14 @@ void main() {
     await http.runWithClient(() async {
       await controller.refreshE2ee();
       await expectLater(controller.addTextToDrawer('offline'), throwsStateError);
+      expect(controller.debugClipboardPayload('offline'), isNull);
+      expect(controller.debugReceivedClipboard({'text': 'offline'}), isNull);
+      controller.debugHandleWsMessage(snapshot);
       controller.debugHandleWsMessage(snapshot);
       await Future<void>.delayed(Duration.zero);
       expect(controller.e2ee.stateKnown, isTrue);
+      expect(controller.debugClipboardPayload('online'), {'text': 'online'});
+      expect(controller.debugReceivedClipboard({'text': 'online'}), 'online');
       await controller.addTextToDrawer('online');
       controller.debugHandleWsMessage(snapshot);
       await Future<void>.delayed(Duration.zero);
@@ -119,6 +125,35 @@ void main() {
     expect(requests.single.url.queryParameters['space'], isNot('team:other'));
     expect(jsonDecode(requests.single.body)['encryption'], isNotNull);
   }, skip: skip);
+
+  test('a stale state response cannot restore plaintext after an encryption change', () async {
+    final controller = DropDrawerController()
+      ..user = UserProfile(id: 'u1', username: 'a')
+      ..deviceId = 'local'
+      ..debugApi = ApiClient(baseUrl: 'https://drop.example.com', token: 't');
+    addTearDown(controller.dispose);
+    controller.e2ee.state = const E2eeState();
+    final old = Completer<http.Response>();
+    var reads = 0;
+    final client = MockClient((request) async {
+      expect(request.url.path, '/api/e2ee/state');
+      if (++reads == 1) return old.future;
+      return http.Response('{"enabled":true,"key_epoch":1}', 200);
+    });
+    await http.runWithClient(() async {
+      final earlier = controller.refreshE2ee();
+      await Future<void>.delayed(Duration.zero);
+      controller.debugHandleWsMessage('{"type":"e2ee_changed"}');
+      expect(controller.debugClipboardPayload('waiting'), isNull);
+      await Future<void>.delayed(Duration.zero);
+      old.complete(http.Response('{"enabled":false}', 200));
+      await earlier;
+      expect(controller.e2ee.state.enabled, isTrue);
+      expect(controller.debugClipboardPayload('locked'), isNull);
+      await expectLater(controller.addTextToDrawer('locked'), throwsStateError);
+    }, () => client);
+    expect(reads, 2);
+  });
 
   test('file names are sealed before upload and opened on arrival', () async {
     final controller = await _signedIn();
@@ -179,6 +214,17 @@ void main() {
     expect(controller.shareLinkName(link('encrypted')), l10n.e2eeLockedFileName);
   }, skip: skip);
 
+  test('clipboard plaintext requires confirmed opt-out or a legacy server', () {
+    final controller = DropDrawerController();
+    addTearDown(controller.dispose);
+    const plain = {'text': 'plain'};
+    expect(controller.debugReceivedClipboard(plain), isNull);
+    expect(controller.debugClipboardPayload('plain'), isNull);
+    controller.e2ee.serverSupports = false;
+    expect(controller.debugReceivedClipboard(plain), 'plain');
+    expect(controller.debugClipboardPayload('plain'), plain);
+  });
+
   test('with encryption on, clipboard texts travel sealed and only between key holders', () async {
     final controller = await _signedIn();
     addTearDown(controller.dispose);
@@ -187,7 +233,7 @@ void main() {
     expect(payload['sealed'], isTrue);
     expect(payload['text'], isNot(contains('一段密码')));
     expect(controller.debugReceivedClipboard(payload), '一段密码');
-    expect(controller.debugReceivedClipboard({'text': 'plain'}), 'plain');
+    expect(controller.debugReceivedClipboard({'text': 'plain'}), isNull);
     // A device with another key, or none, drops it.
     final keys = e2ee.keys!;
     e2ee.keys = keys.withAccountKey(e2ee.newAccount('u1').accountKey);
@@ -195,7 +241,9 @@ void main() {
     e2ee.keys = keys.withAccountKey(null);
     expect(controller.debugReceivedClipboard(payload), isNull);
     expect(controller.debugClipboardPayload('x'), isNull, reason: 'the server would refuse plain text');
+    e2ee.keys = keys;
     e2ee.state = const E2eeState();
+    expect(controller.debugReceivedClipboard(payload), isNull);
     expect(controller.debugClipboardPayload('x'), {'text': 'x'});
   }, skip: skip);
 

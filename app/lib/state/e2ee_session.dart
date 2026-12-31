@@ -27,6 +27,13 @@ class E2eeSession {
   E2eeState get state => _state ?? const E2eeState();
   set state(E2eeState value) => _state = value;
   bool get stateKnown => _state != null;
+  bool get allowsPlaintext => !state.enabled && (stateKnown || !serverSupports);
+
+  // A different device can enable encryption during a socket outage.
+  // Preserve enabled accounts and all locally held keys.
+  void invalidatePlaintext() {
+    if (serverSupports && !state.enabled) _state = null;
+  }
 
   /// This device's keys for the signed-in account.
   E2eeKeys? keys;

@@ -287,6 +287,7 @@ void main() {
         final root = 'http://127.0.0.1:${server.port}';
         var plans = 0;
         var firstConfig = true;
+        var encryptionEnabled = false;
         final bothCloudDownloads = Completer<void>();
         var cloudDownloads = 0;
         var offerReplica = false;
@@ -308,7 +309,9 @@ void main() {
           }
           final requestBody = await utf8.decoder.bind(r).join();
           dynamic body;
-          if (path == '/api/devices') {
+          if (path == '/api/e2ee/state') {
+            body = {'enabled': encryptionEnabled};
+          } else if (path == '/api/devices') {
             body = {
               'id': 'rx',
               'user_id': 'u',
@@ -485,6 +488,20 @@ void main() {
           for (final item in pair) {
             expect(await File(ctrl.localFilePaths[item.id]!).readAsString(), item.id);
           }
+
+          // Another device can enable encryption while this socket is down.
+          expect(ctrl.debugClipboardPayload('before'), {'text': 'before'});
+          await socket!.close();
+          await until(() => !ctrl.wsConnected);
+          encryptionEnabled = true;
+          expect(ctrl.debugClipboardPayload('offline'), isNull);
+          await expectLater(ctrl.addTextToDrawer('offline'), throwsStateError);
+          await ctrl.manualRefresh();
+          await until(() => ctrl.wsConnected);
+          socket!.add('{"type":"snapshot","payload":{"devices":[],"items":[]}}');
+          await until(() => ctrl.e2ee.state.enabled);
+          expect(ctrl.debugClipboardPayload('locked'), isNull);
+          await expectLater(ctrl.addTextToDrawer('locked'), throwsStateError);
         } finally {
           await ctrl.logout();
           await socket?.close();

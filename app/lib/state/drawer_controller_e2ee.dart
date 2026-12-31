@@ -44,19 +44,24 @@ extension DrawerE2ee on DropDrawerController {
     final api = _api, userId = _e2eeUser, device = deviceId;
     if (api == null || userId == null || device == null) return;
     E2eeState state;
+    final request = _e2eeStateRead = api.e2eeState();
     try {
-      state = await api.e2eeState();
+      state = await request;
+      if (!identical(_e2eeStateRead, request)) return;
     } on HttpException catch (e) {
-      if (!identical(_api, api)) return;
+      if (!identical(_api, api) || !identical(_e2eeStateRead, request)) return;
       // An older server without `/api/e2ee`.
       if (e.message.startsWith('HTTP 404')) e2ee.serverSupports = false;
       AppLog.instance?.warn('e2ee: refresh failed (${e.message.split(':').first})');
       _changed();
       return;
     } catch (e) {
+      if (!identical(_api, api) || !identical(_e2eeStateRead, request)) return;
       AppLog.instance?.warn('e2ee: refresh failed: ${e.runtimeType}');
       _changed();
       return;
+    } finally {
+      if (identical(_e2eeStateRead, request)) _e2eeStateRead = null;
     }
     if (!identical(_api, api)) return;
     final wasEnabled = e2ee.state.enabled;
@@ -112,7 +117,8 @@ extension DrawerE2ee on DropDrawerController {
       if (!identical(_api, api)) return;
       final rotated = wasEnabled && previousEpoch != state.keyEpoch;
       await _saveE2eeKeys(keys);
-      e2ee.state = state;
+      // A disconnect during key storage may have invalidated a plaintext state.
+      if (state.enabled) e2ee.state = state;
       _openLockedItems();
       // Rotation re-wrapped every item's content key: fetch the new records.
       if (rotated) unawaited(_reloadCurrentItems());
@@ -301,7 +307,7 @@ extension DrawerE2ee on DropDrawerController {
       if (e2ee.teamKeys[space]?.epoch != team.keyEpoch) throw StateError(l10n.teamKeyLocked);
       return true;
     }
-    if (!e2ee.state.enabled && (e2ee.stateKnown || !e2ee.serverSupports)) return false;
+    if (e2ee.allowsPlaintext) return false;
     if (e2ee.status != E2eeStatus.ready) throw StateError(l10n.e2eeNeedsKey);
     return true;
   }
@@ -419,8 +425,8 @@ extension DrawerE2ee on DropDrawerController {
   }
 
   Map<String, dynamic>? _clipboardPayload(String text) {
-    if (!e2ee.state.enabled) return {'text': text};
-    if (e2ee.accountKey == null) return null;
+    if (e2ee.allowsPlaintext) return {'text': text};
+    if (!e2ee.state.enabled || e2ee.accountKey == null) return null;
     return {'text': e2ee.clipboardSeal(text), 'sealed': true};
   }
 
@@ -433,8 +439,9 @@ extension DrawerE2ee on DropDrawerController {
   /// Text from another device's clipboard, or null when it can't be opened.
   String? _receivedClipboard(Map<String, dynamic> payload) {
     final text = payload['text'] as String?;
-    if (text == null || payload['sealed'] != true) return text;
-    return e2ee.clipboardOpen(text);
+    if (text == null) return null;
+    if (payload['sealed'] != true) return e2ee.allowsPlaintext ? text : null;
+    return e2ee.state.enabled ? e2ee.clipboardOpen(text) : null;
   }
 
   /// The name to show for [link]. A name the server made from an encrypted

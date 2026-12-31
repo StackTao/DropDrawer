@@ -182,6 +182,8 @@ extension DrawerSocket on DropDrawerController {
     _nodeAddressTimer?.cancel();
     final channel = _ws;
     _ws = null;
+    _e2eeStateRead = null;
+    e2ee.invalidatePlaintext();
     final subscription = _wsSub;
     _wsSub = null;
     if (subscription != null) unawaited(subscription.cancel());
@@ -242,7 +244,7 @@ extension DrawerSocket on DropDrawerController {
             .map((e) => DeviceInfo.fromJson(e as Map<String, dynamic>))
             .toList();
         // An offline cold start can miss the initial encryption state.
-        if (!e2ee.stateKnown && e2ee.serverSupports) {
+        if (!e2ee.stateKnown && e2ee.serverSupports && _e2eeStateRead == null) {
           unawaited(windowService.isMobile ? _refreshMobileShareState() : refreshE2ee());
         }
         // The snapshot carries the account's own drawer only.
@@ -259,6 +261,7 @@ extension DrawerSocket on DropDrawerController {
         unawaited(refreshTeams());
         break;
       case 'e2ee_changed':
+        e2ee.invalidatePlaintext();
         unawaited(refreshE2ee());
         break;
       case 'device_updated':
