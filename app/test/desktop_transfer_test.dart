@@ -288,6 +288,7 @@ void main() {
         var plans = 0;
         var firstConfig = true;
         var encryptionEnabled = false;
+        var failStateRead = false;
         final bothCloudDownloads = Completer<void>();
         var cloudDownloads = 0;
         var offerReplica = false;
@@ -310,6 +311,11 @@ void main() {
           final requestBody = await utf8.decoder.bind(r).join();
           dynamic body;
           if (path == '/api/e2ee/state') {
+            if (failStateRead) {
+              r.response.statusCode = HttpStatus.serviceUnavailable;
+              await r.response.close();
+              return;
+            }
             body = {'enabled': encryptionEnabled};
           } else if (path == '/api/devices') {
             body = {
@@ -488,6 +494,15 @@ void main() {
           for (final item in pair) {
             expect(await File(ctrl.localFilePaths[item.id]!).readAsString(), item.id);
           }
+
+          // A transient failure can outlive the reconnect snapshot. Refresh
+          // must recover without forcing another socket disconnect.
+          ctrl.e2ee.invalidatePlaintext();
+          failStateRead = true;
+          await ctrl.refreshE2ee();
+          expect(ctrl.debugClipboardPayload('retrying'), isNull);
+          failStateRead = false;
+          await ctrl.manualRefresh();
 
           // Another device can enable encryption while this socket is down.
           expect(ctrl.debugClipboardPayload('before'), {'text': 'before'});

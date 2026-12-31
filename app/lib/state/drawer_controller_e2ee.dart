@@ -6,6 +6,12 @@ part of 'drawer_controller.dart';
 extension DrawerE2ee on DropDrawerController {
   String? get _e2eeUser => user?.id;
 
+  // A cold start or reconnect can miss the account state even with a live socket.
+  Future<void> _refreshMissingE2eeState() async {
+    if (e2ee.stateKnown || !e2ee.serverSupports || _e2eeStateRead != null) return;
+    await (windowService.isMobile ? _refreshMobileShareState() : refreshE2ee());
+  }
+
   Future<void> _saveE2eeKeys(E2eeKeys keys) async {
     final userId = _e2eeUser;
     if (userId == null) return;

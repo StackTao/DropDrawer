@@ -126,6 +126,7 @@ extension DrawerSession on DropDrawerController {
   Future<void> manualRefresh() async {
     final api = _api;
     if (api == null || !isLoggedIn) return;
+    final stateRefresh = wsConnected ? _refreshMissingE2eeState() : null;
     unawaited(_connectWs());
     unawaited(refreshClientConfig());
     final revision = _deviceRevision;
@@ -149,6 +150,7 @@ extension DrawerSession on DropDrawerController {
       if (identical(_api, api) && await _handleAuthFailure(e)) return;
     }
     await deviceRefresh;
+    await stateRefresh;
   }
 
   void setSendTargets(Set<String> targets) {
